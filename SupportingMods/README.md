@@ -1,0 +1,13 @@
+# Sensor View addons ("mod mods")
+
+Each folder is its own mod: support for one other mod, moved out of Sensor View 2026-11-09 so Sensor View itself never addresses
+another mod (except the built-in Guided Shells and Metric Units support). They use Sensor View's extension API 8 only.
+
+| Mod | For | What it gives Sensor View |
+| --- | --- | --- |
+| ExtendedGuidance | Euromod Anchorchain Expansion Pack (ExtendedGuidance) | guidance states + colours, tracking / fading cones, end-marker loss causes, Notching, seeker sweep, EG's dish, datalink-only radars, EG's radar-warning rule, chaff model, Problems lines |
+| Satellite | Euromod SATCOM, satellite stand-ins (guiding systems > 50 nm up) | "SATCOM" / "satellite link" labels, no target beam, datalink line |
+| AegisTimeShare | our Aegis Time Share mod | dish beams only to the dish's current target, at once |
+
+Build: `cd SupportingMods/<Name>/src && dotnet build` (needs SensorView/build/SensorView.dll) -> `<Name>/build/`.
+Install: copy build/ to `Sea Power_Data/StreamingAssets/SensorViewSupportingMods/SensorView-<Name>/` (Satellite installs as `SensorView-Euromod`), tick it in the mod list after Sensor View. The colour-blind palette addon (`SensorView-ColourBlind`) is built from `examples/ColourBlindPalette`.

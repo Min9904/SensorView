@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>11.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>CS1591;MSB3277</NoWarn>
+    <Managed>$(MSBuildThisFileDirectory)../../../Sea Power_Data/Managed/</Managed>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(Managed)UnityEngine.CoreModule.dll</HintPath></Reference>
+    <Compile Include="../../src/Looks.cs" Link="Looks.cs" />
+    <Compile Include="../../src/TerrainMath.cs" Link="TerrainMath.cs" />
+    <Compile Include="../../src/Ntds.cs" Link="Ntds.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Raylib-cs" Version="6.1.1" />
+  </ItemGroup>
+</Project>
