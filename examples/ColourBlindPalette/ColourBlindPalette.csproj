@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Example Sensor View addon (API 7: a colour palette). Not installed: build it to check the API, or copy it to start your own. -->
+  <PropertyGroup>
+    <AssemblyName>SensorView.ColourBlindPalette</AssemblyName>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>11.0</LangVersion>
+    <GameRoot Condition="'$(GameRoot)' == ''">$(MSBuildThisFileDirectory)../../../</GameRoot>
+    <Managed>$(GameRoot)Sea Power_Data/Managed/</Managed>
+    <AnchorChainDir Condition="'$(AnchorChainDir)' == ''">$(GameRoot)../../workshop/content/1286220/3380210757/</AnchorChainDir>
+    <OutDir>$(MSBuildThisFileDirectory)build/</OutDir>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="SensorView"><HintPath>$(MSBuildThisFileDirectory)../../build/SensorView.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="AnchorChain"><HintPath>$(AnchorChainDir)AnchorChain.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="BepInEx"><HintPath>$(GameRoot)BepInEx/core/BepInEx.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>
