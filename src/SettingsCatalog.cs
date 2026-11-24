@@ -47,7 +47,7 @@ internal sealed class MenuItem
 
 /// <summary>
 /// Every row of the options menu (user 2026-11-03: unit tabs Surface / Ground, Subsurface, Air, each one long page of foldable
-/// sections - the unit, then its own weapons (anti-air / anti-surface / torpedoes and ASW) and countermeasures, each split into
+/// sections - the unit, then its own weapons by weapon class (2026-11-24: missiles / guns / bombs and rockets / torpedoes and ASW) and countermeasures, each split into
 /// headings: on the launcher, in flight, effects, models, for every unit; ground units share the Surface tab - then General, Etc,
 /// Exceptions and Mods). Rows show their colour first where one applies. Built once; the menu draws, searches, resets and saves
 /// presets from this list only.
@@ -188,26 +188,28 @@ internal static class SettingsCatalog
         // ================================ Surface / Ground ================================
         Tab(SurfaceGround);
         UnitSection("Ships", new Cat(Kind.Ship, Role.Unit), Plugin.ShowSurface, ship: true);
-        WeaponSection("Ships' weapons: anti-air (SAM, CIWS, guns)", Kind.Ship, Role.AntiAir, "On the ship", "Anti-air");
-        WeaponSection("Ships' weapons: anti-surface (SSM, guns)", Kind.Ship, Role.AntiSurface, "On the ship", "Anti-surface");
+        // weapon sections by weapon class (user 2026-11-24, layout editor v4; Cats.RoleOf)
+        WeaponSection("Ships' weapons: missiles (SAM, SSM)", Kind.Ship, Role.Missile, "On the ship", "Missiles");
+        WeaponSection("Ships' weapons: guns and CIWS", Kind.Ship, Role.Gun, "On the ship", "Guns and CIWS");
         WeaponSection("Ships' weapons: torpedoes and ASW", Kind.Ship, Role.Asw, "On the ship", "Torpedoes and ASW");
         CounterSection("Ships' countermeasures (chaff, decoys, noisemakers)", Kind.Ship);
         UnitSection("Ground units", new Cat(Kind.Other, Role.Unit), Plugin.ShowGround);
-        WeaponSection("Ground units' weapons: anti-air (SAM, guns)", Kind.Other, Role.AntiAir, "On the unit", "Anti-air");
-        WeaponSection("Ground units' weapons: anti-surface (SSM, guns)", Kind.Other, Role.AntiSurface, "On the unit", "Anti-surface");
+        WeaponSection("Ground units' weapons: missiles (SAM, SSM)", Kind.Other, Role.Missile, "On the unit", "Missiles");
+        WeaponSection("Ground units' weapons: guns", Kind.Other, Role.Gun, "On the unit", "Guns");
 
         // ================================ Subsurface ================================
         Tab(Subsurface);
         UnitSection("Submarines", new Cat(Kind.Sub, Role.Unit), Plugin.ShowSub, sub: true);
-        WeaponSection("Submarines' weapons: anti-surface (SSM)", Kind.Sub, Role.AntiSurface, "On the submarine", "Anti-surface");
+        WeaponSection("Submarines' weapons: missiles (SSM)", Kind.Sub, Role.Missile, "On the submarine", "Missiles");
         WeaponSection("Submarines' weapons: torpedoes", Kind.Sub, Role.Asw, "On the submarine", "Torpedoes");
         CounterSection("Submarines' countermeasures (decoys, noisemakers)", Kind.Sub);
 
         // ================================ Air ================================
         Tab(Air);
         UnitSection("Aircraft and helicopters", new Cat(Kind.Air, Role.Unit), Plugin.ShowAir, air: true);
-        WeaponSection("Aircraft's weapons: air-to-air (AAM, guns)", Kind.Air, Role.AntiAir, "On the aircraft", "Air-to-air");
-        WeaponSection("Aircraft's weapons: air-to-surface (ASM, bombs, rockets)", Kind.Air, Role.AntiSurface, "On the aircraft", "Air-to-surface");
+        WeaponSection("Aircraft's weapons: missiles (AAM, ASM)", Kind.Air, Role.Missile, "On the aircraft", "Missiles");
+        WeaponSection("Aircraft's weapons: guns and cannons", Kind.Air, Role.Gun, "On the aircraft", "Guns");
+        WeaponSection("Aircraft's weapons: bombs and rockets", Kind.Air, Role.Bomb, "On the aircraft", "Bombs and rockets");
         WeaponSection("Aircraft's weapons: torpedoes and ASW", Kind.Air, Role.Asw, "On the aircraft", "Torpedoes and ASW");
         CounterSection("Aircraft's countermeasures (chaff, flares)", Kind.Air);
 
@@ -462,14 +464,15 @@ internal static class SettingsCatalog
 
         Sub(onLauncher);
         Per("Radar beams, guidance lines and cones", Plugin.BeamsBy, c, colour: r == Role.Asw ? "Sonar" : "Radar");
-        if (k == Kind.Ship && r == Role.AntiAir)
+        if (k == Kind.Ship && r == Role.Missile)
         {
             Add("Illuminator beams start at the dish", Plugin.BeamFromDish, colour: "Radar");
             Num("Illuminator dish aim tolerance (deg)", Plugin.DishAimTolerance, 1f, 45f, 1f);
-            Add("CIWS radar beams", Plugin.CiwsRadarBeams, colour: "Radar");
             Num("Semi-active receive cone opacity", Plugin.ReceiveConeOpacity, 0f, 1f, 0.02f, colour: "SemiActiveReceiveLink");
         }
-        if (k == Kind.Air && r == Role.AntiSurface)
+        if (k == Kind.Ship && r == Role.Gun) Add("CIWS radar beams", Plugin.CiwsRadarBeams, colour: "Radar");
+        // the aircraft's laser designator: one setting, in the place of the old air-to-surface section (user 2026-11-24)
+        if (k == Kind.Air && r == Role.Bomb)
         {
             Add("Laser designators", Plugin.ShowLasers, colour: "Laser");
             Num("Laser beam radius (ft)", Plugin.LaserRadiusM, 0f, 30f, 0.1f, visible: () => Plugin.ShowLasers.Value);
@@ -494,14 +497,15 @@ internal static class SettingsCatalog
         Per("End markers", Plugin.EndMarkersBy, c);
 
         Sub("Effects");
-        Per(r == Role.AntiAir ? "Gun rounds (and CIWS)" : "Gun rounds", Plugin.RoundsBy, c, colour: "GunShell");   // (no ASW copy)
-        if (k == Kind.Ship && r == Role.AntiAir)
+        bool ciws = k == Kind.Ship && r == Role.Gun;
+        Per(ciws ? "Gun rounds (and CIWS)" : "Gun rounds", Plugin.RoundsBy, c, colour: "GunShell");   // (guns sections only)
+        if (ciws)
         {
             Add("CIWS as the game's tracers", Plugin.CiwsGameTracers, colour: "CiwsRound");
             Num("CIWS tracer brightness", Plugin.CiwsTracerBrightness, 0.5f, 5f, 0.1f);
             Num("CIWS tracer width", Plugin.CiwsTracerScale, 0.5f, 6f, 0.1f);
         }
-        Per(r == Role.AntiAir ? "Explosions (and CIWS hits)" : "Explosions", Plugin.ExplosionsBy, c, colour: "Explosion");
+        Per(ciws ? "Explosions (and CIWS hits)" : "Explosions", Plugin.ExplosionsBy, c, colour: "Explosion");
         Per("Splashes", Plugin.SplashesBy, c, colour: "ShellSplash");
 
         ModelRows(c, "Munition models");

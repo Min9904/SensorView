@@ -41,8 +41,8 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   of the game's windows, sized with the screen height x **[General] MenuScale**, draggable (**MenuX / MenuY**), last tab kept
   (**MenuTabName**). **Units** (2026-11-05, Etc / Labels and symbols): Auto (metric with the Metric Units mod) / Imperial / Metric,
   metric speed km/h or m/s - all text in the view and the unit rows of the menu follow (Units.cs). Every setting: switches, sliders with a value box, enum buttons, key capture, colours as hex boxes (clicking the swatch opens a colour wheel picker: hue/saturation wheel, brightness slider; alpha kept) with a
-  preview box (applied live). Tabs (2026-11-03): **Surface / Ground** (ships, then their anti-air / anti-surface / torpedo-ASW
-  weapons and countermeasures; ground units and their weapons), **Subsurface**, **Air** (same pattern; laser designators and
+  preview box (applied live). Tabs (2026-11-03): **Surface / Ground** (ships, then their weapons by weapon class (2026-11-24): missiles / guns and CIWS / torpedo-ASW,
+  and countermeasures; ground units and their weapons), **Subsurface**, **Air** (same pattern; laser designators and
   sonobuoys under the aircraft's weapons) - each one long page of foldable sections (**[General] MenuFolds**) with All on / All
   off and headings On the launcher / In flight / Effects / Munition models / For every unit -, **General** (view, key, start in
   view, show all units / fair, horizon limit, draw distance, sound, hide unidentified in 3D, fair-mode details, side and weapon
@@ -65,11 +65,15 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 - Per-unit / per-weapon-group settings (2026-11-02): Labels, Models (+ opacity, glow, from size, front surface only, hide symbol),
   Trails, Beams, Drop lines, Sea bed columns, Search / Tracking cones, Routes, End markers, Weapon data / state, Gun rounds,
   Explosions, Splashes each have a copy per slot = unit kind (Ship / Submarine / Air / Etc; a weapon takes its launcher's) x role
-  (the unit, anti-air, anti-surface, ASW): [Ship], [Ship.AntiAir], [Air.ASW] ... sections of SensorView.cfg; the old shared keys
-  seeded them once ([General] PerTypeLayout) and are no longer read. Weapon role (Cats.Of): an air target = anti-air, a submarine /
-  torpedo target or ASW ammunition = ASW, else anti-surface. Beams: a radar's beam on a target = the radar's unit kind + the target's
-  role; a unit's own jammers / towed cables / MAD = the unit; guidance lines and seeker cones = the weapon; CIWS = its unit's
-  anti-air — Cats, PerCat, Plugin.BindPerType / MigrateLayout.
+  (the unit, then by weapon class since 2026-11-24: missiles, guns (ships, ground units, aircraft), bombs and rockets (aircraft), torpedoes
+  and ASW): [Ship], [Ship.Missiles], [Air.Bombs], [Air.ASW] ... sections of SensorView.cfg; the old shared keys seeded them once
+  ([General] PerTypeLayout) and are no longer read; layout 5 (2026-11-24, dev phase) dropped the old [*.AntiAir] / [*.AntiSurface]
+  values (new sections start at defaults, file copied to *.before-weapon-classes first). Weapon class (Cats.Of): Torpedo, ASROC, RBU,
+  depth charges and sonobuoys = ASW; Bomb / UnguidedRocket = bombs and rockets (from ships / subs a Bomb is a depth charge = ASW, other
+  rockets go with the missiles); any other weapon = missiles; gun shells (guided too) and CIWS rounds = guns; a class the kind has no
+  section for = its missiles. Beams: a radar's beam on a target = the radar's unit kind + guns when only guns / CIWS use that radar,
+  ASW when on a submarine, else missiles; a unit's own jammers / towed cables / MAD = the unit; guidance lines and seeker cones = the
+  weapon; CIWS = its unit's guns — Cats, PerCat, Plugin.BindPerType / MigrateLayout.
 - Full mode removed (2026-11-02, user: "the menu also means no more full mode"): its parts are switches — Routes of every weapon and
   Guidance lines of every unit (each weapon group: **RoutesForAll, LinksForAll**), Sea bed columns under every sub / torpedo
   (**SeabedColumnsForAll**), **[Ship] WakesForAll, [Submarine] CavitationForAll**, **[Etc] KeepDestroyedUnits**; a Full mode that was on turned
@@ -146,7 +150,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   radar holds the target — **[Debug] IowaSurprise** — IowaGuns.cs (no data files; off = its patches are not installed).
 - Soft beams (2026-11-09): radar target / CIWS / command beams and laser beams get a soft 3D glow (3 nested shells fading at
   their outlines) round the normal solid beam — **[Display] BeamGlowWidth / BeamGlowStrength** — **[Display] SoftBeams** (Etc / Cones and beams look) — Scene.Soft, Frustum. Laser designator = tube of **[Weapons]
-  LaserRadiusM** 0.5 m real size + **LaserMinWidthPx** 3 (Air / anti-surface, shown in ft; 0 = thin line); laser seeker receive cone in the laser colour.
+  LaserRadiusM** 0.5 m real size + **LaserMinWidthPx** 3 (Air / bombs and rockets since 2026-11-24, shown in ft; 0 = thin line); laser seeker receive cone in the laser colour.
 - Game lighting for models (2026-11-09): the game's own shader, lit by its sun and sky, with sun shadows, the game models' own normal /
   occlusion maps and a metallic slider — **[Models] ShadeGameLighting, ShadeGameSmoothness, ShadeGameMetallic, ShadeGameShadows,
   ShadeGameDetail** (Etc / Model shading) — Models.Submit / SubmitLit, Runner.OnPreCull.

@@ -9,42 +9,64 @@ namespace SensorView;
 /// <summary>Who: the unit kind a setting belongs to (options menu tabs Ship / Submarine / Air / Etc).</summary>
 internal enum Kind { Ship, Sub, Air, Other, Misc }
 
-/// <summary>What: the unit itself, or one of its weapon groups (Asw = torpedoes and other ASW weapons; options tab Torpedo).</summary>
-internal enum Role { Unit, AntiAir, AntiSurface, Asw, Countermeasure }
+/// <summary>
+/// What: the unit itself, or one of its weapon groups by weapon class (user 2026-11-24: by the weapon's hardware, not by its target).
+/// Missile = guided missiles (SAM, SSM, AAM, ASM); Gun = gun shells and CIWS rounds (guided shells too) and the gun mounts;
+/// Bomb = bombs and unguided rockets (aircraft only); Asw = torpedoes and ASW weapons (ASROC, RBU, depth charges, sonobuoys).
+/// </summary>
+internal enum Role { Unit, Missile, Gun, Bomb, Asw, Countermeasure }
 
 /// <summary>
 /// A settings slot: a unit kind and a role (user 2026-11-02: tabs per unit - Ship, Submarine, Air, Etc - each grouped into the unit
-/// itself and its Anti-air, Anti-surface / ground and ASW weapons, covering both the mounted systems and the munitions they fire).
+/// itself and its weapon groups, covering both the mounted systems and the munitions they fire; 2026-11-24: the weapon groups are by
+/// weapon class - ships missiles / guns and CIWS / torpedoes and ASW, ground units missiles / guns, submarines missiles / torpedoes,
+/// aircraft missiles / guns / bombs and rockets / torpedoes and ASW).
 /// </summary>
 internal readonly struct Cat
 {
     internal readonly Kind K;
     internal readonly Role R;
     internal Cat(Kind k, Role r) { K = k; R = r; }
-    internal const int Roles = 5;
+    internal const int Roles = 6;
     internal const int Kinds = 5;
     internal const int Count = Kinds * Roles;
     internal int Index => (int)K * Roles + (int)R;
 
     private static readonly string[] KindSections = { "Ship", "Submarine", "Air", "Etc", "Misc" };
-    private static readonly string[] RoleSuffix = { "", ".AntiAir", ".AntiSurface", ".ASW", ".Countermeasures" };
+    // torpedoes and ASW keep the old ".ASW" sections (same weapons as before); the anti-air / anti-surface sections were replaced
+    // (user 2026-11-24, dev phase: no migration, the new sections start from their defaults)
+    private static readonly string[] RoleSuffix = { "", ".Missiles", ".Guns", ".Bombs", ".ASW", ".Countermeasures" };
 
-    /// <summary>The cfg section: [Ship], [Ship.AntiAir], [Submarine.ASW], [Etc.AntiSurface] ...</summary>
+    /// <summary>The cfg section: [Ship], [Ship.Missiles], [Air.Bombs], [Submarine.ASW], [Etc.Guns] ...</summary>
     internal string Section => KindSections[(int)K] + RoleSuffix[(int)R];
+
+    /// <summary>The weapon groups each unit kind has (the options menu's weapon sections); Misc has none.</summary>
+    internal static bool Has(Kind k, Role r)
+    {
+        switch (k)
+        {
+            case Kind.Ship: return r == Role.Missile || r == Role.Gun || r == Role.Asw;
+            case Kind.Sub: return r == Role.Missile || r == Role.Asw;
+            case Kind.Air: return r == Role.Missile || r == Role.Gun || r == Role.Bomb || r == Role.Asw;
+            case Kind.Other: return r == Role.Missile || r == Role.Gun;
+            default: return false;
+        }
+    }
 }
 
 /// <summary>
 /// Which slot a unit, weapon, gun round or radar beam belongs to.
 /// Kind: Vessel = Ship, Submarine = Sub, Aircraft / Helicopter = Air, the rest (land units, buoys, mines ...) = Other; a weapon takes
 /// its launching unit's kind.
-/// Role of a weapon: a torpedo is always ASW (the Torpedo tab). Else anti-air when what it goes for is an air target (the game's isAirTarget: aircraft, missiles, bombs, chaff) or it
-/// was launched at one (_isTargetAirborne) or its ammunition is AAW with no target yet; ASW when it goes for a submarine (or a
-/// torpedo / noisemaker: isSubTarget) or its ammunition is ASW with no target yet; else Anti-surface / ground. Cached ~30 frames per
-/// object, so a destroyed weapon (its end marker) keeps the slot it had.
+/// Role of a weapon (2026-11-24): its class, whatever it goes for - Torpedo, ASROC, RBU, depth charge and sonobuoy = Asw; Bomb and
+/// UnguidedRocket = Bomb (aircraft; from a ship or sub a Bomb is a depth charge = Asw, other rockets go with the missiles); any other
+/// weapon = Missile; a gun shell = Gun. A class the launching kind has no section for goes to its missiles (Cat.Has). Cached ~30
+/// frames per object, so a destroyed weapon (its end marker) keeps the slot it had.
 /// </summary>
 internal static class Cats
 {
     private static readonly Dictionary<ObjectBase, (Cat cat, int frame)> _cache = new Dictionary<ObjectBase, (Cat, int)>();
+    private static readonly Dictionary<SensorSystem, bool> _gunRadar = new Dictionary<SensorSystem, bool>();
 
     internal static Kind KindOf(ObjectBase u)
     {
@@ -69,7 +91,8 @@ internal static class Cats
         try
         {
             if (o is Bomb para && para._ap != null && para._ap._subType == Ammunition.Type.Paratrooper) cat = new Cat(Kind.Misc, Role.Unit);
-            else cat = o is WeaponBase w ? new Cat(KindOf(w._launchPlatform), RoleOf(w)) : new Cat(KindOf(o), Role.Unit);
+            else if (o is WeaponBase w) { Kind k = KindOf(w._launchPlatform); cat = new Cat(k, RoleOf(w, k)); }
+            else cat = new Cat(KindOf(o), Role.Unit);
         }
         catch (Exception e) { Plugin.LogOnce("cats", e); }
         if (_cache.Count > 4000) _cache.Clear();
@@ -77,60 +100,82 @@ internal static class Cats
         return cat;
     }
 
-    private static Role RoleOf(WeaponBase w)
+    /// <summary>A weapon's group by its class (user 2026-11-24: by the weapon's hardware, not by what it goes for).</summary>
+    private static Role RoleOf(WeaponBase w, Kind k)
     {
         // chaff, decoys and noisemakers: the launcher's countermeasures (user 2026-11-03: a Countermeasures section per unit)
         if (Runner.IsCountermeasureType(w)) return Role.Countermeasure;
-        // a torpedo is always in the Torpedo group (options menu tab Torpedo, user 2026-11-03), whatever it runs at
-        if (w is Torpedo) return Role.Asw;
-        ObjectBase t = w.CurrentTarget;
-        if (t == null) t = w.CurrentIntendedTargetObject;
-        if (t == null && w._seeker != null) t = w._seeker._lockedOnTarget;
-        if (w._isTargetAirborne || (t != null && t.isAirTarget())) return Role.AntiAir;
-        if (t != null && t.isSubTarget()) return Role.Asw;
-        if (t == null && w._ap != null)
-        {
-            if (w._ap._targetType == Ammunition.Target.AAW) return Role.AntiAir;
-            if (w._ap._targetType == Ammunition.Target.ASW) return Role.Asw;
-        }
-        if (w is Missile m && Scene.IsAirShot(m)) return Role.AntiAir;
-        return Role.AntiSurface;
+        Role r;
+        Ammunition.Type sub = w._ap != null ? w._ap._subType : Ammunition.Type.Unknown;
+        // torpedoes and the weapons that carry or replace them: ASROC / SUBROC (the flying part), ASW rockets, depth charges, sonobuoys
+        if (w is Torpedo || w is ASROC || w is RBU) r = Role.Asw;
+        else if (w is Bomb && (sub == Ammunition.Type.AirDepthCharge || sub == Ammunition.Type.Sonobuoy)) r = Role.Asw;
+        // a bomb dropped by a ship or a submarine is a depth charge; rockets of ships and ground units go with their missiles
+        else if (w is Bomb) r = k == Kind.Air ? Role.Bomb : k == Kind.Ship || k == Kind.Sub ? Role.Asw : Role.Missile;
+        else if (w is UnguidedRocket) r = Role.Bomb;
+        else r = Role.Missile;
+        return Cat.Has(k, r) || k == Kind.Misc ? r : Role.Missile;
     }
 
-    /// <summary>A gun round: its gun's unit kind; Anti-air when fired at an air target, else Anti-surface.</summary>
+    /// <summary>A gun round (shells, CIWS rounds, guided shells): its gun's unit kind, the guns group.</summary>
     internal static Cat Of(Projectile p)
     {
-        if (p == null) return new Cat(Kind.Other, Role.AntiSurface);
-        bool air = p._isAirTarget || (p._targetObject != null && p._targetObject.isAirTarget())
-                   || (p._pp != null && p._pp._targetType == Ammunition.Target.AAW);
-        return new Cat(KindOf(p._launchPlatform), air ? Role.AntiAir : Role.AntiSurface);
+        if (p == null) return new Cat(Kind.Other, Role.Gun);
+        return new Cat(KindOf(p._launchPlatform), Role.Gun);
     }
 
-    /// <summary>A radar's beam on a target: the radar's unit kind; the role by what it is on.</summary>
+    /// <summary>
+    /// A radar's beam on a target: the radar's unit kind; the guns group when the radar only directs guns / CIWS (the game's
+    /// WeaponParameters._associatedSensors), torpedoes and ASW when it is on a submarine, else the missiles group (illuminators,
+    /// guidance radars).
+    /// </summary>
     internal static Cat OnTarget(SensorSystem radar, ObjectBase target)
     {
         Kind k = KindOf(radar?._baseObject);
-        if (ReferenceEquals(target, null)) return new Cat(k, Role.AntiSurface);
-        if (target.isAirTarget()) return new Cat(k, Role.AntiAir);
-        if (target.isSubTarget()) return new Cat(k, Role.Asw);
-        return new Cat(k, Role.AntiSurface);
+        if (!ReferenceEquals(target, null) && target.isSubTarget() && Cat.Has(k, Role.Asw)) return new Cat(k, Role.Asw);
+        return new Cat(k, GunRadar(radar) && Cat.Has(k, Role.Gun) ? Role.Gun : Role.Missile);
+    }
+
+    /// <summary>This radar is listed by the unit's gun / CIWS systems only (none of its launchers or hardpoints use it).</summary>
+    private static bool GunRadar(SensorSystem radar)
+    {
+        if (radar == null) return false;
+        if (_gunRadar.TryGetValue(radar, out bool known)) return known;
+        bool gun = false, other = false;
+        try
+        {
+            var systems = radar._baseObject?._obp?._weaponSystems;
+            if (systems != null)
+                foreach (WeaponSystem ws in systems)
+                {
+                    var sensors = ws?._vwp?._associatedSensors;
+                    if (sensors == null || !sensors.Contains(radar)) continue;
+                    if (ws is WeaponSystemGun || ws is WeaponSystemCIWS) gun = true; else other = true;
+                }
+        }
+        catch (Exception e) { Plugin.LogOnce("cats-gun-radar", e); }
+        bool only = gun && !other;
+        if (_gunRadar.Count > 2000) _gunRadar.Clear();
+        _gunRadar[radar] = only;
+        return only;
     }
 
     /// <summary>A munition still on its carrier (pylon, launcher): the carrier's kind and the munition's own group.</summary>
     internal static Cat Carried(ObjectBase carrier, WeaponBase w)
     {
-        try { return new Cat(KindOf(carrier), RoleOf(w)); }
-        catch { return new Cat(KindOf(carrier), Role.AntiSurface); }
+        Kind k = KindOf(carrier);
+        try { return new Cat(k, RoleOf(w, k)); }
+        catch { return new Cat(k, Role.Missile); }
     }
 
     /// <summary>A mounted system (CIWS, gun) of this unit, in the given role.</summary>
     internal static Cat Mount(ObjectBase owner, Role r) => new Cat(KindOf(owner), r);
 
-    internal static void Forget() => _cache.Clear();
+    internal static void Forget() { _cache.Clear(); _gunRadar.Clear(); }
 }
 
 /// <summary>
-/// One setting with a copy per slot ([Ship], [Ship.AntiAir], [Air.ASW] ... sections of SensorView.cfg, same key). Only the slots
+/// One setting with a copy per slot ([Ship], [Ship.Missiles], [Air.ASW] ... sections of SensorView.cfg, same key). Only the slots
 /// listed get a copy; any other slot reads the fallback (the default).
 /// </summary>
 internal sealed class PerCat<T>

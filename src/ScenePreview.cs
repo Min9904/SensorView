@@ -430,7 +430,7 @@ internal static partial class Scene
     /// <summary>... in a given colour; alpha below 0 = the munition rule (solid with Munitions solid, else the model opacity).</summary>
     internal static void DrawParts(IEnumerable<(Mesh mesh, Matrix4x4 local)> parts, Matrix4x4 at, float k, Color baseCol, float alpha)
     {
-        Cat cat = new Cat(Kind.Ship, Role.AntiSurface);
+        Cat cat = new Cat(Kind.Ship, Role.Missile);
         float gain = Plugin.ModelGlowBy[cat]?.Value ?? 1.6f;
         if (alpha < 0f) alpha = Plugin.MunitionsOpaque.Value ? 1f : (Plugin.ModelOpacityBy[cat]?.Value ?? 0.3f);
         foreach (var (mesh, local) in parts)

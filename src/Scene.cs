@@ -399,7 +399,7 @@ internal static partial class Scene
         {
             Lists(obp._searchRadarSystems, c, cam, wppScale, false);
             Lists(obp._targetingRadarSystems, c, cam, wppScale, true);
-            if (Plugin.CiwsRadarBeams.Value && Features.Ours(Feature.CiwsBeams) && Plugin.BeamsBy.On(Cats.Mount(obj, Role.AntiAir)) && obp._ciwsWeapons.Count > 0)
+            if (Plugin.CiwsRadarBeams.Value && Features.Ours(Feature.CiwsBeams) && Plugin.BeamsBy.On(Cats.Mount(obj, Role.Gun)) && obp._ciwsWeapons.Count > 0)
             {
                 try { CiwsBeams(obj); }
                 catch (System.Exception e) { Plugin.LogOnce("ciws-beams", e); }
@@ -541,7 +541,7 @@ internal static partial class Scene
     private static void TargetBeam(SensorSystem radar, ObjectBase target, bool force = false, bool held = false)
     {
         if (target == null || target.IsDestroyed || !Features.Ours(Feature.Beams)) return;
-        // the radar's unit kind, the weapon group by what it is on: air = anti-air, a submarine = ASW, else anti-surface (options menu)
+        // the radar's unit kind and the weapon group it serves: gun-only radars = guns, on a submarine = ASW, else missiles (Cats.OnTarget)
         if (!Plugin.BeamsBy.On(Cats.OnTarget(radar, target))) return;
         // an aircraft's guidance pod or command link (the Su-24M's APK-9 for the AS-13, the A-7E's AN/AWW-9 for the Walleye II,
         // AN/ARW-77 for the Bullpup) is a "radar" in the game's data and its radio-command link gives the target the radar warning, but

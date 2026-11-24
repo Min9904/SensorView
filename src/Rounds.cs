@@ -54,7 +54,7 @@ internal static class Rounds
             {
                 Projectile p = shells[i];
                 if (p == null || p.getState() != Projectile.State.Traveling) continue;
-                Cat pc = Cats.Of(p);   // fired at an air target: anti-air, else anti-surface (options menu)
+                Cat pc = Cats.Of(p);   // the guns group of the firing unit kind (options menu)
                 if (!Plugin.RoundsBy.On(pc)) continue;
                 bool insider = everything || p._taskforce == us;
                 if (!insider && !Runner.Visible(p._launchPlatform)) continue;
@@ -74,7 +74,7 @@ internal static class Rounds
             }
         }
 
-        if (!Singleton<ObjectsManager>.InstanceExists() || !Plugin.RoundsBy.AnyRole(Role.AntiAir)) return;   // CIWS rounds: anti-air
+        if (!Singleton<ObjectsManager>.InstanceExists() || !Plugin.RoundsBy.AnyRole(Role.Gun)) return;   // CIWS rounds: guns
         bool game = Plugin.CiwsGameTracers.Value;
         List<ObjectBase> units = Singleton<ObjectsManager>.Instance._listOfAllUnits;
         for (int u = 0; u < units.Count; u++)
@@ -82,7 +82,7 @@ internal static class Rounds
             ObjectBase unit = units[u];
             if (unit == null || unit._obp == null || unit._obp._ciwsWeapons.Count == 0) continue;
             if (!everything && !Runner.Visible(unit)) continue;
-            if (!Plugin.RoundsBy.On(Cats.Mount(unit, Role.AntiAir))) continue;   // this unit kind's anti-air gun rounds (options menu)
+            if (!Plugin.RoundsBy.On(Cats.Mount(unit, Role.Gun))) continue;   // this unit kind's gun rounds (options menu)
             foreach (WeaponSystemCIWS ws in unit._obp._ciwsWeapons)
             {
                 CIWS ciws = ws?._ciws;

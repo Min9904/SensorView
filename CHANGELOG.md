@@ -8,6 +8,24 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
+## 2026-11-24 - Weapon sections by weapon class, not by target (built, not installed, not seen in game)
+
+- The options menu's weapon sections are now grouped by the weapon's hardware (user, from the layout editor v4): Ships missiles
+  (SAM, SSM) / guns and CIWS / torpedoes and ASW; Ground units missiles / guns; Submarines missiles / torpedoes; Aircraft missiles
+  (AAM, ASM) / guns and cannons (new) / bombs and rockets / torpedoes and ASW. Tabs, Etc settings and every other row are unchanged.
+- `Cats.RoleOf(w, kind)` replaces the target test: Torpedo, ASROC, RBU, depth charges (air `AirDepthCharge`, any Bomb from a ship or
+  sub) and sonobuoys = ASW; Bomb / UnguidedRocket = bombs and rockets (aircraft; ships' and ground units' rockets go with their
+  missiles); any other weapon = missiles; gun shells (guided shells too) and CIWS rounds = guns. A weapon no longer changes section in
+  flight. A class the unit kind has no section for goes to its missiles (`Cat.Has`).
+- Radar beams on targets (`Cats.OnTarget`): guns when only the unit's guns / CIWS list that radar (`_vwp._associatedSensors`), ASW
+  when on a submarine, else missiles (illuminators, guidance radars). CIWS beams, rounds, hits and kills: the unit's guns section.
+- Rows that belong to one class sit only there: illuminator dish and semi-active rows in Ships missiles, CIWS rows and "Gun rounds
+  (and CIWS)" in Ships guns, Gun rounds only in guns sections, laser designators (one setting) in Aircraft bombs and rockets.
+- Settings: cfg sections `[*.Missiles]`, `[*.Guns]`, `[Air.Bombs]` are new; `[*.ASW]` keeps its values. Dev phase (user: "override"):
+  no values carried over, layout 5 drops the old `[*.AntiAir]` / `[*.AntiSurface]` entries after copying the cfg to
+  `local.sensorview.cfg.before-weapon-classes`. Presets with old section keys just skip those lines.
+- Files: Cats.cs, Plugin.cs (BindPerType, layout 5), SettingsCatalog.cs, Scene.cs, Explosions.cs, Rounds.cs, ScenePreview.cs.
+
 ## 2026-11-13 (18:15) - Iowa guns inside Sensor View, under Iowa surprise (installed, not seen in game)
 
 User: "put the fire rate mod and guidance mod inside sensor view just for the iowa, easily removable after, that part code is

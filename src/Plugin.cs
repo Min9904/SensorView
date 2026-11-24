@@ -156,12 +156,14 @@ internal static class Plugin
     {
         var units = new List<Cat> { new Cat(Kind.Ship, Role.Unit), new Cat(Kind.Sub, Role.Unit), new Cat(Kind.Air, Role.Unit), new Cat(Kind.Other, Role.Unit),
                                     new Cat(Kind.Misc, Role.Unit) };
+        // the weapon groups by weapon class (user 2026-11-24; Cat.Has): ships missiles / guns / ASW, submarines missiles / ASW,
+        // aircraft missiles / guns / bombs and rockets / ASW, ground units missiles / guns
         var weapons = new List<Cat>
         {
-            new Cat(Kind.Ship, Role.AntiAir), new Cat(Kind.Ship, Role.AntiSurface), new Cat(Kind.Ship, Role.Asw),
-            new Cat(Kind.Sub, Role.AntiSurface), new Cat(Kind.Sub, Role.Asw),
-            new Cat(Kind.Air, Role.AntiAir), new Cat(Kind.Air, Role.AntiSurface), new Cat(Kind.Air, Role.Asw),
-            new Cat(Kind.Other, Role.AntiAir), new Cat(Kind.Other, Role.AntiSurface),
+            new Cat(Kind.Ship, Role.Missile), new Cat(Kind.Ship, Role.Gun), new Cat(Kind.Ship, Role.Asw),
+            new Cat(Kind.Sub, Role.Missile), new Cat(Kind.Sub, Role.Asw),
+            new Cat(Kind.Air, Role.Missile), new Cat(Kind.Air, Role.Gun), new Cat(Kind.Air, Role.Bomb), new Cat(Kind.Air, Role.Asw),
+            new Cat(Kind.Other, Role.Missile), new Cat(Kind.Other, Role.Gun),
         };
         var all = new List<Cat>(units); all.AddRange(weapons);
         var counters = new List<Cat> { new Cat(Kind.Ship, Role.Countermeasure), new Cat(Kind.Sub, Role.Countermeasure), new Cat(Kind.Air, Role.Countermeasure) };
@@ -181,8 +183,8 @@ internal static class Plugin
         TrailsBy = new PerCat<bool>(config, "Trails", true, "Fading trails (Sensor View's own, also for weapons).", ShowTrails, all);
         WeaponTrailSeconds = config.Bind("Display", "WeaponTrailSeconds", 60f, "How long a weapon's trail reaches back, in game seconds (units: TrailSeconds).");
         BeamsBy = new PerCat<bool>(config, "Beams", true,
-            "Unit sections: the unit's own jammers, towed cables and MAD. Weapon sections: this unit kind's radar beams on targets of that kind, " +
-            "CIWS beams (anti-air), and the guidance / datalink lines and seeker cones of its weapons of that kind.", ShowBeams, all);
+            "Unit sections: the unit's own jammers, towed cables and MAD. Weapon sections: this unit kind's radar beams on targets for weapons of " +
+            "this class (gun-only radars and CIWS beams: guns), and the guidance / datalink lines and seeker cones of these weapons.", ShowBeams, all);
         DropLinesBy = new PerCat<bool>(config, "DropLines", true, "A line from airborne or submerged tracks down to the sea surface.", ShowDropLines, dropUnits);
         SeabedBy = new PerCat<bool>(config, "SeabedColumns", true, "A column from the followed submarine / torpedo down to the sea bed.", SeabedColumns, seabed);
         AllSeabedBy = new PerCat<bool>(config, "SeabedColumnsForAll", false, "Sea bed columns under every submarine / torpedo, not only the followed one (was Full mode).", FullMode, seabed);
@@ -194,12 +196,12 @@ internal static class Plugin
         EndMarkersBy = new PerCat<bool>(config, "EndMarkers", true, "An X and the reason where one of these weapons ended.", ShowDeathMarkers, weapons);
         WeaponDataBy = new PerCat<bool>(config, "WeaponData", true, "Speed / time / distance in the labels of these weapons.", ShowWeaponData, weapons);
         WeaponStatesBy = new PerCat<bool>(config, "WeaponStates", true, "Stage / fuel / status in the labels of these weapons.", WeaponStates, weapons);
-        // gun shells are only ever anti-air or anti-surface (Cats.Of(Projectile)): no ASW copy
-        RoundsBy = new PerCat<bool>(config, "GunRounds", true, "Gun shells of this unit kind fired at targets of this kind (anti-air: also CIWS rounds).", ShowRounds,
-                                    weapons.FindAll(c => c.R != Role.Asw));
+        // gun shells are only ever in the guns groups (Cats.Of(Projectile))
+        RoundsBy = new PerCat<bool>(config, "GunRounds", true, "Gun shells of this unit kind's guns (also CIWS rounds).", ShowRounds,
+                                    weapons.FindAll(c => c.R == Role.Gun));
         TowedBy = new PerCat<bool>(config, "TowedGear", true, "Towed arrays, VDS, towed decoys, dipping sonars and MAD of this unit kind, with their cables.", ShowTowedCables,
                                    new List<Cat> { new Cat(Kind.Ship, Role.Unit), new Cat(Kind.Sub, Role.Unit), new Cat(Kind.Air, Role.Unit) });
-        ExplosionsBy = new PerCat<bool>(config, "Explosions", true, "Blast spheres of these weapons (anti-air: also CIWS hits and kills).", ShowExplosions, weapons);
+        ExplosionsBy = new PerCat<bool>(config, "Explosions", true, "Blast spheres of these weapons (guns: also CIWS hits and kills).", ShowExplosions, weapons);
         SplashesBy = new PerCat<bool>(config, "ShellSplashes", true, "Splash rings where these rounds hit the sea.", ShowSplashes, weapons);
         AllWakes = config.Bind("Ship", "WakesForAll", false, "Every ship's wake, not only those wake-homing torpedoes go for (was Full mode).");
         AllCavitation = config.Bind("Submarine", "CavitationForAll", false, "Cavitation of every unit at any range, not only near the followed / selected one (was Full mode).");
@@ -241,6 +243,31 @@ internal static class Plugin
             PerTypeLayout.Value = 4;
             try { config.Save(); } catch (Exception e) { LogOnce("migrate-save-4", e); }
         }
+        if (PerTypeLayout.Value < 5)
+        {
+            // 5 (2026-11-24): weapon groups by weapon class. Dev phase (user: "override"): no values carried over - the new
+            // [*.Missiles] / [*.Guns] / [Air.Bombs] sections start from their defaults, [*.ASW] keeps its values; the old
+            // [*.AntiAir] / [*.AntiSurface] entries leave the file (a copy of the file is kept first, next to it)
+            try
+            {
+                string path = config.ConfigFilePath;
+                if (File.Exists(path) && !File.Exists(path + ".before-weapon-classes")) File.Copy(path, path + ".before-weapon-classes");
+            }
+            catch (Exception e) { LogOnce("migrate-5-backup", e); }
+            try
+            {
+                if (AccessTools.Property(typeof(ConfigFile), "OrphanedEntries")?.GetValue(config) is Dictionary<ConfigDefinition, string> orphans)
+                {
+                    var drop = new List<ConfigDefinition>();
+                    foreach (var kv in orphans)
+                        if (kv.Key.Section.EndsWith(".AntiAir") || kv.Key.Section.EndsWith(".AntiSurface")) drop.Add(kv.Key);
+                    foreach (var d in drop) orphans.Remove(d);
+                }
+            }
+            catch (Exception e) { LogOnce("migrate-5-orphans", e); }
+            PerTypeLayout.Value = 5;
+            try { config.Save(); } catch (Exception e) { LogOnce("migrate-save-5", e); }
+        }
     }
 
     /// <summary>
@@ -268,7 +295,7 @@ internal static class Plugin
                     else if (!PerTypeMigrated.Value && p.Old != null) entry.BoxedValue = p.Old.BoxedValue;
                     continue;
                 }
-                string oldSection = cat.R == Role.AntiAir ? "AntiAir" : "AntiSurface";
+                string oldSection = cat.R == Role.Missile ? "AntiAir" : "AntiSurface";   // (the first build's sections; layout 1 only)
                 var def = new ConfigDefinition(oldSection, p.Key);
                 if (orphans != null && orphans.TryGetValue(def, out string text))
                 {

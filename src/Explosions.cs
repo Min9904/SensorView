@@ -58,9 +58,9 @@ internal static class Explosions
     internal static void Add(Vector3 pos, float radius, WeaponBase weapon, Projectile shell, ObjectBase hit, bool airburst = false,
                              ObjectBase platform = null)
     {
-        // the slot (options menu): the weapon's, else the shell's, else (a CIWS round on a ship, a magazine) the firing unit's anti-air
+        // the slot (options menu): the weapon's, else the shell's, else (a CIWS round on a ship, a magazine) the firing unit's guns
         Cat cat = weapon != null ? Cats.Of(weapon) : shell != null ? Cats.Of(shell)
-                : platform != null ? Cats.Mount(platform, Role.AntiAir) : new Cat(Kind.Other, Role.AntiSurface);
+                : platform != null ? Cats.Mount(platform, Role.Gun) : new Cat(Kind.Other, Role.Missile);
         if (!Runner.On || !Plugin.ExplosionsBy.On(cat) || radius <= 0f || NotAMunition(weapon)) return;
         // fair play: the weapon is yours or tracked, or (shells) the gun that fired it is yours or tracked
         if (Plugin.Visibility.Value == Plugin.VisibilityMode.PlayerTracks)
@@ -94,7 +94,7 @@ internal static class Explosions
 
     internal static void PollAirHits()
     {
-        if (_pollFrame == Time.frameCount || !Plugin.ExplosionsBy.AnyRole(Role.AntiAir) || !Singleton<ObjectsManager>.InstanceExists()) return;
+        if (_pollFrame == Time.frameCount || !Plugin.ExplosionsBy.AnyRole(Role.Gun) || !Singleton<ObjectsManager>.InstanceExists()) return;
         _pollFrame = Time.frameCount;
         List<ObjectBase> all = Singleton<ObjectsManager>.Instance._listOfAllObjects;
         for (int i = 0; i < all.Count; i++)
@@ -124,10 +124,10 @@ internal static class Explosions
     /// <summary>Where the game ends a CIWS / gun round with its own effect: a grey puff in the air, a small splash on the sea.</summary>
     internal static void AddRoundEnd(Vector3 pos, bool sea, ObjectBase platform)
     {
-        if (!Runner.On || platform == null || !Plugin.ExplosionsBy.On(Cats.Mount(platform, Role.AntiAir))) return;   // CIWS rounds: anti-air
+        if (!Runner.On || platform == null || !Plugin.ExplosionsBy.On(Cats.Mount(platform, Role.Gun))) return;   // CIWS rounds: guns
         if (Plugin.Visibility.Value == Plugin.VisibilityMode.PlayerTracks && platform._taskforce != Globals._playerTaskforce && !Runner.Visible(platform)) return;
         if (Runner.OutOfView(pos)) return;
-        if (sea && !Plugin.SplashesBy.On(Cats.Mount(platform, Role.AntiAir))) return;
+        if (sea && !Plugin.SplashesBy.On(Cats.Mount(platform, Role.Gun))) return;
         _blasts.Add(new Blast { Pos = sea ? new Vector3(pos.x, 0f, pos.z) : pos, Radius = sea ? RoundSplash : PuffRadius, Start = Time.unscaledTime,
                                 Splash = sea, Smoke = !sea, MinPx = sea ? 5f : 6f });
         if (_blasts.Count > 300) _blasts.RemoveAt(0);
@@ -136,7 +136,7 @@ internal static class Explosions
     /// <summary>A CIWS shooting down an air target or a weapon: a bigger burst where it was.</summary>
     internal static void AddKill(ObjectBase target)
     {
-        if (target == null || !Runner.On || !Plugin.ExplosionsBy.AnyRole(Role.AntiAir)) return;   // a CIWS kill: anti-air (shooter not known here)
+        if (target == null || !Runner.On || !Plugin.ExplosionsBy.AnyRole(Role.Gun)) return;   // a CIWS kill: guns (shooter not known here)
         AddHit(target.transform.position, KillBurst, target, 12f);
     }
 
