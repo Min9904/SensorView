@@ -61,7 +61,7 @@ internal static partial class Scene
         Dashed(WireBays.BayOf(wb), tail, col, alpha, cam, wppScale);
     }
 
-    private enum TowKind { Array, Vds, Dipping, Mad, Decoy }
+    internal enum TowKind { Array, Vds, Dipping, Mad, Decoy }
 
     /// <summary>The take-over feature of a towed kind ("cables.towed" ... - to-do 86).</summary>
     private static Feature TowFeature(TowKind k)
@@ -80,6 +80,27 @@ internal static partial class Scene
 
     /// <summary>The sensor on the end of a tow (null when the game has no such field).</summary>
     private static SensorSystem TowedSensorOf(TowedSystem ts) => _towedSensorRef != null && ts != null ? _towedSensorRef(ts) : null;
+
+    /// <summary>A ship's gear switch is on (the scene pass runs for it even with every Beams switch off).</summary>
+    internal static bool ShipGearAny => Plugin.TowedBy[new Cat(Kind.Ship, Role.Unit)]?.Value == true || Plugin.ShipMad.Value || Plugin.ShipVds.Value
+                                        || Plugin.ShipTowedDecoys.Value;
+
+    /// <summary>
+    /// Is this kind of towed gear of this unit drawn? A ship: its own switch per kind (Towed arrays = TowedBy; MAD, VDS, Towed decoys:
+    /// [Ship] switches - menu layout editor v4). Other units: their towed gear switch and their Beams switch, as before.
+    /// </summary>
+    internal static bool TowShown(ObjectBase owner, TowKind kind)
+    {
+        if (owner == null) return false;
+        if (Cats.KindOf(owner) != Kind.Ship) return Plugin.TowedOn(owner) && Plugin.BeamsBy.On(Cats.Of(owner));
+        switch (kind)
+        {
+            case TowKind.Mad: return Plugin.ShipMad.Value;
+            case TowKind.Vds: return Plugin.ShipVds.Value;
+            case TowKind.Decoy: return Plugin.ShipTowedDecoys.Value;
+            default: return Plugin.TowedOn(owner);
+        }
+    }
 
     private static TowKind KindOf(TowedSystem ts)
     {
@@ -115,7 +136,7 @@ internal static partial class Scene
     /// </summary>
     private static void TowedCables(ObjectBaseParameters obp, Camera cam, float wppScale)
     {
-        if (obp?._towedSystems == null || !Plugin.TowedOn(obp._baseObject)) return;
+        if (obp?._towedSystems == null) return;   // each kind: TowShown (DrawTow)
         foreach (TowedSystem ts in obp._towedSystems)
             if (ts != null) DrawTow(obp._baseObject, ts, cam, wppScale);
     }
@@ -124,7 +145,7 @@ internal static partial class Scene
     private static void DetectedDecoyCable(Noisemaker decoy, Camera cam, float wppScale)
     {
         ObjectBase ship = decoy._launchPlatform;
-        if (ship?._obp?._towedSystems == null || !Plugin.TowedOn(ship)) return;
+        if (ship?._obp?._towedSystems == null) return;
         foreach (TowedSystem ts in ship._obp._towedSystems)
             if (ts != null && ts._isDecoySystem && ts._towedDecoy != null && ts._towedDecoy._decoyObject == decoy) DrawTow(ship, ts, cam, wppScale);
     }
@@ -136,7 +157,7 @@ internal static partial class Scene
     private static void DetectedVds(Contact c, Camera cam, float wppScale)
     {
         ObjectBase ship = c.Obj;
-        if (ship?._obp?._towedSystems == null || !Plugin.TowedOn(ship)) return;
+        if (ship?._obp?._towedSystems == null || !TowShown(ship, TowKind.Vds)) return;
         if ((c.Heard & (SensorSystem.SensorTypeSet.PassiveSonar | SensorSystem.SensorTypeSet.ActiveIntercept | SensorSystem.SensorTypeSet.ActiveSonar)) == 0) return;
         foreach (TowedSystem ts in ship._obp._towedSystems)
         {
@@ -150,6 +171,7 @@ internal static partial class Scene
     {
         if (ts.TowedSystemState == TowedSystem.SystemState.SystemRetracted) return;
         if (!Features.Ours(TowFeature(KindOf(ts)))) return;   // a module draws this kind (to-do 86)
+        if (!TowShown(owner, KindOf(ts))) return;
         LineRenderer line = ts._trailRenderer != null ? ts._trailRenderer._myLine : null;
         if (line == null || !line.gameObject.activeInHierarchy) return;
         int n = line.positionCount;
@@ -159,16 +181,19 @@ internal static partial class Scene
         Transform lt = line.transform;
         bool local = !line.useWorldSpace;
         TowKind kind = KindOf(ts);
-        Color col = kind == TowKind.Decoy ? Style.Countermeasure : kind == TowKind.Mad ? Style.Mad : SonarColor;
+        Color col = kind == TowKind.Decoy ? Style.Countermeasure : kind == TowKind.Mad ? Style.Mad : kind == TowKind.Vds ? Style.Vds
+            : kind == TowKind.Array ? Style.TowedArray : SonarColor;
+        // the cable: its own colour (a MAD bird's keeps MadBird); a ship's Cables switch off leaves only the end mark
+        bool cableOn = Cats.KindOf(owner) != Kind.Ship || Plugin.ShipTowCables.Value;
         // point 0 is the towed end (Cable.getFinalPointPosition), the last point the attachment on the unit
         Vector3 end = local ? lt.TransformPoint(_cablePoints[0]) : _cablePoints[0];
         Vector3 prev = end, next = end;
-        Color cable = Looks.A(col, 0.85f);
+        Color cable = Looks.A(kind == TowKind.Mad ? col : Style.TowedCable, 0.85f);
         for (int i = 1; i < n; i++)
         {
             Vector3 p = local ? lt.TransformPoint(_cablePoints[i]) : _cablePoints[i];
             if (i == 1) next = p;
-            Looks.Seg(Gl, prev, p, cable);
+            if (cableOn) Looks.Seg(Gl, prev, p, cable);
             prev = p;
         }
         // the way the cable trails at its end (away from the unit); the body moves the opposite way
@@ -219,7 +244,7 @@ internal static partial class Scene
     {
         if (obp?._sensorSystems == null) return;
         ObjectBase owner = obp._baseObject;
-        if (owner == null || !Plugin.TowedOn(owner)) return;
+        if (owner == null || !TowShown(owner, TowKind.Mad)) return;
         foreach (SensorSystem s in obp._sensorSystems)
         {
             if (!(s is SensorSystemMAD mad) || mad._parentTowedSystem != null || !mad.CanProduceContacts) continue;
@@ -255,7 +280,7 @@ internal static partial class Scene
                 // open pyramid: four edges from the tip, spreading back along the cable; no base (an X seen from behind)
                 Looks.TowedDecoyMark(Gl, end, trail, h, col);
                 // its wash: bubbles in a cone streaming away from the ship (to-do 109)
-                if (Plugin.TowedDecoyWash.Value) Looks.WashCone(Gl, end, -trail, owner != null ? owner.GetInstanceID() : 0, cam.transform.right, cam.transform.up, h, col, Time.unscaledTime);
+                if (LookSettings.TowedDecoyWash.Of(new Cat(Cats.KindOf(owner), Role.Countermeasure))) Looks.WashCone(Gl, end, -trail, owner != null ? owner.GetInstanceID() : 0, cam.transform.right, cam.transform.up, h, col, Time.unscaledTime);
                 break;
             }
             case TowKind.Array:

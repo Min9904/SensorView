@@ -63,7 +63,7 @@ internal static partial class Scene
         Runner.LinePass();           // the cones set their own material's pass
 
         // a weapon's seeker on a countermeasure: dashed line to it, "decoyed" (to-do 65 D) - not tied to the beams switches
-        if (Plugin.DecoyCaptureLines.Value)
+        if (LookSettings.DecoyCaptureLines.By.Any || Plugin.DecoyCaptureLines.Value)   // per countermeasure section, checked per line
         {
             GL.Begin(GL.LINES);
             try { CaptureLines(contacts, cam, wppScale); }
@@ -71,7 +71,7 @@ internal static partial class Scene
             GL.End();
         }
 
-        if (Plugin.BeamsBy.Any)
+        if (Plugin.BeamsBy.Any || ShipGearAny)
         {
             bool everything = Plugin.Visibility.Value == Plugin.VisibilityMode.Everything;
             GL.Begin(GL.LINES);
@@ -138,6 +138,7 @@ internal static partial class Scene
 
         // other mods' extensions and [Rule:...] shapes, last (Extensions.cs)
         DrawLog.Tag("another mod's extension or a [Rule] in SensorViewExceptions.ini", "the extension / rule");
+        LookSettings.Clear();   // extension shapes belong to no weapon section: the old single look values
         try { DrawExtensions(cam, contacts, wppScale); }
         catch (System.Exception e) { Plugin.LogOnce("extensions", e); }
         DrawLog.EndFrame();
@@ -228,7 +229,7 @@ internal static partial class Scene
         }
 
         // where weapons ended: a fading X
-        float now = Time.unscaledTime, life = Mathf.Max(1f, Plugin.DeathMarkerSeconds.Value);
+        float now = Time.unscaledTime;
         for (int i = 0; i < markerList.Count && markers; i++)
         {
             Runner.Marker m = markerList[i];
@@ -236,7 +237,7 @@ internal static partial class Scene
             if (depth <= 0.001f) continue;
             float h = Sz(icon, wppScale * depth);
             Color mc = m.Color;
-            mc.a = Mathf.Max(0.2f, Mathf.Clamp01((m.Until - now) / life));
+            mc.a = Mathf.Max(0.2f, Mathf.Clamp01((m.Until - now) / Mathf.Max(1f, m.Life)));
             Looks.EndX(Gl, m.Pos, right, up, h, mc);
         }
         GL.End();
@@ -288,7 +289,7 @@ internal static partial class Scene
     /// </summary>
     private static float SurfaceFan(WeaponBase wb, float sideHalfDeg)
     {
-        float fan = Plugin.SurfaceSearchFanDeg.Value;
+        float fan = LookSettings.SurfaceSearchFanDeg.Of(Cats.Of(wb));
         if (fan <= 0f || !(wb is Missile m) || IsAirShot(m) || AntiAirMissile(m)) return -1f;
         return Mathf.Min(fan, sideHalfDeg);
     }
@@ -300,12 +301,12 @@ internal static partial class Scene
     /// </summary>
     private static float SkimNear(WeaponBase wb)
     {
-        if (!Plugin.SeaSkimmerCut.Value || !(wb is Missile m) || IsAirShot(m) || AntiAirMissile(m)) return -1f;
-        return SeaSkimming(m) ? Mathf.Clamp(Plugin.SeaSkimmerStartPercent.Value, 1f, 95f) / 100f : -1f;
+        if (!LookSettings.SeaSkimmerCut.Of(Cats.Of(wb)) || !(wb is Missile m) || IsAirShot(m) || AntiAirMissile(m)) return -1f;
+        return SeaSkimming(m) ? Mathf.Clamp(LookSettings.SeaSkimmerStartPercent.Of(Cats.Of(wb)), 1f, 95f) / 100f : -1f;
     }
 
     /// <summary>The strip's height above the sea at the full seeker range, world units ([Display] SeaSkimmerEndHeightM).</summary>
-    private static float SkimTop => Mathf.Max(0f, Plugin.SeaSkimmerEndHeightM.Value) / Runner.MetersPerUnit;
+    private static float SkimTop => Mathf.Max(0f, LookSettings.SeaSkimmerEndHeightM.Now) / Runner.MetersPerUnit;
 
     private static readonly HashSet<string> _skimLogged = new HashSet<string>();
 
@@ -328,7 +329,7 @@ internal static partial class Scene
         {
             string type = m._ap?._ammunitionFileName ?? m.name;
             if (_skimLogged.Add(type))
-                Plugin.Log.LogInfo($"Sea-skimmer search strip on {type} (stage {st}, {m.transform.position.y * Runner.MetersPerUnit:F0} m, lower edge on the sea at {Plugin.SeaSkimmerStartPercent.Value:F0} %, far end {Plugin.SeaSkimmerEndHeightM.Value:F0} m above the sea)");
+                Plugin.Log.LogInfo($"Sea-skimmer search strip on {type} (stage {st}, {m.transform.position.y * Runner.MetersPerUnit:F0} m, lower edge on the sea at {LookSettings.SeaSkimmerStartPercent.Of(Cats.Of(m)):F0} %, far end {LookSettings.SeaSkimmerEndHeightM.Of(Cats.Of(m)):F0} m above the sea)");
         }
         return skim;
     }
@@ -414,10 +415,12 @@ internal static partial class Scene
             }
             if (Features.Ours(Feature.Lasers)) Lasers(obp, cam, wppScale);
             // the unit's own emitters and gear: its type's Beams switch (options menu: Ship / Air / Etc)
-            if (Plugin.BeamsBy.On(Cats.Of(obj)))
+            // a ship: Jammers, MAD, towed arrays, VDS, towed decoys and cables each have their own switch (menu layout editor v4)
+            bool beams = Plugin.BeamsBy.On(Cats.Of(obj));
+            if (beams && Features.Ours(Feature.Jamming)) Jammers(obp, cam, wppScale);
+            if (beams || Cats.KindOf(obj) == Kind.Ship)
             {
-                if (Features.Ours(Feature.Jamming)) Jammers(obp, cam, wppScale);
-                // each towed kind is checked in DrawTow; the fixed boom MAD here (to-do 86)
+                // each towed kind is checked in DrawTow (TowShown); the fixed boom MAD here (to-do 86)
                 TowedCables(obp, cam, wppScale);
                 if (Features.Ours(Feature.CablesMad)) FixedMad(obp, cam, wppScale);
             }
@@ -542,7 +545,9 @@ internal static partial class Scene
     {
         if (target == null || target.IsDestroyed || !Features.Ours(Feature.Beams)) return;
         // the radar's unit kind and the weapon group it serves: gun-only radars = guns, on a submarine = ASW, else missiles (Cats.OnTarget)
-        if (!Plugin.BeamsBy.On(Cats.OnTarget(radar, target))) return;
+        Cat tcat = Cats.OnTarget(radar, target);
+        if (!Plugin.BeamsBy.On(tcat)) return;
+        LookSettings.At(tcat);   // the cone / beam look of that section (LookSettings)
         // an aircraft's guidance pod or command link (the Su-24M's APK-9 for the AS-13, the A-7E's AN/AWW-9 for the Walleye II,
         // AN/ARW-77 for the Bullpup) is a "radar" in the game's data and its radio-command link gives the target the radar warning, but
         // it lights nothing up: no beam on the target (the dashed link to the missile stays)
@@ -573,7 +578,7 @@ internal static partial class Scene
         if (Modules.TryPod(radar, out Vector3 podAt)) beamStart = podAt;
         if (DrawLog.On) DrawLog.Tag($"{DrawLog.Name(radar._baseObject)} radar {radar._systemName} beam on {DrawLog.Name(target)}", "Sensor beams");
         Color bc = RadarColor;
-        float bo = Plugin.ConeOpacity.Value;
+        float bo = LookSettings.ConeOpacity.Now;
         if (!Truth.Filter(SensorViewShapeKind.RadarBeam, radar._baseObject, null, target, radar, ref bc, ref bo)) return;
         Soft();
         Link(beamStart, beamR, false, tpos, CaptureRadius(target), true, bc, bo, cut);
@@ -589,7 +594,7 @@ internal static partial class Scene
         {
             Vector3 shiftBy = radar._baseObject != null && Runner.DrawnShift.TryGetValue(radar._baseObject, out Vector3 sh) ? sh : Vector3.zero;
             start += shiftBy;
-            cut = Plugin.ObliqueCones.Value ? normal : Vector3.zero;
+            cut = LookSettings.ObliqueCones.Now ? normal : Vector3.zero;
             return faceR * 0.8f;
         }
         cut = BeamCut(radar);
@@ -622,6 +627,7 @@ internal static partial class Scene
     private static void CiwsBeams(ObjectBase owner)
     {
         if (Runner.HiddenUnit(owner)) return;
+        LookSettings.At(Cats.Mount(owner, Role.Gun));   // the guns section's beam look
         // no beam for aircraft / helicopter guns: the game ties no radar to them (no associated sensors, no radar warning on the
         // target), and many gun-armed aircraft have no radar at all (AV-8A, MiG-17, AH-1, Ka-29 ...)
         if (owner.IsAirUnit) return;
@@ -661,7 +667,7 @@ internal static partial class Scene
             if (!LinkEnd(target, ref tpos)) continue;
             if (DrawLog.On) DrawLog.Tag($"{DrawLog.Name(owner)} CIWS {ws._sectionName} radar beam on {DrawLog.Name(target)}", "Sensor beams");
             Color cc = RadarColor;
-            float co = Plugin.ConeOpacity.Value;
+            float co = LookSettings.ConeOpacity.Now;
             if (!Truth.Filter(SensorViewShapeKind.CiwsBeam, owner, null, target, director, ref cc, ref co)) continue;
             Soft();
             Link(start, r, false, tpos, CaptureRadius(target), true, cc, co);
@@ -914,6 +920,7 @@ internal static partial class Scene
     {
         AmmunitionParameters ap = wb._ap;
         if (ap == null) return;
+        LookSettings.At(Cats.Of(wb));   // this weapon's section: its cone / beam look (LookSettings), also for its guiding radar's beam
         var mcc = ap._midCourseCorrection;
         SeekerBase seeker = wb._seeker;
         SensorSystemRadar radar = wb._guidingRadarSystem;
@@ -937,10 +944,10 @@ internal static partial class Scene
         Vector3 nose = Models.NoseOf(wb);
         Vector3 tail = Models.CenterOf(wb);
         // where the seeker cones start (a little behind the tip) and the plane they are cut flat by (square to the weapon's heading)
-        Vector3 seekerPt = Radome.SeekerStart(wb, Plugin.SeekerFramePosition.Value, out float shapeR);
+        Vector3 seekerPt = Radome.SeekerStart(wb, LookSettings.SeekerFramePosition.Now, out float shapeR);
         // the cone starts as wide as the model's section there (inside the model); no shape: the weapon's whole width, as before
         float seekerR = shapeR > 0f ? shapeR : MunitionEndRadius(wb);
-        Vector3 cutN = Plugin.ObliqueCones.Value ? wb.transform.forward : Vector3.zero;
+        Vector3 cutN = LookSettings.ObliqueCones.Now ? wb.transform.forward : Vector3.zero;
         // home on jam: its own radar lock gone, the seeker steers at a jammer's noise - no illuminator, no receive cone, a jamming-coloured
         // search cone instead (HomeOnJam)
         bool hoj = HomeOnJam.Active(wb, out ObjectBase jammer);
@@ -1055,7 +1062,7 @@ internal static partial class Scene
                 if (LinkEnd(jammer, ref jp) && InSeekerView(wb, nose, jp))
                 {
                     Color jc = Style.Jamming;
-                    float jo = Plugin.ConeOpacity.Value;
+                    float jo = LookSettings.ConeOpacity.Now;
                     if (Truth.Filter(SensorViewShapeKind.TrackingCone, wb, wb, jammer, null, ref jc, ref jo))
                         Link(seekerPt, seekerR, false, jp, DiveCapture(wb, nose, jp, CaptureRadius(jammer)), true, jc, jo, cutN);
                 }
@@ -1137,7 +1144,7 @@ internal static partial class Scene
             {
                 Vector3 look = source.HasValue ? source.Value - nose : wb.transform.forward;
                 float side = Mathf.Clamp(wb._ap._seekerFOV * 0.5f, 0.5f, 85f);
-                float so = Plugin.ConeOpacity.Value * 0.5f;
+                float so = LookSettings.ConeOpacity.Now * 0.5f;
                 if (Truth.Filter(SensorViewShapeKind.SearchCone, wb, wb, lockTarget, null, ref col, ref so))
                 {
                     FovFrustum(seekerPt, seekerR, SeekerAxis(wb, seeker, look), side, MapSeekerRange(wb), col, so, cutN, SurfaceFan(wb, side), SkimNear(wb), SkimTop);
@@ -1164,7 +1171,7 @@ internal static partial class Scene
                 // active and passive seekers alike (radar, infra-red, TV, anti-radiation, sonar): from the seeker head to the target,
                 // until all of the target is inside, narrowing close in by the seeker's field of view
                 float capture = sourceRadius ?? (lockTarget != null ? CaptureRadius(lockTarget) : 0.04f);
-                float to = Plugin.ConeOpacity.Value;
+                float to = LookSettings.ConeOpacity.Now;
                 if (Truth.Filter(SensorViewShapeKind.TrackingCone, wb, wb, lockTarget, null, ref col, ref to))
                     Link(seekerPt, seekerR, false, source.Value, DiveCapture(wb, nose, source.Value, capture), true, col, to, cutN);
             }
@@ -1173,7 +1180,7 @@ internal static partial class Scene
                 // switched on, nothing locked: the search basket (not for a semi-active seeker, user 2026-11-05) the game checks (field of view and seeker range around the look direction)
                 Vector3 toIntended = wb.CurrentIntendedTargetObject != null ? wb.CurrentIntendedTargetObject.transform.position - nose : wb.transform.forward;
                 float half = Mathf.Clamp(wb._ap._seekerFOV * 0.5f, 0.5f, 85f);
-                float so = Plugin.ConeOpacity.Value * 0.5f;
+                float so = LookSettings.ConeOpacity.Now * 0.5f;
                 if (Truth.Filter(SensorViewShapeKind.SearchCone, wb, wb, wb.CurrentIntendedTargetObject, null, ref col, ref so))
                 {
                     FovFrustum(seekerPt, seekerR, SeekerAxis(wb, seeker, toIntended), half, MapSeekerRange(wb), col, so, cutN, SurfaceFan(wb, half), SkimNear(wb), SkimTop);
@@ -1289,7 +1296,7 @@ internal static partial class Scene
         if (!Truth.SeekerLook(wb, out Vector3 dir, out float beam)) return;
         float half = Mathf.Clamp(beam * 0.5f, 0.25f, 85f);
         if (half > coneHalf * 0.8f) return;   // as wide as the cone: nothing to show
-        FovFrustum(seekerPt, seekerR, dir, half, length, col, Plugin.ConeOpacity.Value, cutN);
+        FovFrustum(seekerPt, seekerR, dir, half, length, col, LookSettings.ConeOpacity.Of(Cats.Of(wb)), cutN);
     }
 
     /// <summary>
@@ -1454,7 +1461,7 @@ internal static partial class Scene
     private static Vector3 BeamCut(SensorSystem s)
     {
         ObjectBase owner = s?._baseObject;
-        return owner != null && owner.IsAirUnit && Plugin.ObliqueCones.Value ? owner.transform.forward : Vector3.zero;
+        return owner != null && owner.IsAirUnit && LookSettings.ObliqueCones.Now ? owner.transform.forward : Vector3.zero;
     }
 
     /// <summary>The guiding radar's beam: a frustum from the sensor (as wide as its antenna on a ship) until all of what it points at is inside.</summary>
@@ -1466,7 +1473,7 @@ internal static partial class Scene
         // a fixed array (a mod's AEGIS / Poliment commanding its missile): from the face that looks at the missile, flat on it
         float beamR = BeamStart(from, tp, out Vector3 beamStart, out Vector3 cut);
         if (DrawLog.On) DrawLog.Tag($"{DrawLog.Name(from._baseObject)} radar {from._systemName} beam on {DrawLog.Name(to)}", "Sensor beams");
-        float op = Plugin.ConeOpacity.Value;
+        float op = LookSettings.ConeOpacity.Now;
         if (!Truth.Filter(SensorViewShapeKind.CommandBeam, from._baseObject, to as WeaponBase, to, from, ref col, ref op)) return;
         Soft();
         Link(beamStart, beamR, false, tp, CaptureRadius(to), true, col, op, cut);

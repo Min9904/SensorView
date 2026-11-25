@@ -30,7 +30,7 @@ namespace SensorView;
 internal static class OptionsMenu
 {
     internal static bool Open;
-    internal static readonly string[] Tabs = { SettingsCatalog.SurfaceGround, SettingsCatalog.Subsurface, SettingsCatalog.Air,
+    internal static readonly string[] Tabs = { SettingsCatalog.Surface, SettingsCatalog.Subsurface, SettingsCatalog.Air, SettingsCatalog.Ground,
         SettingsCatalog.General, SettingsCatalog.Etc, SettingsCatalog.Exceptions, SettingsCatalog.Mods };
 
     // ---- sizes (1080-line units) ----
@@ -85,7 +85,7 @@ internal static class OptionsMenu
     private static readonly Dictionary<string, MenuItem> _extItems = new Dictionary<string, MenuItem>();
 
     private static GUIStyle _winStyle, _title, _dim, _dimMid, _accent, _accentMid, _button, _sbtn, _sbtnOn, _field, _searchField,
-        _value, _toggle, _hint, _sideOn, _sideOff, _navBtn, _navOn, _navOff, _page, _card, _cardTitle, _cardTitleBig, _bandTitle, _bandBtn,
+        _value, _toggle, _hint, _sideOn, _sideOff, _navBtn, _navOn, _navOff, _page, _card, _cardTitle, _cardTitleBig, _cardSubTitle, _bandTitle, _bandBtn,
         _rowLabel, _wrap, _resetBtn, _closeBtn, _clearBtn, _help, _helpAccent, _helpDim, _helpBtn, _previewLabel;
     private static Texture2D _white, _headerTex, _bgTex, _contrastTex, _linesTex, _hoverTex, _trackTex, _fillTex, _triDown, _triRight;
     private static GUISkin _skin;
@@ -568,7 +568,13 @@ internal static class OptionsMenu
         float h = CardPadTop + CardPadBottom + TitleH2(c);
         if (c.Height != null) return h + c.Height(inner);
         bool col = HasColour(c);
-        foreach (MenuItem it in c.Items) h += RowHeight(it, col, inner) + RowGap;
+        string subSub = null;
+        foreach (MenuItem it in c.Items)
+        {
+            if (it.SubSub != null && it.SubSub != subSub) h += SubSubH;
+            subSub = it.SubSub;
+            h += RowHeight(it, col, inner) + RowGap;
+        }
         return h;
     }
 
@@ -580,9 +586,26 @@ internal static class OptionsMenu
         else
         {
             bool col = HasColour(c);
-            foreach (MenuItem it in c.Items) Row(it, col, inner);
+            string subSub = null;
+            foreach (MenuItem it in c.Items)
+            {
+                if (it.SubSub != null && it.SubSub != subSub) SubSubTitle(it.SubSubText, inner);
+                subSub = it.SubSub;
+                Row(it, col, inner);
+            }
         }
         GUILayout.EndVertical();
+    }
+
+    private const float SubSubH = 22f;
+
+    /// <summary>A sub-heading inside a card (menu layout editor "####"): a smaller title in the heading colour, a short rule after it.</summary>
+    private static void SubSubTitle(string text, float inner)
+    {
+        Rect r = GUILayoutUtility.GetRect(inner, SubSubH, GUILayout.Width(inner), GUILayout.Height(SubSubH));
+        float tw = Mathf.Min(_cardSubTitle.CalcSize(new GUIContent(text)).x, inner);
+        GUI.Label(new Rect(r.x, r.y + 2f, tw + 2f, SubSubH - 2f), text, _cardSubTitle);
+        if (Repaint && inner - tw - 8f > 8f) GUI.DrawTexture(new Rect(r.x + tw + 8f, r.y + SubSubH * 0.5f + 1f, inner - tw - 8f, 1f), _linesTex);
     }
 
     /// <summary>A card's title and the line under it: a heading in the accent colour, or a whole section's name with All on / All off.</summary>
@@ -1568,6 +1591,7 @@ internal static class OptionsMenu
     private static void OpenPreview(string topic)
     {
         Scene.Preview.Topic = topic;
+        Scene.Preview.HasSection = LookSettings.SectionOf(_demoFrom, out Scene.Preview.Section);
         Scene.Preview.ResetView();
         _previewScroll = Vector2.zero;
         if (PlainPreview(topic)) { Scene.Preview.Pitch = 35f; return; }   // a module's picture: no munition presets
@@ -1594,6 +1618,9 @@ internal static class OptionsMenu
         : topic == "surfacefan" ? S.FanText.T : topic == "torpedoroute" ? S.TorpedoText.T : "";
 
     /// <summary>The settings a preview is about (their own rows, with the same controls as on the page).</summary>
+    /// <summary>The preview's rows: the old single setting or its copy in the section the "?" was opened from.</summary>
+    private static bool Same(MenuItem it, BepInEx.Configuration.ConfigEntryBase g) => LookSettings.Same(it, g, Scene.Preview.Section, Scene.Preview.HasSection);
+
     private static List<MenuItem> PreviewRows(string topic)
     {
         if (Scene.IsDemo(topic))
@@ -1621,7 +1648,7 @@ internal static class OptionsMenu
             return new List<MenuItem>();
         }
         if (topic == "surfacefan")
-            return SettingsCatalog.All.Where(it => Shown(it) && (it.Entry == Plugin.SurfaceSearchFanDeg || it.Entry == Plugin.ClipAtSea)).ToList();
+            return SettingsCatalog.All.Where(it => Shown(it) && (Same(it, Plugin.SurfaceSearchFanDeg) || Same(it, Plugin.ClipAtSea))).ToList();
         if (topic == "torpedoroute")
         {
             Cat subAsw = new Cat(Kind.Sub, Role.Asw);
@@ -1630,8 +1657,8 @@ internal static class OptionsMenu
             return SettingsCatalog.All.Where(it => Shown(it) && (it.Entry == routes || it.Entry == allRoutes)).ToList();
         }
         if (topic != "seaskimmer") return new List<MenuItem>();
-        return SettingsCatalog.All.Where(it => Shown(it) && (it.Entry == Plugin.SeaSkimmerCut || it.Entry == Plugin.SeaSkimmerStartPercent
-                                                             || it.Entry == Plugin.SeaSkimmerEndHeightM || it.Entry == Plugin.ClipAtSea)).ToList();
+        return SettingsCatalog.All.Where(it => Shown(it) && (Same(it, Plugin.SeaSkimmerCut) || Same(it, Plugin.SeaSkimmerStartPercent)
+                                                             || Same(it, Plugin.SeaSkimmerEndHeightM) || Same(it, Plugin.ClipAtSea))).ToList();
     }
 
     private static void PreviewPage()
@@ -2410,6 +2437,9 @@ internal static class OptionsMenu
         _card.normal.background = Box(Contrast, Lines);
         _cardTitle = Plain(12, Orange);
         _cardTitle.alignment = TextAnchor.MiddleLeft;
+        _cardSubTitle = Plain(11, Orange);
+        _cardSubTitle.alignment = TextAnchor.MiddleLeft;
+        _cardSubTitle.fontStyle = FontStyle.Italic;
         _cardTitleBig = Plain(14, Highlight);
         _cardTitleBig.alignment = TextAnchor.MiddleLeft;
         _bandTitle = Plain(14, Highlight);

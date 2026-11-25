@@ -116,7 +116,7 @@ internal static class Models
         float pixels = cache.Radius * 2f / (wppScale * depth);
         if (pixels < minPixels) return false;
         // solid = the model opacity setting is ignored, the lost-track fade still applies (bug list 2026-11-12 #25)
-        if (Plugin.MunitionsOpaque.Value && obj is WeaponBase) a = fade;   // a munition is drawn solid, whatever the model opacity
+        if (obj is WeaponBase && LookSettings.MunitionsOpaque.Of(Cats.Of(obj))) a = fade;   // a munition is drawn solid, whatever the model opacity
         float shown = a;
         if (Plugin.AircraftSolid.Value && obj.IsAirUnit && !(obj is WeaponBase)) a = fade;   // aircraft solid, only their glass see-through (user 2026-11-09)
         // front surface only: lay the model's depth down first, then its colour only where it is the nearest surface - still
@@ -819,7 +819,6 @@ internal static class Models
             if (child is WeaponBase cw && cw._launchTime <= 0.0 && !Runner.IsCountermeasureType(cw)) { _carriedRoots.Add(child.transform); _carriedWeapons.Add(cw); AddWeaponFlames(cw); }
             else _towRoots.Add(child.transform);
         }
-        bool carriedOn = Plugin.CarriedMunitions.Value;
         bool any = false;
         Bounds bounds = default;
         int noMesh = 0, noRenderer = 0, off = 0, shadowOnly = 0, crew = 0, multi = 0;
@@ -847,11 +846,10 @@ internal static class Models
             if (away > limit || pb.extents.magnitude > limit) { FarReport(obj, mf, away); continue; }
             if (_carriedRoots.Count > 0 && CarriedBy(mf.transform) is WeaponBase cw2)
             {
-                if (carriedOn)
                 {
                     Cat cc = Cats.Carried(obj, cw2);
-                    // the munition's own weapon group decides (Munition models in its section), as once it is launched
-                    if (Plugin.ModelsBy.On(cc)) { cache.Carried.Add(mf); cache.CarriedCats.Add(cc); }
+                    // the munition's own weapon group decides (Carried munitions + Munition models in its section), as once it is launched
+                    if (LookSettings.CarriedMunitions.Of(cc) && Plugin.ModelsBy.On(cc)) { cache.Carried.Add(mf); cache.CarriedCats.Add(cc); }
                 }
                 continue;
             }

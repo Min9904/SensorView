@@ -120,14 +120,14 @@ internal static partial class Scene
             {
                 bool towed = c.Obj is Noisemaker nm && nm._isTowedDecoy;
                 Vector3 away = towed ? (((Noisemaker)c.Obj)._launchPlatform != null ? c.Pos - ((Noisemaker)c.Obj)._launchPlatform.transform.position : -c.Obj.transform.forward) : Vector3.zero;
-                NoisemakerLook(c.Pos, c.Obj.GetInstanceID(), towed, away, right, up, h, a, col, !HasGameEffect(c.Obj));
+                NoisemakerLook(c.Pos, c.Obj.GetInstanceID(), towed, away, right, up, h, a, col, !HasGameEffect(c.Obj), LookSettings.TowedDecoyWash.Of(Cats.Of(c.Obj)));
                 return;
             }
         }
         // chaff (the game's own cloud / flare drawn instead when it shows one: GameFx)
         if (HasGameEffect(c.Obj)) return;
         float reachM = 0f;
-        bool puffs = Plugin.ChaffPuffs.Value && c.Obj is ChaffCloud;
+        bool puffs = c.Obj is ChaffCloud && LookSettings.ChaffPuffs.Of(Cats.Of(c.Obj));
         if (puffs) reachM = Puffs((ChaffCloud)c.Obj, c.Pos);
         float strength = 1f, spreadM = 25f;
         if (c.Obj is WeaponBase w) ChaffLife(w, reachM, out strength, out spreadM, out _, out _);
@@ -151,14 +151,14 @@ internal static partial class Scene
     }
 
     /// <summary>A noisemaker / sea decoy: the canister, bubbles (a towed decoy: the wash cone behind it), drop line. Split out 2026-11-10.</summary>
-    internal static void NoisemakerLook(Vector3 pos, int seed, bool towed, Vector3 away, Vector3 right, Vector3 up, float h, float a, Color col, bool bubbles = true)
+    internal static void NoisemakerLook(Vector3 pos, int seed, bool towed, Vector3 away, Vector3 right, Vector3 up, float h, float a, Color col, bool bubbles = true, bool? wash = null)
     {
         col.a = a;
         Arc(pos, right, up, h * 0.2f, 0f, Mathf.PI * 2f, col);   // the canister
         if (!bubbles) { }   // the game's own bubbles are drawn (GameFx)
         else if (towed)
         {
-            if (Plugin.TowedDecoyWash.Value) Looks.WashCone(Gl, pos, away, seed, right, up, h, col, Time.unscaledTime);
+            if (wash ?? Plugin.TowedDecoyWash.Value) Looks.WashCone(Gl, pos, away, seed, right, up, h, col, Time.unscaledTime);
         }
         else Looks.Bubbles(Gl, pos, seed, right, up, h, col, Time.unscaledTime);
         if (pos.y < -0.02f)
@@ -236,6 +236,7 @@ internal static partial class Scene
             if (!(c.Obj is WeaponBase w) || c.IsCountermeasure || c.Dead || c.IsBuoy || c.IsMine) continue;
             ObjectBase cm = CapturedBy(w);
             if (cm == null || cm.IsDestroyed || !(everything || c.Own || _cmShown.Contains(cm))) continue;
+            if (!LookSettings.DecoyCaptureLines.Of(Cats.Of(cm))) continue;   // the decoy's countermeasures section
             Vector3 from = Models.NoseOf(w), to = cm.transform.position;
             Dashed(from, to, Style.Spoofed, 0.9f, cam, wppScale, 1.2f, 1);
             Notes.Add((Vector3.Lerp(from, to, 0.5f), DecoyedText(w), Style.Spoofed));

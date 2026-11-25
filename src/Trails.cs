@@ -38,12 +38,13 @@ internal static class Trails
     internal static void Draw(List<Contact> contacts)
     {
         double now = GameTime.missionElapsedTime;
-        float unitKeep = Mathf.Max(10f, Plugin.TrailSeconds.Value), weaponKeep = Mathf.Max(5f, Plugin.WeaponTrailSeconds.Value);
+        float unitKeep = Mathf.Max(10f, Plugin.TrailSeconds.Value), maxKeep = unitKeep;   // weapons: their section's own trail length
         for (int i = 0; i < contacts.Count; i++)
         {
             Contact c = contacts[i];
             if (!HasTrail(c)) continue;
-            float keep = c.IsWeapon ? weaponKeep : unitKeep;
+            float keep = c.IsWeapon ? WeaponKeep(c) : unitKeep;
+            if (keep > maxKeep) maxKeep = keep;
             // about 120 points over the whole trail; a weapon (fast, short trail) every 0.25 game s at most
             double step = Mathf.Max(c.IsWeapon ? 0.25f : 1f, keep / 120f);
             if (!_trails.TryGetValue(c.Obj, out Trail t))
@@ -72,7 +73,7 @@ internal static class Trails
                 t.Time.RemoveRange(0, drop);
             }
         }
-        if (Time.frameCount - _pruneFrame > 600) Prune(now, Mathf.Max(unitKeep, weaponKeep));
+        if (Time.frameCount - _pruneFrame > 600) Prune(now, maxKeep);
         if (!Plugin.TrailsBy.Any || !Features.Ours(Feature.Trails)) return;   // (positions are still noted)
 
         GL.Begin(GL.LINES);
@@ -81,13 +82,15 @@ internal static class Trails
             Contact c = contacts[i];
             if (!HasTrail(c) || !_trails.TryGetValue(c.Obj, out Trail t) || t.Pos.Count == 0) continue;
             if (!Plugin.TrailsBy.On(Cats.Of(c.Obj))) continue;
-            float keep = c.IsWeapon ? weaponKeep : unitKeep;
+            float keep = c.IsWeapon ? WeaponKeep(c) : unitKeep;
             Color col = c.Color;
             float strength = (c.Live ? 0.5f : 0.3f) * (1f - c.Dim);
             Looks.Trail(Scene.Gl, t.Pos, t.Time, c.Pos, now, keep, col, strength);
         }
         GL.End();
     }
+
+    private static float WeaponKeep(Contact c) => Mathf.Max(5f, LookSettings.WeaponTrailSeconds.Of(Cats.Of(c.Obj)));
 
     /// <summary>Drops the trails of units gone, destroyed, or not drawn for longer than a trail lasts.</summary>
     private static void Prune(double now, float keep)

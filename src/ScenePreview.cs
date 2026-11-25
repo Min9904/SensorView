@@ -16,6 +16,7 @@ internal static partial class Scene
     internal sealed class PreviewSetup
     {
         internal string Topic;                       // null = no preview open
+        internal Cat Section; internal bool HasSection;   // the weapon section whose look copies the picture uses (the row's)
         internal RenderTexture Target;
         internal float Yaw = 35f, Pitch = 20f, Distance = 1f;     // camera: degrees, degrees, x the distance that fits the whole scene
         internal float Exaggerate;                   // heights x this while the strip is shown; 0 = auto (the strip's top at ~1/5 of the range)
@@ -178,7 +179,7 @@ internal static partial class Scene
         Vector3 nose = new Vector3(0f, Mathf.Max(0.5f, p.AltitudeM) / mpu, 0f), fwd = Vector3.forward;
         float half = Mathf.Clamp(p.HalfFovDeg, 0.5f, 85f);
         float rim = r0 + Mathf.Tan(half * Mathf.Deg2Rad) * len;
-        float fan = Plugin.SurfaceSearchFanDeg.Value;
+        float fan = LookSettings.SurfaceSearchFanDeg.Now;
         float ceiling = fan > 0f ? Mathf.Min(fan, half) : -1f;
         p.StripShown = false;
         p.ShownK = 1f;
@@ -236,12 +237,12 @@ internal static partial class Scene
         if (p.Ghost)
         {
             _wholeShape = true;
-            FovFrustum(nose, r0, fwd, half, len, RadarColor, Mathf.Max(0.04f, Plugin.ConeOpacity.Value * 0.3f));
+            FovFrustum(nose, r0, fwd, half, len, RadarColor, Mathf.Max(0.04f, LookSettings.ConeOpacity.Now * 0.3f));
             _wholeShape = false;
             FlushTriangles();
         }
         // the cone as the game draws a surface shot's search basket (readable opacity here)
-        FovFrustum(nose, r0, fwd, half, len, RadarColor, Mathf.Max(0.22f, Plugin.ConeOpacity.Value * 0.5f), default, ceiling, -1f, 0f);
+        FovFrustum(nose, r0, fwd, half, len, RadarColor, Mathf.Max(0.22f, LookSettings.ConeOpacity.Now * 0.5f), default, ceiling, -1f, 0f);
         FlushTriangles();
     }
 
@@ -430,9 +431,9 @@ internal static partial class Scene
     /// <summary>... in a given colour; alpha below 0 = the munition rule (solid with Munitions solid, else the model opacity).</summary>
     internal static void DrawParts(IEnumerable<(Mesh mesh, Matrix4x4 local)> parts, Matrix4x4 at, float k, Color baseCol, float alpha)
     {
-        Cat cat = new Cat(Kind.Ship, Role.Missile);
+        Cat cat = new Cat(Kind.Ship, Role.Ssm);
         float gain = Plugin.ModelGlowBy[cat]?.Value ?? 1.6f;
-        if (alpha < 0f) alpha = Plugin.MunitionsOpaque.Value ? 1f : (Plugin.ModelOpacityBy[cat]?.Value ?? 0.3f);
+        if (alpha < 0f) alpha = LookSettings.MunitionsOpaque.Now ? 1f : (Plugin.ModelOpacityBy[cat]?.Value ?? 0.3f);
         foreach (var (mesh, local) in parts)
         {
             if (!MeshReader.Get(mesh, out MeshReader.Data d) || d.Verts == null || d.Tris == null) continue;
@@ -505,6 +506,8 @@ internal static partial class Scene
         PreviewSetup p = Preview;
         if (p.Topic == null || p.Target == null || mat == null || !p.Target.IsCreated()) return;
         RenderTexture prev = RenderTexture.active;
+        var lookPrev = LookSettings.None();
+        LookSettings.Restore(lookPrev);
         GL.PushMatrix();
         try
         {
@@ -512,6 +515,7 @@ internal static partial class Scene
             GL.Viewport(new Rect(0f, 0f, p.Target.width, p.Target.height));
             GL.Clear(true, true, Style.Background);
             p.Labels.Clear();
+            lookPrev = p.HasSection ? LookSettings.At(p.Section) : LookSettings.None();
             if (p.Topic == "seaskimmer") SkimmerScene(p, mat);
             else if (p.Topic == "surfacefan") FanScene(p, mat);
             else if (p.Topic == "torpedoroute") TorpedoRouteScene(p, mat);
@@ -521,6 +525,7 @@ internal static partial class Scene
         catch (System.Exception e) { Plugin.LogOnce("preview-" + p.Topic, e); }
         finally
         {
+            LookSettings.Restore(lookPrev);
             _tris.Clear();
             _wholeShape = false;
             _noCaps = false;
@@ -561,7 +566,7 @@ internal static partial class Scene
         float len = Mathf.Max(0.5f, p.RangeNm) * 1852f / mpu;
         // a preset missile is cut only when the game takes it for a sea-skimmer (Scene.SkimmerType), as in a mission
         bool skimmer = p.Sandbox || p.Ammo == null || SkimmerType(p.Ammo);
-        float near = Plugin.SeaSkimmerCut.Value && skimmer ? Mathf.Clamp(Plugin.SeaSkimmerStartPercent.Value, 1f, 95f) / 100f : -1f;
+        float near = LookSettings.SeaSkimmerCut.Now && skimmer ? Mathf.Clamp(LookSettings.SeaSkimmerStartPercent.Now, 1f, 95f) / 100f : -1f;
         // heights are stretched only to show the thin strip; without it the picture is at true size (no pillar of a cone). Auto:
         // the strip's top (the seeker or the end height) shows at about a fifth of the seeker range - x15 for an SS-N-12 leader at
         // 2000 ft, x100 and more for a 50 ft sea-skimmer (user 2026-11-03: "it is giant again" with a fixed x50 at 2000 ft)
@@ -618,7 +623,7 @@ internal static partial class Scene
                     BandLine(nose, end + d * rim, band, RadarColor, 0.45f);
             }
             PreviewLabel(p, sea + Vector3.right * (len * 0.035f), S.PreviewSeaMark.F(Mathf.RoundToInt(near * 100f)), new Vector2(6f, 8f));
-            PreviewLabel(p, far, S.PreviewEndMark.F(Mathf.RoundToInt(Plugin.SeaSkimmerEndHeightM.Value * 3.28084f)), new Vector2(8f, -9f));
+            PreviewLabel(p, far, S.PreviewEndMark.F(Mathf.RoundToInt(LookSettings.SeaSkimmerEndHeightM.Now * 3.28084f)), new Vector2(8f, -9f));
         }
         GL.End();
         PreviewLabel(p, nose, Presets[p.Preset].name.T, new Vector2(6f, -26f));
@@ -644,14 +649,14 @@ internal static partial class Scene
             _noCaps = true;
             _topCut = true; _topN = Vector3.down; _topD = band;     // keep y <= band
             _botCut = true; _botN = Vector3.up; _botD = band;       // keep y >= -band
-            FovFrustum(nose, r0, fwd, p.HalfFovDeg, len, RadarColor, Mathf.Max(0.04f, Plugin.ConeOpacity.Value * 0.3f));
+            FovFrustum(nose, r0, fwd, p.HalfFovDeg, len, RadarColor, Mathf.Max(0.04f, LookSettings.ConeOpacity.Now * 0.3f));
             _topCut = _botCut = false;
             _noCaps = false;
             _wholeShape = false;
         }
         FlushTriangles();
         // (readable here: the game's search-cone opacity is a few per cent, which vanishes against the grid in a small picture)
-        FovFrustum(nose, r0, fwd, p.HalfFovDeg, len, RadarColor, Mathf.Max(0.22f, Plugin.ConeOpacity.Value * 0.5f), default, -1f, near, SkimTop);
+        FovFrustum(nose, r0, fwd, p.HalfFovDeg, len, RadarColor, Mathf.Max(0.22f, LookSettings.ConeOpacity.Now * 0.5f), default, -1f, near, SkimTop);
         FlushTriangles();
     }
 }

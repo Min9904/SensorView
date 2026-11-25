@@ -64,7 +64,7 @@ internal static class Rounds
                 GameShell(p, cur, cur - _lastPos(p), IsGuided(p), camPos, fwd, right, wppScale);
                 // where the gun laid this round (one cross per gun): against the splashes this shows the spread; none for a
                 // fast-firing gun (anti-air autocannons, [Display] FastGunRpm and up): its stream shows where it fires
-                bool fast = p._vwp != null && p._vwp._fireRatePerMinute >= Plugin.FastGunRpm.Value;
+                bool fast = p._vwp != null && p._vwp._fireRatePerMinute >= LookSettings.FastGunRpm.Of(pc);
                 if (insider && !fast && Plugin.RoutesBy.On(pc) && p._ws != null && _aimed.Add(p._ws))
                 {
                     GeoPosition g = p._projectileAimGeoPosition;

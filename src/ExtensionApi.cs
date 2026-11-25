@@ -617,15 +617,17 @@ public sealed class SensorViewSettings
     private string _tab = SettingsCatalog.Mods, _group;
 
     /// <summary>
-    /// API 3: the rows declared after this go into one of Sensor View's own tabs ("Surface / Ground", "Subsurface", "Air", "General",
+    /// API 3: the rows declared after this go into one of Sensor View's own tabs ("Surface", "Subsurface", "Air", "Ground", "General",
     /// "Etc"; null or "Mods" = back to the Mods tab), in a card of their own at the end of that tab, titled section (default: the
     /// module's name) with the module's name after it, so nobody takes them for Sensor View's own.
     /// </summary>
     public void InTab(string tab, string section = null)
     {
-        string t = null;
+        string t = null, want = tab?.Trim();
+        // the tab was "Surface / Ground" until 2026-11-24 (now Surface and Ground): old addons keep landing in Surface
+        if (string.Equals(want, "Surface / Ground", StringComparison.OrdinalIgnoreCase)) want = SettingsCatalog.Surface;
         foreach (string known in OptionsMenu.Tabs)
-            if (string.Equals(known, tab?.Trim(), StringComparison.OrdinalIgnoreCase)) t = known;
+            if (string.Equals(known, want, StringComparison.OrdinalIgnoreCase)) t = known;
         if (t == SettingsCatalog.Exceptions) t = null;
         _tab = t ?? SettingsCatalog.Mods;
         _group = _tab == SettingsCatalog.Mods ? null : section;

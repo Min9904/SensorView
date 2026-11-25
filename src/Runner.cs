@@ -798,7 +798,8 @@ internal sealed class Runner : MonoBehaviour
                 // drawn with its tow cable (an open pyramid at the cable end, labelled) wherever cables are drawn
                 // the owner's own Beams switch, the one Scene uses for the cable (bug list 2026-11-12 #9 / #28: Ship-or-Sub dropped a
                 // ship's decoy with Ship beams off and Sub beams on, and its cable was not drawn either)
-                if (Plugin.TowedOn(towed._launchPlatform) && towed._launchPlatform != null && Plugin.BeamsBy.On(Cats.Of(towed._launchPlatform)))
+                // (a ship's: its own Towed decoys switch, Scene.TowShown)
+                if (towed._launchPlatform != null && Scene.TowShown(towed._launchPlatform, Scene.TowKind.Decoy))
                 {
                     if (Plugin.Visibility.Value == Plugin.VisibilityMode.Everything || own) return;
                     // fair mode: an enemy towed decoy your side has detected is drawn with its cable too
@@ -814,7 +815,7 @@ internal sealed class Runner : MonoBehaviour
             LF.Set("name", cmName);
             AddPlain(new Contact
             {
-                Pos = pos, Color = Style.Countermeasure, Live = live, IsCountermeasure = true, Line1 = Plugin.CountermeasureLabels.Value ? cmName : null, Obj = obj,
+                Pos = pos, Color = Style.Countermeasure, Live = live, IsCountermeasure = true, Line1 = LookSettings.CountermeasureLabels.Of(Cats.Of(obj)) ? cmName : null, Obj = obj,
                 Domain = pos.y > 0.3f ? 1 : pos.y < -0.02f ? 2 : 0,
             }, "countermeasure");
             return;
@@ -2339,6 +2340,7 @@ internal sealed class Runner : MonoBehaviour
         internal int Count;
         internal Color Color;
         internal float Until;
+        internal float Life;   // seconds it stays: its weapon section's "End markers stay for" (LookSettings)
     }
 
     internal static readonly List<Marker> Markers = new List<Marker>();
@@ -2526,7 +2528,8 @@ internal sealed class Runner : MonoBehaviour
             if (m.Reason != reasonKey || (m.Pos - where).sqrMagnitude > mergeUnits * mergeUnits) continue;
             m.Count++;
             m.Text = m.Count + "x " + reasonKey;   // (the log's form; the label comes from the marker layout)
-            m.Until = Time.unscaledTime + Mathf.Max(1f, Plugin.DeathMarkerSeconds.Value);
+            m.Life = Mathf.Max(1f, LookSettings.DeathMarkerSeconds.Of(Cats.Of(weapon)));
+            m.Until = Time.unscaledTime + m.Life;
             Markers[i] = m;
             return;
         }
@@ -2539,7 +2542,8 @@ internal sealed class Runner : MonoBehaviour
             Count = 1,
             Text = reasonKey,
             Color = _decoyedEnd ? Style.Spoofed : s.Color,
-            Until = Time.unscaledTime + Mathf.Max(1f, Plugin.DeathMarkerSeconds.Value),
+            Until = Time.unscaledTime + Mathf.Max(1f, LookSettings.DeathMarkerSeconds.Of(Cats.Of(weapon))),
+            Life = Mathf.Max(1f, LookSettings.DeathMarkerSeconds.Of(Cats.Of(weapon))),
         });
     }
 
@@ -3232,7 +3236,7 @@ internal sealed class Runner : MonoBehaviour
             Marker m = Markers[i];
             Vector3 mp = cam.WorldToScreenPoint(m.Pos);
             if (mp.z <= 0f) continue;
-            float fade = Mathf.Clamp01((m.Until - Time.unscaledTime) / Mathf.Max(1f, Plugin.DeathMarkerSeconds.Value));
+            float fade = Mathf.Clamp01((m.Until - Time.unscaledTime) / Mathf.Max(1f, m.Life));
             Color mc = m.Color;
             mc.a = Mathf.Max(0.2f, fade);
             int st = _labelLines.Count;
@@ -3378,6 +3382,7 @@ internal static class Style
 {
     internal static Color Background, Grid, Ring;
     internal static Color Own, Friendly, Hostile, Neutral, Unknown;
+    internal static Color TowedArray, Vds, TowedCable;
     internal static Color Radar, Sonar, Seeker, Receive, Datalink, Lost, Countermeasure, Spoofed, Explosion, Dud, Wake, Shell, GuidedShell, Ciws, Destroyed, Swarm, Buoy, Laser, Splash, Mine, Jamming, Survivors, Mad, Fire, Alert, Surfaced, Warning, Terrain, TerrainGrid;
 
     private static ConfigFile _file;
@@ -3424,6 +3429,9 @@ internal static class Style
         Bind("Contacts", "Surfaced", "FF3B30", "Red depth line of a submarine on the surface: \"Depth: 0ft SURFACED\".", 32);
         Bind("Scene", "Terrain", "555555", "(not used any more: the terrain is tinted by height).", 34);
         Bind("Scene", "TerrainGrid", "1A1A1AB3", "The grid on the land (RRGGBBAA; the last pair is opacity).", 35);
+        Bind("Sensors", "TowedArray", "4DA6FF", "Towed sonar arrays: the end mark and label (it was the Sonar colour).", 37);
+        Bind("Sensors", "Vds", "4DA6FF", "Variable depth sonar bodies: the end mark and label (its Active Sonar line stays Alert orange).", 38);
+        Bind("Sensors", "TowedCable", "4DA6FF", "Tow cables of arrays, VDS, dipping sonars and towed decoys (the MAD bird's cable stays MadBird).", 39);
         Bind("Contacts", "Warning", "FF3B30", "Red label text: a torpedo's WIRE OUT.", 33);
         Load();
     }
@@ -3508,6 +3516,9 @@ internal static class Style
                 case 34: Terrain = c; break;
                 case 35: TerrainGrid = c; break;
                 case 36: GuidedShell = c; break;
+                case 37: TowedArray = c; break;
+                case 38: Vds = c; break;
+                case 39: TowedCable = c; break;
             }
         }
         Background.a = 1f;

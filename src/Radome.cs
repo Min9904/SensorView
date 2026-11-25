@@ -55,7 +55,7 @@ internal static class Radome
     internal static Vector3 SeekerStart(WeaponBase wb, float frac, out float radius)
     {
         radius = -1f;   // no shape: the caller keeps its own width
-        if (Plugin.SeekerFromShape.Value && wb is Missile m && m._flightStage != WeaponBase.FlightStage.Launch
+        if (LookSettings.SeekerFromShape.Of(Cats.Of(wb)) && wb is Missile m && m._flightStage != WeaponBase.FlightStage.Launch
             && m._flightStage != WeaponBase.FlightStage.DropFromAircraft && Get(wb, out Vector3 p, out radius))
             return p;
         radius = -1f;

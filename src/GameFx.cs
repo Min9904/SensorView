@@ -118,7 +118,7 @@ internal static partial class Scene
     /// <summary>A countermeasure the game draws something for right now (then our cloud / bubbles / dots are left out).</summary>
     internal static bool HasGameEffect(ObjectBase o)
     {
-        if (!GameLook || !Plugin.GameLookCountermeasures.Value) return false;
+        if (!GameLook || !LookSettings.GameLookCountermeasures.Of(Cats.Of(o))) return false;
         foreach (ParticleSystem s in CountermeasureSystems(o))
             if (s != null && s.particleCount > 0 && s.GetComponent<ParticleSystemRenderer>()?.sharedMaterial != null) return true;
         return false;
@@ -128,7 +128,7 @@ internal static partial class Scene
     private static void DrawGameFx(Camera cam, List<Contact> contacts)
     {
         if (!GameLook || cam == null) return;
-        bool jets = Plugin.GameLookJets.Value, cms = Plugin.GameLookCountermeasures.Value;
+        // per section (LookSettings): the countermeasure's / missile's own section decides
         for (int i = 0; i < contacts.Count; i++)
         {
             Contact c = contacts[i];
@@ -138,11 +138,11 @@ internal static partial class Scene
             {
                 if (c.IsCountermeasure)
                 {
-                    if (!cms) continue;
+                    if (!LookSettings.GameLookCountermeasures.Of(Cats.Of(c.Obj))) continue;
                     foreach (ParticleSystem s in CountermeasureSystems(c.Obj))
                         if (s != null && s.particleCount > 0) GameParticles(s, cam, shift, Style.Countermeasure);
                 }
-                else if (jets && c.Obj is Missile)
+                else if (c.Obj is Missile && LookSettings.GameLookJets.Of(Cats.Of(c.Obj)))
                 {
                     var sys = SystemsUnder(c.Obj, c.Obj.gameObject);
                     if (sys == null) continue;

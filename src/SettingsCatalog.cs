@@ -10,6 +10,7 @@ namespace SensorView;
 internal sealed class MenuItem
 {
     internal string Tab, Group, Sub, Label, Note;
+    internal string SubSub;                      // a sub-heading inside the heading card (editor "####"), null = none
     internal ConfigEntryBase Entry;              // null for a custom switch
     internal float Min, Max, Step;               // number settings: slider range and step
     internal Func<bool> Get;                     // custom switch (not a cfg entry)
@@ -35,6 +36,7 @@ internal sealed class MenuItem
     internal string LabelText => Units.Relabel(Tx.Get(Key, Label));
     internal string GroupText => Tx.Get(GroupKey, Group);
     internal string SubText => Sub == null ? null : Tx.Get(SubKey, Sub);
+    internal string SubSubText => SubSub == null ? null : Tx.Get("menu.subsub." + SettingsCatalog.Slug(SubSub), SubSub);
     internal string NoteText => Note == null ? null : Tx.Get("menu.note." + SettingsCatalog.Slug(Note), Note);
 
     /// <summary>The help line under the page while the mouse is on the row: the cfg description (or the custom switch's text).</summary>
@@ -142,18 +144,19 @@ internal static class SettingsCatalog
     private static readonly Dictionary<string, List<MenuItem>> _sections = new Dictionary<string, List<MenuItem>>();
     private static bool _built;
 
-    internal const string SurfaceGround = "Surface / Ground", Subsurface = "Subsurface", Air = "Air", General = "General", Etc = "Etc",
+    internal const string Surface = "Surface", Subsurface = "Subsurface", Air = "Air", Ground = "Ground", General = "General", Etc = "Etc",
         Exceptions = "Exceptions", Mods = "Mods";
 
     // where the next rows go
-    private static string _tab, _group, _sub;
+    private static string _tab, _group, _sub, _subSub;
 
-    private static void Tab(string t) { _tab = t; _group = null; _sub = null; }
+    private static void Tab(string t) { _tab = t; _group = null; _sub = null; _subSub = null; }
 
     private static void Section(string g, bool folded = false, string nav = null, int level = 0)
     {
         _group = g;
         _sub = null;
+        _subSub = null;
         string key = "menu.group." + Slug(_tab) + "." + Slug(g);
         if (folded) FoldedByDefault.Add(key);
         if (nav != null || level > 0) Nav[key] = (nav ?? g, level);
@@ -178,40 +181,50 @@ internal static class SettingsCatalog
 
     private static string NavKey(string groupKey) => "menu.nav." + groupKey.Substring("menu.group.".Length);
 
-    private static void Sub(string s) => _sub = s;
+    private static void Sub(string s) { _sub = s; _subSub = null; }
+    /// <summary>A sub-heading inside the current heading card (a divider: the rows after it, down to the next one, belong to it).</summary>
+    private static void SubSub(string s) => _subSub = s;
 
     internal static void Build()
     {
         if (_built) return;
         _built = true;
 
-        // ================================ Surface / Ground ================================
-        Tab(SurfaceGround);
+        // tabs and sections as the user laid them out in the menu layout editor (v4, 2026-11-24): one tab per unit type, weapon
+        // sections by weapon class, missiles split by their designed target (Cats.RoleOf)
+        // ================================ Surface ================================
+        Tab(Surface);
         UnitSection("Ships", new Cat(Kind.Ship, Role.Unit), Plugin.ShowSurface, ship: true);
-        // weapon sections by weapon class (user 2026-11-24, layout editor v4; Cats.RoleOf)
-        WeaponSection("Ships' weapons: missiles (SAM, SSM)", Kind.Ship, Role.Missile, "On the ship", "Missiles");
+        WeaponSection("Ships' weapons: SAM", Kind.Ship, Role.Sam, "On the ship", "SAM");
+        WeaponSection("Ships' weapons: SSM", Kind.Ship, Role.Ssm, "On the ship", "SSM");
         WeaponSection("Ships' weapons: guns and CIWS", Kind.Ship, Role.Gun, "On the ship", "Guns and CIWS");
         WeaponSection("Ships' weapons: torpedoes and ASW", Kind.Ship, Role.Asw, "On the ship", "Torpedoes and ASW");
-        CounterSection("Ships' countermeasures (chaff, decoys, noisemakers)", Kind.Ship);
-        UnitSection("Ground units", new Cat(Kind.Other, Role.Unit), Plugin.ShowGround);
-        WeaponSection("Ground units' weapons: missiles (SAM, SSM)", Kind.Other, Role.Missile, "On the unit", "Missiles");
-        WeaponSection("Ground units' weapons: guns", Kind.Other, Role.Gun, "On the unit", "Guns");
+        CounterSection("Ships' countermeasures", Kind.Ship);
 
         // ================================ Subsurface ================================
         Tab(Subsurface);
         UnitSection("Submarines", new Cat(Kind.Sub, Role.Unit), Plugin.ShowSub, sub: true);
-        WeaponSection("Submarines' weapons: missiles (SSM)", Kind.Sub, Role.Missile, "On the submarine", "Missiles");
+        WeaponSection("Submarines' weapons: SAM", Kind.Sub, Role.Sam, "On the submarine", "SAM");
+        WeaponSection("Submarines' weapons: SSM", Kind.Sub, Role.Ssm, "On the submarine", "SSM");
         WeaponSection("Submarines' weapons: torpedoes", Kind.Sub, Role.Asw, "On the submarine", "Torpedoes");
-        CounterSection("Submarines' countermeasures (decoys, noisemakers)", Kind.Sub);
+        CounterSection("Submarines' countermeasures", Kind.Sub);
 
         // ================================ Air ================================
         Tab(Air);
         UnitSection("Aircraft and helicopters", new Cat(Kind.Air, Role.Unit), Plugin.ShowAir, air: true);
-        WeaponSection("Aircraft's weapons: missiles (AAM, ASM)", Kind.Air, Role.Missile, "On the aircraft", "Missiles");
+        WeaponSection("Aircraft's weapons: AAM", Kind.Air, Role.Sam, "On the aircraft", "AAM");
+        WeaponSection("Aircraft's weapons: ASM", Kind.Air, Role.Ssm, "On the aircraft", "ASM");
         WeaponSection("Aircraft's weapons: guns and cannons", Kind.Air, Role.Gun, "On the aircraft", "Guns");
         WeaponSection("Aircraft's weapons: bombs and rockets", Kind.Air, Role.Bomb, "On the aircraft", "Bombs and rockets");
         WeaponSection("Aircraft's weapons: torpedoes and ASW", Kind.Air, Role.Asw, "On the aircraft", "Torpedoes and ASW");
-        CounterSection("Aircraft's countermeasures (chaff, flares)", Kind.Air);
+        CounterSection("Aircraft's countermeasures", Kind.Air);
+
+        // ================================ Ground ================================
+        Tab(Ground);
+        UnitSection("Ground units", new Cat(Kind.Other, Role.Unit), Plugin.ShowGround);
+        WeaponSection("Ground units' weapons: SAM", Kind.Other, Role.Sam, "On the unit", "SAM");
+        WeaponSection("Ground units' weapons: SSM", Kind.Other, Role.Ssm, "On the unit", "SSM");
+        WeaponSection("Ground units' weapons: guns", Kind.Other, Role.Gun, "On the unit", "Guns");
 
         // ================================ General ================================
         Tab(General);
@@ -298,15 +311,10 @@ internal static class SettingsCatalog
         Add("Vapour cone at Mach 1 (game effect)", Plugin.ShowShockCones);
         Add("Game's own effects instead of ours (explosions, splashes, fire, smoke, exhaust)", Plugin.GameEffectsOverlay);
         Add("Game's effects in Sensor View colours (missile jets, chaff, flares, noisemakers, vapour cone)", Plugin.GameLookEffects);
-        Add("  missile jets", Plugin.GameLookJets);
-        Add("  chaff, flares and noisemakers", Plugin.GameLookCountermeasures);
+        // missile jets / countermeasures game look, cut at the sea, chaff puffs, decoy lines, towed decoy wash and countermeasure labels:
+        // one copy per weapon / countermeasure section now (menu layout editor v4, SPLIT rows; LookSettings)
         Num("  colour: game to Sensor View", Plugin.GameLookTint, 0f, 1f, 0.05f);
-        Add("Cut beams and cones at the sea surface", Plugin.ClipAtSea);
         Add("Jamming", Plugin.ShowJamming, colour: "Jamming");
-        Add("Chaff: every puff", Plugin.ChaffPuffs, colour: "Countermeasure");
-        Add("Line from a decoyed weapon to the decoy", Plugin.DecoyCaptureLines, colour: "Spoofed");
-        Add("Towed decoy wash (bubble cone)", Plugin.TowedDecoyWash);
-        Add("Labels on countermeasures", Plugin.CountermeasureLabels);
         Section("Labels and symbols");
         Add("Units", Plugin.UnitsMode);
         Add("Metric speed", Plugin.MetricSpeed, visible: () => Plugin.UnitsMode.Value != Units.Mode.Imperial);
@@ -319,31 +327,11 @@ internal static class SettingsCatalog
         Num("Smallest on screen (px)", Plugin.FixedMinPixels, 2f, 20f, 1f, visible: () => Plugin.FixedSizes.Value);
         Num("Symbol size (px)", Plugin.IconPixels, 4f, 30f, 1f);
         Num("Symbol outline opacity", Plugin.SymbolLineOpacity, 0f, 1f, 0.05f);
-        Section("Cones and beams look");
-        Num("Seeker cone opacity", Plugin.ConeOpacity, 0f, 0.5f, 0.01f);
-        Num("Cone end width", Plugin.MunitionConeWidth, 0.05f, 1f, 0.05f);
-        Num("Seeker start along the model", Plugin.SeekerFramePosition, 0.5f, 1f, 0.01f);
-        Add("Seeker start from the nose shape", Plugin.SeekerFromShape);
-        Add("Oblique seeker cone cut", Plugin.ObliqueCones);
-        Add("Rounded cone ends", Plugin.RoundedConeEnds);
-        Add("Glow round radar and laser beams", Plugin.SoftBeams);
-        Num("Beam glow width (x beam)", Plugin.BeamGlowWidth, 1.2f, 4f, 0.1f, visible: () => Plugin.SoftBeams.Value);
-        Num("Beam glow strength", Plugin.BeamGlowStrength, 0f, 1f, 0.05f, visible: () => Plugin.SoftBeams.Value);
-        Num("Close-in field of view fill", Plugin.SeekerFovFill, 0.1f, 1f, 0.05f);
-        Num("Surface search fan ceiling (deg)", Plugin.SurfaceSearchFanDeg, 0.5f, 15f, 0.5f);
-        All[All.Count - 1].HelpTopic = "surfacefan";
-        Add("Sea-skimmer search cone: only the strip of sea it sees", Plugin.SeaSkimmerCut, colour: "Radar");
-        All[All.Count - 1].HelpTopic = "seaskimmer";
-        Num("Strip reaches the sea at (% of seeker range)", Plugin.SeaSkimmerStartPercent, 1f, 95f, 1f, visible: () => Plugin.SeaSkimmerCut.Value);
-        Num("End height (ft)", Plugin.SeaSkimmerEndHeightM, 0f, 1000f, 10f, visible: () => Plugin.SeaSkimmerCut.Value);
-        All[All.Count - 1].Scale = 3.28084f;   // stored in metres (SeaSkimmerEndHeightM), shown in feet as the game shows heights
-        All[All.Count - 1].Unit = Units.Q.Height;
-        Num("No gun aim cross at or above (rpm)", Plugin.FastGunRpm, 10f, 600f, 10f);
         Section("Models look");
         Add("Show models the game hides", Plugin.ForceModels);
         Add("Keep the game's bloom (glow)", Plugin.GlowBloom, note: "on view re-toggle");
-        Add("Munitions solid", Plugin.MunitionsOpaque);
-        Add("Munitions still on the unit (pylons, launchers)", Plugin.CarriedMunitions);
+        Section("Render");   // the ships' model rows (menu layout editor v4: "whole thing goes to render tab in etc")
+        ModelRows(new Cat(Kind.Ship, Role.Unit), "Ships' models");
         Section("Model shading");
         Add("Shade the models (light, glow, rim)", Plugin.ModelShading);
         Add("Use the game's lighting (its sun and sky)", Plugin.ShadeGameLighting, visible: () => Plugin.ModelShading.Value);
@@ -376,10 +364,6 @@ internal static class SettingsCatalog
         Num("Colour strength", Plugin.ShadeSaturation, 0f, 1.5f, 0.05f, visible: sh);
         Section("Times");
         Num("Unit trail length (game s)", Plugin.TrailSeconds, 30f, 1800f, 30f);
-        Num("Weapon trail length (game s)", Plugin.WeaponTrailSeconds, 5f, 600f, 5f);
-        Num("End markers stay for (s)", Plugin.DeathMarkerSeconds, 2f, 60f, 1f);
-        Num("Explosion lasts (s)", Plugin.ExplosionSeconds, 0.3f, 5f, 0.1f);
-        Num("Explosion opacity", Plugin.ExplosionOpacity, 0f, 0.5f, 0.01f, colour: "Explosion");
         Num("Velocity vector length (s)", Plugin.VelocitySeconds, 10f, 600f, 10f);
         Section("Off by default");
         Add("Velocity vectors", Plugin.ShowVelocity);
@@ -404,7 +388,7 @@ internal static class SettingsCatalog
         foreach (var (entry, section) in Style.Entries)
         {
             Sub(section);
-            All.Add(new MenuItem { Tab = _tab, Group = _group, Sub = _sub, Label = Words(entry.Definition.Key), Entry = entry, Colour = true, ColourEntry = entry });
+            All.Add(new MenuItem { Tab = _tab, Group = _group, Sub = _sub, SubSub = _subSub, Label = Words(entry.Definition.Key), Entry = entry, Colour = true, ColourEntry = entry });
         }
 
         // ================================ Mods: the master switch; each extension is listed live by OptionsMenu ================================
@@ -445,11 +429,23 @@ internal static class SettingsCatalog
             Per("Drop lines", Plugin.DropLinesBy, c);
         }
         Sub("Sensors and gear");
-        string gear = ship ? "Jammers, towed cables and MAD" : sub ? "Towed arrays and jammers" : air ? "Jammers and MAD" : "Jammers and gear";
-        Per(gear, Plugin.BeamsBy, c, colour: air ? "MadBird" : "Jamming");
-        if (ship || sub || air)
-            Per(ship ? "Towed arrays, VDS, decoys and cables" : sub ? "Towed arrays and decoys, with cables" : "Towed MAD and dipping sonar", Plugin.TowedBy, c, colour: air ? "MadBird" : null);
-        ModelRows(c);
+        if (ship)   // one switch per kind of gear (menu layout editor v4)
+        {
+            Per("Jammers", Plugin.BeamsBy, c, colour: "Jamming");
+            Add("MAD", Plugin.ShipMad, colour: "MadBird");
+            Per("Towed arrays", Plugin.TowedBy, c, colour: "TowedArray");
+            Add("VDS", Plugin.ShipVds, colour: "Vds");
+            Add("Towed decoys", Plugin.ShipTowedDecoys, colour: "Countermeasure");
+            Add("Cables", Plugin.ShipTowCables, colour: "TowedCable");
+        }
+        else
+        {
+            string gear = sub ? "Towed arrays and jammers" : air ? "Jammers and MAD" : "Jammers and gear";
+            Per(gear, Plugin.BeamsBy, c, colour: air ? "MadBird" : "Jamming");
+            if (sub || air)
+                Per(sub ? "Towed arrays and decoys, with cables" : "Towed MAD and dipping sonar", Plugin.TowedBy, c, colour: air ? "MadBird" : null);
+        }
+        if (!ship) ModelRows(c);   // the ships' model rows are in Etc > Render
     }
 
     /// <summary>
@@ -464,11 +460,10 @@ internal static class SettingsCatalog
 
         Sub(onLauncher);
         Per("Radar beams, guidance lines and cones", Plugin.BeamsBy, c, colour: r == Role.Asw ? "Sonar" : "Radar");
-        if (k == Kind.Ship && r == Role.Missile)
+        if (k == Kind.Ship && r == Role.Sam)
         {
             Add("Illuminator beams start at the dish", Plugin.BeamFromDish, colour: "Radar");
             Num("Illuminator dish aim tolerance (deg)", Plugin.DishAimTolerance, 1f, 45f, 1f);
-            Num("Semi-active receive cone opacity", Plugin.ReceiveConeOpacity, 0f, 1f, 0.02f, colour: "SemiActiveReceiveLink");
         }
         if (k == Kind.Ship && r == Role.Gun) Add("CIWS radar beams", Plugin.CiwsRadarBeams, colour: "Radar");
         // the aircraft's laser designator: one setting, in the place of the old air-to-surface section (user 2026-11-24)
@@ -481,12 +476,14 @@ internal static class SettingsCatalog
             Num("Laser beam minimum width (px)", Plugin.LaserMinWidthPx, 0f, 10f, 0.5f, visible: () => Plugin.ShowLasers.Value);
         }
         if (k == Kind.Air && r == Role.Asw) Add("Sonobuoys", Plugin.ShowSonobuoys, colour: "Sonobuoy");
+        Look("Munitions still on the unit (pylons, launchers)", LookSettings.CarriedMunitions, c);
 
         Sub("In flight");
         Per("Labels", Plugin.LabelsBy, c);
         Per("Weapon data in labels", Plugin.WeaponDataBy, c);
         Per("Weapon state in labels", Plugin.WeaponStatesBy, c);
         Per("Trails", Plugin.TrailsBy, c);
+        LookNum("  Trail length (game s)", LookSettings.WeaponTrailSeconds, c, 5f, 600f, 5f);
         Per("Search cones", Plugin.SearchConesBy, c, colour: seeker);
         Per("Tracking cones", Plugin.TrackingConesBy, c, colour: seeker);
         Per("Routes", Plugin.RoutesBy, c);
@@ -495,26 +492,62 @@ internal static class SettingsCatalog
         if (r == Role.Asw)   // torpedoes are only in the Asw slots (Cats.RoleOf)
             Per("Sea bed column under the followed torpedo", Plugin.SeabedBy, c);
         Per("End markers", Plugin.EndMarkersBy, c);
+        LookNum("  End markers stay for (s)", LookSettings.DeathMarkerSeconds, c, 2f, 60f, 1f);
+
+        // this section's own copies of the old Etc "Cones and beams look" rows (only where the section has them: LookSettings.Bind)
+        Sub("Cones and beams look");
+        LookNum("Seeker cone opacity", LookSettings.ConeOpacity, c, 0f, 0.5f, 0.01f);
+        LookNum("Cone end width", LookSettings.MunitionConeWidth, c, 0.05f, 1f, 0.05f);
+        LookNum("Seeker start along the model", LookSettings.SeekerFramePosition, c, 0.5f, 1f, 0.01f);
+        Look("Seeker start from the nose shape", LookSettings.SeekerFromShape, c);
+        Look("Oblique seeker cone cut", LookSettings.ObliqueCones, c);
+        Look("Rounded cone ends", LookSettings.RoundedConeEnds, c);
+        LookNum("Close-in field of view fill", LookSettings.SeekerFovFill, c, 0.1f, 1f, 0.05f);
+        Look("Glow round radar and laser beams", LookSettings.SoftBeams, c);
+        LookNum("  Beam glow width (x beam)", LookSettings.BeamGlowWidth, c, 1.2f, 4f, 0.1f, visible: () => LookSettings.SoftBeams.Of(c));
+        LookNum("  Beam glow strength", LookSettings.BeamGlowStrength, c, 0f, 1f, 0.05f, visible: () => LookSettings.SoftBeams.Of(c));
+        Look("Cut beams and cones at the sea surface", LookSettings.ClipAtSea, c);
+        if (LookNum("Surface search fan ceiling (deg)", LookSettings.SurfaceSearchFanDeg, c, 0.5f, 15f, 0.5f)) All[All.Count - 1].HelpTopic = "surfacefan";
+        if (Look("Sea-skimmer search cone: only the strip of sea it sees", LookSettings.SeaSkimmerCut, c, colour: "Radar")) All[All.Count - 1].HelpTopic = "seaskimmer";
+        LookNum("  Strip reaches the sea at (% of seeker range)", LookSettings.SeaSkimmerStartPercent, c, 1f, 95f, 1f, visible: () => LookSettings.SeaSkimmerCut.Of(c));
+        if (LookNum("  End height (ft)", LookSettings.SeaSkimmerEndHeightM, c, 0f, 1000f, 10f, visible: () => LookSettings.SeaSkimmerCut.Of(c)))
+        {
+            All[All.Count - 1].Scale = 3.28084f;   // stored in metres, shown in feet as the game shows heights
+            All[All.Count - 1].Unit = Units.Q.Height;
+        }
+        LookNum("No gun aim cross at or above (rpm)", LookSettings.FastGunRpm, c, 10f, 600f, 10f);
 
         Sub("Effects");
         bool ciws = k == Kind.Ship && r == Role.Gun;
-        Per(ciws ? "Gun rounds (and CIWS)" : "Gun rounds", Plugin.RoundsBy, c, colour: "GunShell");   // (guns sections only)
-        if (ciws)
+        if (!ciws) Per("Gun rounds", Plugin.RoundsBy, c, colour: "GunShell");   // (guns sections only)
+        Per(ciws ? "Explosions (and CIWS hits)" : "Explosions", Plugin.ExplosionsBy, c, colour: "Explosion");
+        LookNum("  Explosion lasts (s)", LookSettings.ExplosionSeconds, c, 0.3f, 5f, 0.1f);
+        LookNum("  Explosion opacity", LookSettings.ExplosionOpacity, c, 0f, 0.5f, 0.01f, colour: "Explosion");
+        Per("Splashes", Plugin.SplashesBy, c, colour: "ShellSplash");
+        if (ciws)   // the ships' guns: explosions, splashes, then the rounds and CIWS rows (editor layout v4)
         {
+            Per("Gun rounds (and CIWS)", Plugin.RoundsBy, c, colour: "GunShell");
             Add("CIWS as the game's tracers", Plugin.CiwsGameTracers, colour: "CiwsRound");
             Num("CIWS tracer brightness", Plugin.CiwsTracerBrightness, 0.5f, 5f, 0.1f);
             Num("CIWS tracer width", Plugin.CiwsTracerScale, 0.5f, 6f, 0.1f);
         }
-        Per(ciws ? "Explosions (and CIWS hits)" : "Explosions", Plugin.ExplosionsBy, c, colour: "Explosion");
-        Per("Splashes", Plugin.SplashesBy, c, colour: "ShellSplash");
+        Look("Missile jets: game effect in Sensor View colours", LookSettings.GameLookJets, c);
 
         ModelRows(c, "Munition models");
+        Look("Munitions solid", LookSettings.MunitionsOpaque, c);
 
         Sub("For every unit, not only the followed / selected one");
         Per("Routes of every weapon", Plugin.AllRoutesBy, c);
         if (k == Kind.Sub && r == Role.Asw) All[All.Count - 1].HelpTopic = "torpedoroute";
         Per("Guidance lines of every unit", Plugin.AllLinksBy, c, colour: "Datalink");
         if (r == Role.Asw) Per("Sea bed columns under every torpedo", Plugin.AllSeabedBy, c);
+
+        if (k == Kind.Ship && r == Role.Sam)
+        {
+            Sub("Missile");
+            SubSub("SARH/TVM exclusive");
+            Num("Semi-active receive cone opacity", Plugin.ReceiveConeOpacity, 0f, 1f, 0.02f, colour: "SemiActiveReceiveLink");
+        }
     }
 
     private static void CounterSection(string group, Kind k)
@@ -524,6 +557,26 @@ internal static class SettingsCatalog
         Sub("Show");
         Per("Countermeasures", Plugin.CountermeasuresBy, c, colour: "Countermeasure");
         Per("Labels", Plugin.LabelsBy, c);
+        Look("Labels on countermeasures", LookSettings.CountermeasureLabels, c);
+        Look("Chaff: every puff", LookSettings.ChaffPuffs, c, colour: "Countermeasure");
+        Look("Line from a decoyed weapon to the decoy", LookSettings.DecoyCaptureLines, c, colour: "Spoofed");
+        Look("Towed decoy wash (bubble cone)", LookSettings.TowedDecoyWash, c);
+        Look("Chaff, flares and noisemakers: game effect in Sensor View colours", LookSettings.GameLookCountermeasures, c);
+    }
+
+    /// <summary>A section's own copy of a split look switch (LookSettings); false when the section has none.</summary>
+    private static bool Look(string label, LookSettings.Look<bool> l, Cat cat, string colour = null)
+    {
+        if (l?.By[cat] == null) return false;
+        Add(label, l.By[cat], colour: colour);
+        return true;
+    }
+
+    private static bool LookNum(string label, LookSettings.Look<float> l, Cat cat, float min, float max, float step, Func<bool> visible = null, string colour = null)
+    {
+        if (l?.By[cat] == null) return false;
+        Num(label, l.By[cat], min, max, step, visible: visible, colour: colour);
+        return true;
     }
 
     /// <summary>The model rows of a slot: on / off, front surface only, symbol under it, opacity, glow, from what size.</summary>
@@ -552,7 +605,7 @@ internal static class SettingsCatalog
     private static void Add(string label, ConfigEntryBase e, string note = null, Func<bool> visible = null, string colour = null)
     {
         if (e == null) return;
-        All.Add(new MenuItem { Tab = _tab, Group = _group, Sub = _sub, Label = label, Entry = e, Note = note, Visible = visible, ColourEntry = Colour(colour) });
+        All.Add(new MenuItem { Tab = _tab, Group = _group, Sub = _sub, SubSub = _subSub, Label = label, Entry = e, Note = note, Visible = visible, ColourEntry = Colour(colour) });
     }
 
     private static void Num(string label, ConfigEntry<float> e, float min, float max, float step, string note = null, Func<bool> visible = null, string colour = null)
@@ -560,14 +613,14 @@ internal static class SettingsCatalog
         if (e == null) return;
         All.Add(new MenuItem
         {
-            Tab = _tab, Group = _group, Sub = _sub, Label = label, Entry = e, Min = min, Max = max, Step = step, Note = note, Visible = visible,
+            Tab = _tab, Group = _group, Sub = _sub, SubSub = _subSub, Label = label, Entry = e, Min = min, Max = max, Step = step, Note = note, Visible = visible,
             ColourEntry = Colour(colour),
         });
     }
 
     private static void Custom(string label, Func<bool> get, Action<bool> set, string help = null)
     {
-        All.Add(new MenuItem { Tab = _tab, Group = _group, Sub = _sub, Label = label, Get = get, Set = set, Help = help });
+        All.Add(new MenuItem { Tab = _tab, Group = _group, Sub = _sub, SubSub = _subSub, Label = label, Get = get, Set = set, Help = help });
     }
 
     private static ConfigEntry<string> Colour(string key) => key == null ? null : Style.EntryNamed(key);

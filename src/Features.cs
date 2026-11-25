@@ -87,10 +87,10 @@ internal static class Features
             Plugin.RingsAir, Plugin.AirRingAltitudeMeters));
         // the towed-gear row (TowedBy) stays with "cables": it greys only when a module draws all of them
         Add(Feature.CablesTowed, CablesPrefix + "towed", "Towed sonar arrays", () => E());
-        Add(Feature.CablesVds, CablesPrefix + "vds", "Variable depth sonar (VDS)", () => E());
+        Add(Feature.CablesVds, CablesPrefix + "vds", "Variable depth sonar (VDS)", () => E(Plugin.ShipVds));
         Add(Feature.CablesDipping, CablesPrefix + "dipping", "Dipping sonar", () => E());
-        Add(Feature.CablesMad, CablesPrefix + "mad", "MAD (towed bird and fixed boom)", () => E());
-        Add(Feature.CablesDecoys, CablesPrefix + "decoys", "Towed decoys", () => E());
+        Add(Feature.CablesMad, CablesPrefix + "mad", "MAD (towed bird and fixed boom)", () => E(Plugin.ShipMad));
+        Add(Feature.CablesDecoys, CablesPrefix + "decoys", "Towed decoys", () => E(Plugin.ShipTowedDecoys));
     }
 
     private static void Add(Feature f, string id, string name, Func<IEnumerable<ConfigEntryBase>> entries) =>
@@ -224,7 +224,10 @@ internal static class Features
                 foreach (ConfigEntryBase c in _defs[i].Entries())
                     if (c != null && !_rowFeature.ContainsKey(c)) _rowFeature[c] = i;
         }
-        return _rowFeature.TryGetValue(e, out int f) ? f : -1;
+        if (_rowFeature.TryGetValue(e, out int f)) return f;
+        // a weapon section's own copy of a split look setting belongs to the old single setting's feature
+        ConfigEntryBase g = LookSettings.GlobalOf(e);
+        return g != null && _rowFeature.TryGetValue(g, out f) ? f : -1;
     }
 
     /// <summary>"handled by &lt;module&gt;" for a row whose feature a module draws now, else null.</summary>

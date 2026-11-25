@@ -576,8 +576,8 @@ internal static partial class Scene
         Put(boat, sub, Vector3.forward, Fit(boat, r, 0.2f), Style.Own);
         EndModels();
         _tris.Clear();
-        FovFrustum(air, DmMt(1f), airLook, 9f, DmMt(1300f), RadarColor, Plugin.ConeOpacity.Value);
-        FovFrustum(sub, DmMt(1f), subLook, 12f, DmMt(1300f), Style.Sonar, Plugin.ConeOpacity.Value);
+        FovFrustum(air, DmMt(1f), airLook, 9f, DmMt(1300f), RadarColor, LookSettings.ConeOpacity.Now);
+        FovFrustum(sub, DmMt(1f), subLook, 12f, DmMt(1300f), Style.Sonar, LookSettings.ConeOpacity.Now);
         FlushTriangles();
     }
 
@@ -706,10 +706,10 @@ internal static partial class Scene
         EndModels();
         // the cone's start: on the model's centre line, the setting's share of the way from tail to nose; its end width: the
         // setting x the model's middle size (a weapon's body or fin span), halved
-        Vector3 start = m.MultiplyPoint3x4(new Vector3(b.center.x, b.center.y, Mathf.Lerp(b.min.z, b.max.z, Mathf.Clamp01(Plugin.SeekerFramePosition.Value))));
+        Vector3 start = m.MultiplyPoint3x4(new Vector3(b.center.x, b.center.y, Mathf.Lerp(b.min.z, b.max.z, Mathf.Clamp01(LookSettings.SeekerFramePosition.Now))));
         float[] size = { b.size.x, b.size.y, b.size.z };
         Array.Sort(size);
-        float r0 = 0.5f * Mathf.Max(0f, Plugin.MunitionConeWidth.Value) * size[1] * scale;
+        float r0 = 0.5f * Mathf.Max(0f, LookSettings.MunitionConeWidth.Now) * size[1] * scale;
         Vector3 aim = shipAt + Vector3.up * DmMt(8f);
         float capture = Mathf.Max(ship.Ok ? ship.Length * 0.5f : DmMt(85f), 0.04f);     // CaptureRadius: the whole target
         GL.Begin(GL.LINES);
@@ -719,8 +719,8 @@ internal static partial class Scene
             // semi-active: nothing while it searches; locked: the reflection from the target into the seeker head
             if (locked) Link(aim, capture, true, start, r0, false, ReceiveColor, Plugin.ReceiveConeOpacity.Value);
         }
-        else if (!locked) FovFrustum(start, r0, (aim - start).normalized, half, shownRange, RadarColor, Plugin.ConeOpacity.Value * 0.5f);
-        else Link(start, r0, false, aim, capture, true, RadarColor, Plugin.ConeOpacity.Value);
+        else if (!locked) FovFrustum(start, r0, (aim - start).normalized, half, shownRange, RadarColor, LookSettings.ConeOpacity.Now * 0.5f);
+        else Link(start, r0, false, aim, capture, true, RadarColor, LookSettings.ConeOpacity.Now);
         GL.End();
         FlushTriangles();
     }
@@ -781,8 +781,8 @@ internal static partial class Scene
         EndModels();
         GL.Begin(GL.LINES);
         _tris.Clear();
-        if (onCiws) { if (ciws) { Soft(); Link(gun, DmMt(0.6f), false, msl, capR, true, RadarColor, Plugin.ConeOpacity.Value); } }
-        else if (radar) { Soft(); Link(from, DmMt(1.2f), false, msl, capR, true, RadarColor, Plugin.ConeOpacity.Value); }
+        if (onCiws) { if (ciws) { Soft(); Link(gun, DmMt(0.6f), false, msl, capR, true, RadarColor, LookSettings.ConeOpacity.Now); } }
+        else if (radar) { Soft(); Link(from, DmMt(1.2f), false, msl, capR, true, RadarColor, LookSettings.ConeOpacity.Now); }
         GL.End();
         FlushTriangles();
     }
@@ -927,7 +927,7 @@ internal static partial class Scene
     private static void DemoWeapons(PreviewSetup p, Material mat)
     {
         bool ends = DmB("End markers", true);
-        float rpm = Plugin.FastGunRpm.Value;
+        float rpm = LookSettings.FastGunRpm.Now;
         PvModels.Set ship = Unit(VesselFolder, ShipKirov), harpoon = Unit(MunitionFolder, MissileHarpoon), f14 = Unit(AircraftFolder, JetF14);
         Vector3 hit = new Vector3(DmMt(-10f), DmMt(9f), DmMt(20f)), from = new Vector3(DmMt(-300f), DmMt(14f), DmMt(-110f));
         Vector3 jet = new Vector3(DmMt(130f), DmMt(150f), DmMt(90f));
@@ -942,7 +942,7 @@ internal static partial class Scene
         if (!onEnds) Put(f14, jet, Vector3.left, onAim ? 1f : Fit(f14, r, 0.15f), Style.Hostile);
         EndModels();
         var markers = new List<Runner.Marker>();
-        if (ends && !onAim && t >= 3f) markers.Add(new Runner.Marker { Pos = hit, Color = Style.Dud, Until = Time.unscaledTime + (1f - (t - 3f) / 3f) * Plugin.DeathMarkerSeconds.Value });
+        if (ends && !onAim && t >= 3f) markers.Add(new Runner.Marker { Pos = hit, Color = Style.Dud, Until = Time.unscaledTime + (1f - (t - 3f) / 3f) * LookSettings.DeathMarkerSeconds.Now });
         _dc.Clear();
         DrawDemoContacts(_dc, markers);
         if (onEnds) return;

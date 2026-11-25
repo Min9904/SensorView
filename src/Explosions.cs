@@ -20,6 +20,7 @@ internal static class Explosions
         internal bool Dud;
         internal bool Splash;   // burst on the sea surface without hitting anything: drawn as a splash, not a fireball
         internal float MinPx;
+        internal float Seconds, Opacity;   // its weapon section's "Explosion lasts" / "Explosion opacity" (LookSettings); 0 = the old single values
         internal bool Smoke;    // a gun / CIWS round's burst puff (the game's smoke effect): grey, lingers   // > 0: the on-screen size floor for this burst (CIWS / gun hits on air targets and weapons)
     }
 
@@ -60,7 +61,7 @@ internal static class Explosions
     {
         // the slot (options menu): the weapon's, else the shell's, else (a CIWS round on a ship, a magazine) the firing unit's guns
         Cat cat = weapon != null ? Cats.Of(weapon) : shell != null ? Cats.Of(shell)
-                : platform != null ? Cats.Mount(platform, Role.Gun) : new Cat(Kind.Other, Role.Missile);
+                : platform != null ? Cats.Mount(platform, Role.Gun) : new Cat(Kind.Other, Role.Ssm);
         if (!Runner.On || !Plugin.ExplosionsBy.On(cat) || radius <= 0f || NotAMunition(weapon)) return;
         // fair play: the weapon is yours or tracked, or (shells) the gun that fired it is yours or tracked
         if (Plugin.Visibility.Value == Plugin.VisibilityMode.PlayerTracks)
@@ -79,6 +80,7 @@ internal static class Explosions
             Radius = radius,
             Start = Time.unscaledTime,
             Dud = weapon != null && weapon._warheadMalfunction,
+            Seconds = LookSettings.ExplosionSeconds.Of(cat), Opacity = LookSettings.ExplosionOpacity.Of(cat),
             Splash = !airburst && Plugin.SplashesBy.On(cat) && IsWaterBurst(pos, radius, shell, hit),
         });
         if (_blasts.Count > 200) _blasts.RemoveAt(0);
@@ -129,7 +131,8 @@ internal static class Explosions
         if (Runner.OutOfView(pos)) return;
         if (sea && !Plugin.SplashesBy.On(Cats.Mount(platform, Role.Gun))) return;
         _blasts.Add(new Blast { Pos = sea ? new Vector3(pos.x, 0f, pos.z) : pos, Radius = sea ? RoundSplash : PuffRadius, Start = Time.unscaledTime,
-                                Splash = sea, Smoke = !sea, MinPx = sea ? 5f : 6f });
+                                Splash = sea, Smoke = !sea, MinPx = sea ? 5f : 6f,
+                                Seconds = LookSettings.ExplosionSeconds.Of(Cats.Mount(platform, Role.Gun)), Opacity = LookSettings.ExplosionOpacity.Of(Cats.Mount(platform, Role.Gun)) });
         if (_blasts.Count > 300) _blasts.RemoveAt(0);
     }
 
@@ -217,6 +220,9 @@ internal static class Explosions
     }
 
     /// <summary>Tiny impacts (CIWS and small guns) flash for a fraction of the time, so a burst reads as sparks instead of a cloud.</summary>
+    /// <summary>How long this blast lasts: its section's value, else (CIWS kills, shooter unknown) the old single value.</summary>
+    private static float Dur(Blast b) => Mathf.Max(0.2f, b.Seconds > 0f ? b.Seconds : Plugin.ExplosionSeconds.Value);
+
     private static float LifeOf(Blast b, float duration)
     {
         return duration * Mathf.Lerp(0.3f, 1f, Mathf.InverseLerp(TinyBlast, ShellBlast, b.Radius));
@@ -243,16 +249,15 @@ internal static class Explosions
             _material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
             _sphere = BuildSphere(20, 14);
         }
-        float duration = Mathf.Max(0.2f, Plugin.ExplosionSeconds.Value);
-        _blasts.RemoveAll(b => Time.unscaledTime - b.Start > (b.Splash ? duration * 1.5f : b.Smoke ? SmokeSeconds : LifeOf(b, duration)));
+        _blasts.RemoveAll(b => Time.unscaledTime - b.Start > (b.Splash ? Dur(b) * 1.5f : b.Smoke ? SmokeSeconds : LifeOf(b, Dur(b))));
         foreach (Blast b in _blasts)
         {
             if (b.Splash) continue;
-            float t = Progress(b, b.Smoke ? SmokeSeconds : LifeOf(b, duration));
+            float t = Progress(b, b.Smoke ? SmokeSeconds : LifeOf(b, Dur(b)));
             float r = DrawRadius(cam, b, b.Smoke ? Mathf.Min(1f, t * 6f) : Eased(t));
             if (r <= 0f) continue;
             Color c = b.Smoke ? SmokeColor : b.Dud ? Style.Dud : Style.Explosion;
-            float alpha = Looks.BlastAlpha(t, b.Smoke ? 0.35f : Plugin.ExplosionOpacity.Value);
+            float alpha = Looks.BlastAlpha(t, b.Smoke ? 0.35f : b.Seconds > 0f ? b.Opacity : Plugin.ExplosionOpacity.Value);
             _material.color = new Color(c.r, c.g, c.b, alpha);
             _material.SetPass(0);
             Graphics.DrawMeshNow(_sphere, Matrix4x4.TRS(b.Pos, Quaternion.identity, Vector3.one * r));
@@ -263,11 +268,10 @@ internal static class Explosions
     internal static void DrawSplashes(Camera cam)
     {
         if (_blasts.Count == 0 || !Features.Ours(Feature.Explosions) || Plugin.GameEffectsOverlay.Value) return;
-        float duration = Mathf.Max(0.2f, Plugin.ExplosionSeconds.Value) * 1.5f;
         foreach (Blast b in _blasts)
         {
             if (!b.Splash) continue;
-            float t = Mathf.Clamp01((Time.unscaledTime - b.Start) / duration);
+            float t = Mathf.Clamp01((Time.unscaledTime - b.Start) / (Dur(b) * 1.5f));
             if (t >= 1f) continue;
             float r = DrawRadius(cam, b, Eased(t)) * 1.4f;
             Looks.Splash(Scene.Gl, new Vector3(b.Pos.x, 0f, b.Pos.z), r, DrawRadius(cam, b, 1f), t, Style.Splash);

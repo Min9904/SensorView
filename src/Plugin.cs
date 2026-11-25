@@ -31,6 +31,8 @@ internal static class Plugin
     internal static ConfigEntry<bool> ShowExtensions, HorizonLimit, ShowBeams, ShowRadial, ShowWeaponData, ShowAir, ShowSurface, ShowSub, ShowGround;
     internal static ConfigEntry<bool> ShowFriendly, ShowNeutral, ShowHostile, ShowUnknown, ShowOwnWeapons, ShowOtherWeapons, ShowWeaponsAtUs;
     internal static ConfigEntry<bool> HideOverlappingLabels, ShowTrails, FullMode, CiwsGameTracers, CiwsRadarBeams;
+    // the ships' gear, split out of Jammers (BeamsBy) and Towed arrays (TowedBy) - menu layout editor v4, ships only
+    internal static ConfigEntry<bool> ShipMad, ShipVds, ShipTowedDecoys, ShipTowCables;
     internal static ConfigEntry<float> TrailSeconds;
     internal static ConfigEntry<float> DrawDistanceNm, SoundListenerDistanceM;
     internal static ConfigEntry<bool> KeepSoundZoomedOut;
@@ -156,14 +158,14 @@ internal static class Plugin
     {
         var units = new List<Cat> { new Cat(Kind.Ship, Role.Unit), new Cat(Kind.Sub, Role.Unit), new Cat(Kind.Air, Role.Unit), new Cat(Kind.Other, Role.Unit),
                                     new Cat(Kind.Misc, Role.Unit) };
-        // the weapon groups by weapon class (user 2026-11-24; Cat.Has): ships missiles / guns / ASW, submarines missiles / ASW,
-        // aircraft missiles / guns / bombs and rockets / ASW, ground units missiles / guns
+        // the weapon groups by weapon class (user 2026-11-24; Cat.Has): ships SAM / SSM / guns / ASW, submarines SAM / SSM / ASW,
+        // aircraft AAM / ASM / guns / bombs and rockets / ASW, ground units SAM / SSM / guns
         var weapons = new List<Cat>
         {
-            new Cat(Kind.Ship, Role.Missile), new Cat(Kind.Ship, Role.Gun), new Cat(Kind.Ship, Role.Asw),
-            new Cat(Kind.Sub, Role.Missile), new Cat(Kind.Sub, Role.Asw),
-            new Cat(Kind.Air, Role.Missile), new Cat(Kind.Air, Role.Gun), new Cat(Kind.Air, Role.Bomb), new Cat(Kind.Air, Role.Asw),
-            new Cat(Kind.Other, Role.Missile), new Cat(Kind.Other, Role.Gun),
+            new Cat(Kind.Ship, Role.Sam), new Cat(Kind.Ship, Role.Ssm), new Cat(Kind.Ship, Role.Gun), new Cat(Kind.Ship, Role.Asw),
+            new Cat(Kind.Sub, Role.Sam), new Cat(Kind.Sub, Role.Ssm), new Cat(Kind.Sub, Role.Asw),
+            new Cat(Kind.Air, Role.Sam), new Cat(Kind.Air, Role.Ssm), new Cat(Kind.Air, Role.Gun), new Cat(Kind.Air, Role.Bomb), new Cat(Kind.Air, Role.Asw),
+            new Cat(Kind.Other, Role.Sam), new Cat(Kind.Other, Role.Ssm), new Cat(Kind.Other, Role.Gun),
         };
         var all = new List<Cat>(units); all.AddRange(weapons);
         var counters = new List<Cat> { new Cat(Kind.Ship, Role.Countermeasure), new Cat(Kind.Sub, Role.Countermeasure), new Cat(Kind.Air, Role.Countermeasure) };
@@ -203,6 +205,11 @@ internal static class Plugin
                                    new List<Cat> { new Cat(Kind.Ship, Role.Unit), new Cat(Kind.Sub, Role.Unit), new Cat(Kind.Air, Role.Unit) });
         ExplosionsBy = new PerCat<bool>(config, "Explosions", true, "Blast spheres of these weapons (guns: also CIWS hits and kills).", ShowExplosions, weapons);
         SplashesBy = new PerCat<bool>(config, "ShellSplashes", true, "Splash rings where these rounds hit the sea.", ShowSplashes, weapons);
+        ShipMad = config.Bind("Ship", "Mad", true, "A ship's fixed MAD (split out of the ship's Jammers switch).");
+        ShipVds = config.Bind("Ship", "Vds", true, "A ship's variable depth sonar body (split out of the ship's towed gear switch).");
+        ShipTowedDecoys = config.Bind("Ship", "TowedDecoys", true, "A ship's towed torpedo decoys (Nixie-type), split out of the ship's towed gear switch.");
+        ShipTowCables = config.Bind("Ship", "TowCables", true, "The tow cables of a ship's arrays, VDS and decoys (off: only their ends are drawn).");
+        LookSettings.Bind(config, weapons);   // the Etc look settings' per-section copies (layout 6)
         AllWakes = config.Bind("Ship", "WakesForAll", false, "Every ship's wake, not only those wake-homing torpedoes go for (was Full mode).");
         AllCavitation = config.Bind("Submarine", "CavitationForAll", false, "Cavitation of every unit at any range, not only near the followed / selected one (was Full mode).");
         KeepDestroyed = config.Bind("Etc", "KeepDestroyedUnits", false, "Destroyed units stay until the game removes them, ignoring DestroyedSeconds (was Full mode).");
@@ -268,6 +275,37 @@ internal static class Plugin
             PerTypeLayout.Value = 5;
             try { config.Save(); } catch (Exception e) { LogOnce("migrate-save-5", e); }
         }
+        if (PerTypeLayout.Value < 6) MigrateMenuLayout4(config);
+    }
+
+    /// <summary>
+    /// Layout 6 (2026-11-24, menu layout editor v4, dev phase: no values carried over - user "override"): missiles split into SAM / SSM
+    /// ([*.SAM] / [*.SSM], aircraft [Air.AAM] / [Air.ASM]); the Etc look settings got one copy per weapon / countermeasure section
+    /// (they start from the old single value). The [*.Missiles] entries of the first weapon-class build leave the file; a copy of the
+    /// file is kept first (*.before-menu-layout-4).
+    /// </summary>
+    private static void MigrateMenuLayout4(ConfigFile config)
+    {
+        try
+        {
+            string path = config.ConfigFilePath;
+            if (File.Exists(path) && !File.Exists(path + ".before-menu-layout-4")) File.Copy(path, path + ".before-menu-layout-4");
+        }
+        catch (Exception e) { LogOnce("migrate-6-backup", e); }
+        try
+        {
+            if (AccessTools.Property(typeof(ConfigFile), "OrphanedEntries")?.GetValue(config) is Dictionary<ConfigDefinition, string> orphans)
+            {
+                var drop = new List<ConfigDefinition>();
+                foreach (var kv in orphans)
+                    if (kv.Key.Section.EndsWith(".Missiles") || kv.Key.Section.EndsWith(".AntiAir") || kv.Key.Section.EndsWith(".AntiSurface")) drop.Add(kv.Key);
+                foreach (var d in drop) orphans.Remove(d);
+            }
+        }
+        catch (Exception e) { LogOnce("migrate-6-orphans", e); }
+        LookSettings.Seed();
+        PerTypeLayout.Value = 6;
+        try { config.Save(); } catch (Exception e) { LogOnce("migrate-save-6", e); }
     }
 
     /// <summary>
@@ -295,7 +333,7 @@ internal static class Plugin
                     else if (!PerTypeMigrated.Value && p.Old != null) entry.BoxedValue = p.Old.BoxedValue;
                     continue;
                 }
-                string oldSection = cat.R == Role.Missile ? "AntiAir" : "AntiSurface";   // (the first build's sections; layout 1 only)
+                string oldSection = cat.R == Role.Sam ? "AntiAir" : "AntiSurface";   // (the first build's sections; layout 1 only)
                 var def = new ConfigDefinition(oldSection, p.Key);
                 if (orphans != null && orphans.TryGetValue(def, out string text))
                 {
@@ -359,7 +397,7 @@ internal static class Plugin
         ButtonOffsetX = config.Bind("General", "ButtonOffsetX", 0f, "Move the button in from the right edge, in pixels (+ = further left). Dragging the main button sets this and ButtonOffsetY.");
         ButtonOffsetY = config.Bind("General", "ButtonOffsetY", 69f,
             "Move the button down, in pixels from the top edge (69 = below the game's time-compression buttons).");
-        MenuTab = config.Bind("General", "MenuTabName", "Surface / Ground", "The options menu tab last open (by name).");
+        MenuTab = config.Bind("General", "MenuTabName", "Surface", "The options menu tab last open (by name).");
         ShowSurvivors = config.Bind("Misc", "ShowSurvivors", true, "Life rafts (downed aircrew, ships' survivors) and ejected pilots coming down.");
         SeaSkimmerCut = config.Bind("Display", "SeaSkimmerCut", true,
             "A sea-skimming anti-ship missile's search cone is drawn as what its seeker looks down on, projected from the seeker: under a " +

@@ -19,7 +19,7 @@ internal static partial class Scene
     /// <summary>Half the frustum width at a weapon: MunitionConeEndWidth x its width (not its length), halved.</summary>
     private static float MunitionEndRadius(ObjectBase w)
     {
-        return 0.5f * Mathf.Max(0f, Plugin.MunitionConeWidth.Value) * Models.WidthOf(w);
+        return 0.5f * Mathf.Max(0f, LookSettings.MunitionConeWidth.Of(Cats.Of(w))) * Models.WidthOf(w);
     }
 
     /// <summary>The radius that holds the whole target.</summary>
@@ -343,7 +343,7 @@ internal static partial class Scene
     {
         float fov = wb._ap != null ? wb._ap._seekerFOV : 0f;
         if (fov <= 0f || fov >= 179f) return radius;
-        float fill = Mathf.Clamp(Plugin.SeekerFovFill.Value, 0.05f, 1f);
+        float fill = Mathf.Clamp(LookSettings.SeekerFovFill.Now, 0.05f, 1f);
         float half = Mathf.Clamp(fov * 0.5f * fill, 0.1f, 85f) * Mathf.Deg2Rad;
         float range = (target - nose).magnitude;
         return Mathf.Max(Mathf.Min(radius, range * Mathf.Tan(half)), radius * 0.02f);
@@ -472,7 +472,7 @@ internal static partial class Scene
     /// </summary>
     private static int SeaSide(Color col)
     {
-        if (!Plugin.ClipAtSea.Value) return 0;
+        if (!LookSettings.ClipAtSea.Now) return 0;
         Color s = Style.Sonar;
         bool sonar = Mathf.Abs(col.r - s.r) < 0.004f && Mathf.Abs(col.g - s.g) < 0.004f && Mathf.Abs(col.b - s.b) < 0.004f;
         return sonar ? -1 : 1;
@@ -614,7 +614,7 @@ internal static partial class Scene
     private static bool _soft;
 
     /// <summary>The next Frustum glows like a flashlight ([Display] SoftBeams): radar and laser beams only.</summary>
-    private static void Soft() => _soft = Plugin.SoftBeams.Value;
+    private static void Soft() => _soft = LookSettings.SoftBeams.Now;
 
     // soft beams: the glow is nested 3D shells round the beam (user 2026-11-09: glow "not 2d"). v6, 2026-11-11 (to-do 106, user:
     // "too much separation and also it disappears when head on / right behind"): what the eye adds up along a line of sight is
@@ -633,7 +633,7 @@ internal static partial class Scene
 
     private static void GlowHalo(Vector3 a, float ra, Vector3 b, float rb, Color col, float alpha, Vector3 cutNormal, int cutEnd, bool roundCap)
     {
-        float gw = Plugin.BeamGlowWidth.Value, strength = Plugin.BeamGlowStrength.Value;
+        float gw = LookSettings.BeamGlowWidth.Now, strength = LookSettings.BeamGlowStrength.Now;
         if (strength <= 0f || gw <= 1f) return;
         Vector2[] outline = _outline;   // the module cross-section belongs to the beam itself
         _outline = null;
@@ -698,7 +698,7 @@ internal static partial class Scene
             _ringB[i] = b + ring * rb;
         }
         float len = d.magnitude;
-        if (!Plugin.RoundedConeEnds.Value || shape != null) roundCap = false;
+        if (!LookSettings.RoundedConeEnds.Now || shape != null) roundCap = false;
         bool roundA = roundCap && cutEnd == 2, roundB = roundCap && cutEnd != 2;
         // the rounded end's frame: from the other end towards it
         Vector3 rFromP = roundA ? b : a, rEndP = roundA ? a : b, rAxis = roundA ? -axis : axis;
