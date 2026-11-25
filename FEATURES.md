@@ -41,7 +41,13 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   of the game's windows, sized with the screen height x **[General] MenuScale**, draggable (**MenuX / MenuY**), last tab kept
   (**MenuTabName**). **Units** (2026-11-05, Etc / Labels and symbols): Auto (metric with the Metric Units mod) / Imperial / Metric,
   metric speed km/h or m/s - all text in the view and the unit rows of the menu follow (Units.cs). Every setting: switches, sliders with a value box, enum buttons, key capture, colours as hex boxes (clicking the swatch opens a colour wheel picker: hue/saturation wheel, brightness slider; alpha kept) with a
-  preview box (applied live). Tabs (2026-11-03): **Surface / Ground** (ships, then their weapons by weapon class (2026-11-24): missiles / guns and CIWS / torpedo-ASW,
+  preview box (applied live). **Menu layout v4 (2026-11-25)**: tabs Surface | Subsurface | Air | Ground; missiles split SAM / SSM
+  (aircraft AAM / ASM) by designed target; the weapon-only Etc look settings have one copy per weapon / countermeasure section
+  (LookSettings: Cones and beams look heading, trail length, end markers, explosions, jets, munitions solid / carried, cut at the sea,
+  countermeasure rows); sub-headings inside heading cards; ships' gear split (Jammers / MAD / Towed arrays / VDS / Towed decoys /
+  Cables, colours TowedArray / Vds / TowedCable); ships' models in Etc > Render; **menu syncs** ("Sync settings with" on every heading
+  card, "Sync this tab with" on unit tabs, warning dialog, SYNCED labels, automatic Synced / Only in sub-headings, [General]
+  MenuSyncs) - OptionsMenuSync. Earlier tabs (2026-11-03): **Surface / Ground** (ships, then their weapons by weapon class (2026-11-24): missiles / guns and CIWS / torpedo-ASW,
   and countermeasures; ground units and their weapons), **Subsurface**, **Air** (same pattern; laser designators and
   sonobuoys under the aircraft's weapons) - each one long page of foldable sections (**[General] MenuFolds**) with All on / All
   off and headings On the launcher / In flight / Effects / Munition models / For every unit -, **General** (view, key, start in

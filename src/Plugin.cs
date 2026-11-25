@@ -44,7 +44,7 @@ internal static class Plugin
     internal static ConfigEntry<bool> ButtonCollapsed;
     internal static ConfigEntry<bool> CarriedMunitions, SeaSkimmerCut;
     internal static ConfigEntry<float> SeaSkimmerEndHeightM, SeaSkimmerStartPercent;
-    internal static ConfigEntry<string> MenuFolds;
+    internal static ConfigEntry<string> MenuFolds, MenuSyncs;
     internal static ConfigEntry<float> MenuScale, MenuX, MenuY;
     /// <summary>SensorView.cfg (the options menu lists, resets and saves presets of its entries).</summary>
     internal static ConfigFile Cfg;
@@ -407,6 +407,7 @@ internal static class Plugin
         SeaSkimmerEndHeightM = config.Bind("Display", "SeaSkimmerEndHeightM", 75f, "End height: the strip's height above the sea at the seeker range, in metres (75 reaches the top of the tallest ships; the menu shows it in feet).");
         CarriedMunitions = config.Bind("Display", "CarriedMunitions", true,
             "Unit models include the munitions still on them (missiles and bombs on an aircraft's pylons, a launcher's loaded rounds).");
+        MenuSyncs = config.Bind("General", "MenuSyncs", "", "Options menu syncs: headings of different sections whose shared settings follow each other (section|section|heading;...).");
         MenuFolds = config.Bind("General", "MenuFolds", "", "Options menu sections opened / folded away by hand (key=1 open, key=0 folded).");
         ButtonCollapsed = config.Bind("General", "ButtonCollapsed", false,
             "The small button folded away to one arrow at the screen edge (click the arrow to bring it back).");

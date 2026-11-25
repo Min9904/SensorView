@@ -8,6 +8,38 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
+## 2026-11-25 - Menu layout v4: per-section look settings, sub-headings, ships' gear split, menu syncs (built, not installed, not seen in game)
+
+From the menu layout editor (artifact "Sensor View Menu Editor", change list version 47), on branch `weapon-classes`:
+- Tabs **Surface | Subsurface | Air | Ground** (ground units have their own tab). Missiles are split by their DESIGNED target
+  (ammunition AAW = SAM / AAM, else SSM / ASM), so a round keeps one section for its whole flight; new sections Ships SSM,
+  Submarines SAM, Aircraft ASM, Ground SSM. Cfg sections `[*.SAM]` / `[*.SSM]`, aircraft `[Air.AAM]` / `[Air.ASM]`.
+- The 28 Etc settings that only draw weapons or countermeasures now have **one copy per weapon / countermeasure section**
+  (`src/LookSettings.cs`): trail length, end markers stay, explosion lasts / opacity, missile jets game look, munitions solid,
+  munitions still on the unit, the whole "Cones and beams look" section (now a heading in each weapon section), cut at the sea,
+  surface search fan and sea-skimmer strip (SSM / ASM only), no gun aim cross (guns only), chaff puffs, decoy lines, towed decoy wash,
+  countermeasure labels and game look. Layout 6 (`Plugin.MigrateMenuLayout4`, cfg copied to `*.before-menu-layout-4` first) seeds
+  every copy from the old single value and drops the old `[*.Missiles]` / `[*.AntiAir]` / `[*.AntiSurface]` entries. The old single
+  entries stay as the fallback for drawings with no section (other mods' cones, previews opened from Etc).
+- "?" pictures (sea-skimmer, surface fan) show and edit the copy of the section they were opened from.
+- Ships' guns Effects order: Explosions, Splashes, Gun rounds, CIWS rows. Ships SAM: new heading "Missile" with the sub-heading
+  "SARH/TVM exclusive" (semi-active receive cone opacity). **Sub-headings** inside a heading card are new (`MenuItem.SubSub`).
+- **Ships' gear split**: Jammers / MAD / Towed arrays / VDS / Towed decoys / Cables, each its own switch (`[Ship] Mad, Vds,
+  TowedDecoys, TowCables`; Jammers = Ship BeamsBy, Towed arrays = Ship TowedGear). New colours **TowedArray**, **Vds**,
+  **TowedCable** (default the Sonar blue, so nothing changes until set); towed decoys keep the Countermeasure colour. Other unit
+  kinds keep their combined switches.
+- Ships' Model heading moved to **Etc > Render** ("Ships' models").
+- **Menu syncs** (`src/OptionsMenuSync.cs`): every heading card in a unit tab has "Sync settings with": a folder per unit tab (its tick
+  = every section there with the same heading) and a tick per section ("partial: N of M" when that section has only some of the
+  settings). A unit tab has "Sync this tab with" (one folder per other tab, section pairs of the same kind inside: SAM <-> AAM ...).
+  Ticking asks first (a dialog in the menu's look naming what will follow), then the other sections take this one's values; from
+  then on a change in any linked place is made in the others. SYNCED labels on headings, sections and the tab bar (hover: "Synced
+  with ..."); a synced heading lists the shared settings first under "Synced", the rest under "Only in <section>". Saved in
+  **[General] MenuSyncs**.
+- Files: Cats.cs, Plugin.cs, LookSettings.cs (new), SettingsCatalog.cs, OptionsMenu.cs, OptionsMenuSync.cs (new), Texts.cs,
+  Features.cs, Scene.cs, SceneUnits.cs, SceneCables.cs, SceneCountermeasures.cs, ScenePreview.cs, ScenePreviewDemos.cs, Trails.cs,
+  Models.cs, Runner.cs, Explosions.cs, GameFx.cs, Rounds.cs, Radome.cs, ExtensionApi.cs.
+
 ## 2026-11-24 - Weapon sections by weapon class, not by target (built, not installed, not seen in game)
 
 - The options menu's weapon sections are now grouped by the weapon's hardware (user, from the layout editor v4): Ships missiles

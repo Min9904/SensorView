@@ -27,7 +27,7 @@ namespace SensorView;
 /// the game's hotkeys quiet. Every change a control makes is applied at the end of the event (Defer), so rows that appear or go
 /// with it never change the layout halfway through an event. Settings are written to the cfg when a change is done (mouse released).
 /// </summary>
-internal static class OptionsMenu
+internal static partial class OptionsMenu
 {
     internal static bool Open;
     internal static readonly string[] Tabs = { SettingsCatalog.Surface, SettingsCatalog.Subsurface, SettingsCatalog.Air, SettingsCatalog.Ground,
@@ -203,10 +203,11 @@ internal static class OptionsMenu
             KeyCapture();
             pickGuard = PickGuard();
             bool wasEnabled = GUI.enabled;
-            if (pickGuard) GUI.enabled = false;
+            if (pickGuard || _syncAsk != null) GUI.enabled = false;
             try
             {
                 _hover = null;
+                _hoverText = null;
                 CountChanged();
                 RefreshPresets();
                 int tab = Math.Max(0, Array.IndexOf(Tabs, Plugin.MenuTab.Value));
@@ -216,6 +217,7 @@ internal static class OptionsMenu
                 else Page(tab);
             }
             finally { GUI.enabled = wasEnabled; }
+            SyncDialog();
             HelpBar();
             DrawPicker();
         }
@@ -412,6 +414,7 @@ internal static class OptionsMenu
         internal string Title, GroupKey, SubKey;
         internal bool Big;                               // a whole section as a card: its name in the big text, All on / All off
         internal readonly List<MenuItem> Items = new List<MenuItem>();
+        internal readonly Dictionary<MenuItem, string> SubSubs = new Dictionary<MenuItem, string>();   // sync sub-headings (SyncSubHeadings)
         internal Func<float, float> Height;              // custom content (presets, reset all): its height for the inner width
         internal Action<float> Content;                  // ... and its drawing
     }
@@ -424,6 +427,7 @@ internal static class OptionsMenu
         List<MenuItem> items = SettingsCatalog.All.Where(it => it.Tab == tabName).ToList();
         var run = new List<Card>();
         bool first = true;
+        TabSyncBar(tabName);
         int i = 0;
         while (i < items.Count)
         {
@@ -485,6 +489,7 @@ internal static class OptionsMenu
             GUI.Label(new Rect(lx, r.y, cw + 2f, r.height), ch, _accentMid);
             lx += cw + 10f;
         }
+        if (InUnitTab(key)) lx += SyncedLabel(lx, r.y, r.height, MenuSync.LinkedSections(key));
         if (Repaint && bx - lx > 8f) GUI.DrawTexture(new Rect(lx, r.y + 13f, bx - lx, 1f), _linesTex);
         GUILayout.Space(8f);
         if (!open) return;
@@ -497,6 +502,7 @@ internal static class OptionsMenu
             if (Shown(it)) cur.Items.Add(it);
         }
         cards.RemoveAll(c => c.Items.Count == 0);
+        foreach (Card c in cards) SyncSubHeadings(c);
         Columns(cards);
     }
 
@@ -561,7 +567,7 @@ internal static class OptionsMenu
         return false;
     }
 
-    private static float TitleH2(Card c) => c.Title == null ? 0f : (c.Big ? 24f : 20f) + 6f;
+    private static float TitleH2(Card c) => c.Title == null ? 0f : (c.Big ? 24f : 20f) + 6f + SyncListHeight(c);
 
     private static float CardHeight(Card c, float inner)
     {
@@ -571,8 +577,9 @@ internal static class OptionsMenu
         string subSub = null;
         foreach (MenuItem it in c.Items)
         {
-            if (it.SubSub != null && it.SubSub != subSub) h += SubSubH;
-            subSub = it.SubSub;
+            string ss = SubSubOf(c, it);
+            if (ss != null && ss != subSub) h += SubSubH;
+            subSub = ss;
             h += RowHeight(it, col, inner) + RowGap;
         }
         return h;
@@ -589,8 +596,9 @@ internal static class OptionsMenu
             string subSub = null;
             foreach (MenuItem it in c.Items)
             {
-                if (it.SubSub != null && it.SubSub != subSub) SubSubTitle(it.SubSubText, inner);
-                subSub = it.SubSub;
+                string ss = SubSubOf(c, it);
+                if (ss != null && ss != subSub) SubSubTitle(ss, inner);
+                subSub = ss;
                 Row(it, col, inner);
             }
         }
@@ -616,9 +624,18 @@ internal static class OptionsMenu
         if (Repaint && c.Big && c.GroupKey != null) _secYNext[c.GroupKey] = r.y;
         float bx = r.xMax;
         if (c.Big && c.Content == null) bx = AllOnOff(Switches(c.Items, 0, c.Items.Count), r.xMax, r.y + (th - 20f) * 0.5f);
-        GUI.Label(new Rect(r.x, r.y, bx - r.x, th), c.Title, c.Big ? _cardTitleBig : _cardTitle);
+        if (!c.Big) bx = SyncButton(c, r, th);
+        GUIStyle ts = c.Big ? _cardTitleBig : _cardTitle;
+        GUI.Label(new Rect(r.x, r.y, bx - r.x, th), c.Title, ts);
+        string head = CardHead(c);
+        if (head != null && InUnitTab(c.GroupKey))
+        {
+            float tw = Mathf.Min(ts.CalcSize(new GUIContent(c.Title)).x, bx - r.x);
+            SyncedLabel(r.x + tw + 10f, r.y, th, MenuSync.Linked(c.GroupKey, head));
+        }
         Rect rule = GUILayoutUtility.GetRect(inner, 1f, GUILayout.Width(inner), GUILayout.Height(1f));
         if (Repaint) GUI.DrawTexture(rule, _linesTex);
+        SyncList(c, inner);
         GUILayout.Space(5f);
     }
 
@@ -1924,6 +1941,7 @@ internal static class OptionsMenu
         Rect tr = new Rect(hb.x + PadL, hb.y + 4f, hb.width - PadL - 12f, hb.height - 6f);
         if (_keyCapture != null) GUI.Label(tr, S.MenuPressKey.T, _helpAccent);
         else if (Time.unscaledTime < _statusUntil) GUI.Label(tr, _status, _helpAccent);
+        else if (_hoverText != null) GUI.Label(tr, _hoverText, _help);
         else if (_hover != null)
         {
             string d = _hover.HelpText;
@@ -1978,6 +1996,7 @@ internal static class OptionsMenu
         e.BoxedValue = v;
         _dirty = true;
         if (e is ConfigEntry<string> s && IsColourEntry(s)) Style.Apply();
+        SyncFrom(e);   // linked headings follow (menu syncs)
     }
 
     private static bool IsColourEntry(ConfigEntryBase e) => SettingsCatalog.All.Any(it => it.Colour && it.Entry == e);

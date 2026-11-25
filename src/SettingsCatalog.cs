@@ -148,7 +148,9 @@ internal static class SettingsCatalog
         Exceptions = "Exceptions", Mods = "Mods";
 
     // where the next rows go
-    private static string _tab, _group, _sub, _subSub;
+    private static string _tab, _group, _sub, _subSub, _groupKey;
+    /// <summary>The unit kind / weapon class of each unit, weapon and countermeasure section (by GroupKey): menu syncs pair sections by it.</summary>
+    internal static readonly Dictionary<string, Cat> SectionCat = new Dictionary<string, Cat>();
 
     private static void Tab(string t) { _tab = t; _group = null; _sub = null; _subSub = null; }
 
@@ -158,6 +160,7 @@ internal static class SettingsCatalog
         _sub = null;
         _subSub = null;
         string key = "menu.group." + Slug(_tab) + "." + Slug(g);
+        _groupKey = key;
         if (folded) FoldedByDefault.Add(key);
         if (nav != null || level > 0) Nav[key] = (nav ?? g, level);
     }
@@ -404,6 +407,7 @@ internal static class SettingsCatalog
     private static void UnitSection(string group, Cat c, ConfigEntry<bool> show, bool ship = false, bool sub = false, bool air = false)
     {
         Section(group);
+        SectionCat[_groupKey] = c;
         Sub("Show");
         Add(group == "Ground units" ? "Show ground units" : group == "Ships" ? "Show surface ships" : group == "Submarines" ? "Show submarines" : "Show aircraft and helicopters", show);
         Per("Labels", Plugin.LabelsBy, c);
@@ -457,6 +461,7 @@ internal static class SettingsCatalog
         Cat c = new Cat(k, r);
         string seeker = r == Role.Asw ? "Sonar" : "Radar";
         Section(group, folded: true, nav: nav, level: 1);
+        SectionCat[_groupKey] = c;
 
         Sub(onLauncher);
         Per("Radar beams, guidance lines and cones", Plugin.BeamsBy, c, colour: r == Role.Asw ? "Sonar" : "Radar");
@@ -554,6 +559,7 @@ internal static class SettingsCatalog
     {
         Cat c = new Cat(k, Role.Countermeasure);
         Section(group, folded: true, nav: "Countermeasures", level: 1);
+        SectionCat[_groupKey] = c;
         Sub("Show");
         Per("Countermeasures", Plugin.CountermeasuresBy, c, colour: "Countermeasure");
         Per("Labels", Plugin.LabelsBy, c);

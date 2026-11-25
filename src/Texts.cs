@@ -279,6 +279,18 @@ internal static partial class S
         "Every word and every label's layout can be changed by a {0} / {1} file here or in any mod. The templates list them all.");
     internal static readonly TextKey MenuWriteTemplates = new TextKey("menu.write_templates", "Write the templates");
     internal static readonly TextKey MenuTemplatesWritten = new TextKey("menu.templates_written", "Written: {0} and {1}");
+    internal static readonly TextKey MenuSyncWith = new TextKey("menu.sync.with", "Sync settings with", "a heading card's button: sync its settings with the same heading of other sections");
+    internal static readonly TextKey MenuSyncTab = new TextKey("menu.sync.tab", "Sync this tab with", "the top of a unit tab: sync its sections with another tab's");
+    internal static readonly TextKey MenuSynced = new TextKey("menu.sync.synced", "SYNCED", "label on a heading, section or tab that is synced");
+    internal static readonly TextKey MenuSyncedWith = new TextKey("menu.sync.synced_with", "Synced with: {0}", "help line over a SYNCED label");
+    internal static readonly TextKey MenuSyncPartial = new TextKey("menu.sync.partial", "partial: {0} of {1}", "the other section has only some of this heading's settings");
+    internal static readonly TextKey MenuSyncHeading = new TextKey("menu.sync.heading", "Synced", "automatic sub-heading over the synced settings");
+    internal static readonly TextKey MenuSyncOnlyIn = new TextKey("menu.sync.only_in", "Only in {0}", "automatic sub-heading over the settings the synced sections do not have");
+    internal static readonly TextKey MenuSyncAsk = new TextKey("menu.sync.ask", "Sync settings?");
+    internal static readonly TextKey MenuSyncAskText = new TextKey("menu.sync.ask_text", "From now on these settings follow each other: a change in one place is made in the others too. Now {0} take the values of {1}:", "{0} the sections that change, {1} the section whose values they take");
+    internal static readonly TextKey MenuSyncNone = new TextKey("menu.sync.none", "(no shared settings)");
+    internal static readonly TextKey MenuSyncYes = new TextKey("menu.sync.yes", "Sync");
+    internal static readonly TextKey MenuSyncNo = new TextKey("menu.sync.no", "Cancel");
     internal static readonly TextKey MenuChanged = new TextKey("menu.changed", "{0} changed", "next to a section's name: how many of its settings are not the default");
     internal static readonly TextKey MenuHelpHint = new TextKey("menu.help_hint", "Point at a setting to see what it does. Shift + {0} opens and closes this menu.", "{0} = the key");
     internal static readonly TextKey MenuPressKeyShort = new TextKey("menu.press_key_short", "Press a key", "on the key button while it waits");
