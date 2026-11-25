@@ -181,7 +181,7 @@ internal static partial class Scene
         Transform lt = line.transform;
         bool local = !line.useWorldSpace;
         TowKind kind = KindOf(ts);
-        Color col = kind == TowKind.Decoy ? Style.Countermeasure : kind == TowKind.Mad ? Style.Mad : kind == TowKind.Vds ? Style.Vds
+        Color col = kind == TowKind.Decoy ? Style.TowedDecoy : kind == TowKind.Mad ? Style.Mad : kind == TowKind.Vds ? Style.Vds
             : kind == TowKind.Array ? Style.TowedArray : SonarColor;
         // the cable: its own colour (a MAD bird's keeps MadBird); a ship's Cables switch off leaves only the end mark
         bool cableOn = Cats.KindOf(owner) != Kind.Ship || Plugin.ShipTowCables.Value;

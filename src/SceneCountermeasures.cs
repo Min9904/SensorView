@@ -119,6 +119,7 @@ internal static partial class Scene
             case CmKind.SeaDecoy:
             {
                 bool towed = c.Obj is Noisemaker nm && nm._isTowedDecoy;
+                if (towed) { col = Style.TowedDecoy; col.a = a; }   // its own colour (user 2026-11-25)
                 Vector3 away = towed ? (((Noisemaker)c.Obj)._launchPlatform != null ? c.Pos - ((Noisemaker)c.Obj)._launchPlatform.transform.position : -c.Obj.transform.forward) : Vector3.zero;
                 NoisemakerLook(c.Pos, c.Obj.GetInstanceID(), towed, away, right, up, h, a, col, !HasGameEffect(c.Obj), LookSettings.TowedDecoyWash.Of(Cats.Of(c.Obj)));
                 return;

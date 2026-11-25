@@ -439,7 +439,7 @@ internal static class SettingsCatalog
             Add("MAD", Plugin.ShipMad, colour: "MadBird");
             Per("Towed arrays", Plugin.TowedBy, c, colour: "TowedArray");
             Add("VDS", Plugin.ShipVds, colour: "Vds");
-            Add("Towed decoys", Plugin.ShipTowedDecoys, colour: "Countermeasure");
+            Add("Towed decoys", Plugin.ShipTowedDecoys, colour: "TowedDecoy");
             Add("Cables", Plugin.ShipTowCables, colour: "TowedCable");
         }
         else

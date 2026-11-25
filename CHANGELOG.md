@@ -8,7 +8,7 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
-## 2026-11-25 - Menu layout v4: per-section look settings, sub-headings, ships' gear split, menu syncs (built, not installed, not seen in game)
+## 2026-11-25 - Menu layout v4: per-section look settings, sub-headings, ships' gear split, menu syncs (installed 2026-11-25, not seen in game)
 
 From the menu layout editor (artifact "Sensor View Menu Editor", change list version 47), on branch `weapon-classes`:
 - Tabs **Surface | Subsurface | Air | Ground** (ground units have their own tab). Missiles are split by their DESIGNED target
@@ -27,7 +27,8 @@ From the menu layout editor (artifact "Sensor View Menu Editor", change list ver
 - **Ships' gear split**: Jammers / MAD / Towed arrays / VDS / Towed decoys / Cables, each its own switch (`[Ship] Mad, Vds,
   TowedDecoys, TowCables`; Jammers = Ship BeamsBy, Towed arrays = Ship TowedGear). New colours **TowedArray**, **Vds**,
   **TowedCable** (default the Sonar blue, so nothing changes until set); towed decoys keep the Countermeasure colour. Other unit
-  kinds keep their combined switches.
+  kinds keep their combined switches. Towed decoys have their own colour **TowedDecoy** (default the Countermeasure yellow;
+  user 2026-11-25: "separate them"): end mark, pulse, label and a detected towed decoy's symbol.
 - Ships' Model heading moved to **Etc > Render** ("Ships' models").
 - **Menu syncs** (`src/OptionsMenuSync.cs`): every heading card in a unit tab has "Sync settings with": a folder per unit tab (its tick
   = every section there with the same heading) and a tick per section ("partial: N of M" when that section has only some of the

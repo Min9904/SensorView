@@ -3382,7 +3382,7 @@ internal static class Style
 {
     internal static Color Background, Grid, Ring;
     internal static Color Own, Friendly, Hostile, Neutral, Unknown;
-    internal static Color TowedArray, Vds, TowedCable;
+    internal static Color TowedArray, Vds, TowedCable, TowedDecoy;
     internal static Color Radar, Sonar, Seeker, Receive, Datalink, Lost, Countermeasure, Spoofed, Explosion, Dud, Wake, Shell, GuidedShell, Ciws, Destroyed, Swarm, Buoy, Laser, Splash, Mine, Jamming, Survivors, Mad, Fire, Alert, Surfaced, Warning, Terrain, TerrainGrid;
 
     private static ConfigFile _file;
@@ -3431,6 +3431,7 @@ internal static class Style
         Bind("Scene", "TerrainGrid", "1A1A1AB3", "The grid on the land (RRGGBBAA; the last pair is opacity).", 35);
         Bind("Sensors", "TowedArray", "4DA6FF", "Towed sonar arrays: the end mark and label (it was the Sonar colour).", 37);
         Bind("Sensors", "Vds", "4DA6FF", "Variable depth sonar bodies: the end mark and label (its Active Sonar line stays Alert orange).", 38);
+        Bind("Sensors", "TowedDecoy", "FFF000", "Towed torpedo decoys (Nixie-type): the end mark, pulse and label (it was the Countermeasure colour).", 40);
         Bind("Sensors", "TowedCable", "4DA6FF", "Tow cables of arrays, VDS, dipping sonars and towed decoys (the MAD bird's cable stays MadBird).", 39);
         Bind("Contacts", "Warning", "FF3B30", "Red label text: a torpedo's WIRE OUT.", 33);
         Load();
@@ -3519,6 +3520,7 @@ internal static class Style
                 case 37: TowedArray = c; break;
                 case 38: Vds = c; break;
                 case 39: TowedCable = c; break;
+                case 40: TowedDecoy = c; break;
             }
         }
         Background.a = 1f;
