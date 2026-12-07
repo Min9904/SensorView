@@ -24,7 +24,6 @@ internal static class Problems
     }
 
     private const string AnchorChainWorkshopId = "3380210757";
-    private const string KeelWorkshopId = "3835527459";
     private static readonly List<Item> _items = new List<Item>();
     private static float _builtAt = -100f;
     private static readonly Dictionary<string, HashSet<string>> _deprecated = new Dictionary<string, HashSet<string>>();
@@ -150,15 +149,14 @@ internal static class Problems
         if (!string.IsNullOrEmpty(owner) && _trusted.Add(owner)) _engageLooked = -100f;
     }
 
-    /// <summary>A mod loader (Keel, or the older Anchor Chain - needed), unknown guidance types, and what addons report.</summary>
+    /// <summary>Anchor Chain (needed), unknown guidance types, and what addons report.</summary>
     private static void Mods()
     {
         if (!_modsLooked)
         {
             _modsLooked = true;
             var names = new HashSet<string>(AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetName().Name), StringComparer.OrdinalIgnoreCase);
-            _acLoaded = names.Contains("AnchorChain") || names.Contains("SeaPowerKeel")
-                        || Directory.Exists(WorkshopDir(KeelWorkshopId)) || Directory.Exists(WorkshopDir(AnchorChainWorkshopId));
+            _acLoaded = names.Contains("AnchorChain") || Directory.Exists(WorkshopDir(AnchorChainWorkshopId));
         }
         if (!_acLoaded) Add(Level.Warning, S.ProblemsNoAnchorChain.T, S.ProblemsNoAnchorChainDetail.T);
         foreach (var kv in _reported) Add(kv.Value.warning ? Level.Warning : Level.Hint, kv.Key.title, kv.Value.detail);
@@ -230,8 +228,8 @@ internal static partial class S
     internal static readonly TextKey ProblemsDeprecated = new TextKey("problems.deprecated", "{0} uses old Sensor View API", "{0} = the addon's assembly");
     internal static readonly TextKey ProblemsErrors = new TextKey("problems.errors", "{0} error(s) logged", "{0} = how many");
     internal static readonly TextKey ProblemsErrorsDetail = new TextKey("problems.errors.detail", "Latest: {0}. Full text in BepInEx/LogOutput.log.");
-    internal static readonly TextKey ProblemsNoAnchorChain = new TextKey("problems.ac", "Mod loader not found (Keel)");
-    internal static readonly TextKey ProblemsNoAnchorChainDetail = new TextKey("problems.ac.detail", "Sensor View is loaded by Keel (Workshop 3835527459, the mod loader that replaces Anchor Chain; Anchor Chain still works): subscribe to Keel, set it up once with KeelSetup.exe from its folder and restart the game.");
+    internal static readonly TextKey ProblemsNoAnchorChain = new TextKey("problems.ac", "Anchor Chain not found");
+    internal static readonly TextKey ProblemsNoAnchorChainDetail = new TextKey("problems.ac.detail", "Sensor View is loaded by Anchor Chain (Workshop 3380210757): subscribe to it and restart the game.");
     internal static readonly TextKey ProblemsEngage = new TextKey("problems.engage", "{0} patches the game's engagement loop", "{0} = the mod's assembly");
     internal static readonly TextKey ProblemsEngageDetail = new TextKey("problems.engage.detail", "Patching ObjectBase.HandleEngageTasks can break it (a HarmonyX bug): ships may stop firing at targets, \"No fire-control channel\", errors every update. Not caused by Sensor View - if ships stop engaging, test without that mod.");
 }
