@@ -8,7 +8,7 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
-## 2026-12-07 - QA: chained requests in one game; Keel mod loader (installed 2026-12-07, Debug build)
+## 2026-12-07 - QA: chained requests in one game, triggers, camera modes (QA part installed 2026-12-07, Debug build); bare missiles in fair mode (written, not built)
 
 - Fair mode (WRITTEN, NOT BUILT): a missile your side does not track, drawn because it is aimed (commanded or locked) at the unit
   you follow, shows only its model and its seeker guidance (cones, the guiding radar's beam on the target): no label, symbol, heading
@@ -26,9 +26,6 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
   in early shots). `hud off|on` hides the game's HUD for clean pictures (back on at the end of the run).
 - QA `cammode follow|flyby|free|behind`: the game's F1-F4 camera modes (flyby: the followed unit flies past a waiting camera).
 
-- Keel (Workshop 3835527459), the mod loader that replaces Anchor Chain, counts as the loader: the Problems list no longer says
-  "Anchor Chain not found" when only Keel is there. The warning now names Keel (Anchor Chain still works). Sensor View stays an
-  Anchor Chain mod; Keel starts those as they are. Patch check on game 0.9.3-261116: all patches OK.
 - The Hybrid preset (presets/Hybrid.ini, installed copy too) now also turns the sonar layer OFF (`General|Display|SonarLayer = false`):
   no layer grid over the game's sea in hybrid. The "Sensor view" preset does not turn it back on (set it in the menu). Text file only, no build.
 
