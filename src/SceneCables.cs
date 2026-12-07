@@ -174,6 +174,8 @@ internal static partial class Scene
         if (!TowShown(owner, KindOf(ts))) return;
         LineRenderer line = ts._trailRenderer != null ? ts._trailRenderer._myLine : null;
         if (line == null || !line.gameObject.activeInHierarchy) return;
+        DebugState.Drawn("tow");
+        DebugState.Drawn("tow." + KindOf(ts));
         int n = line.positionCount;
         if (n < 2) return;
         if (_cablePoints.Length < n) _cablePoints = new Vector3[Mathf.NextPowerOfTwo(n)];
@@ -266,6 +268,7 @@ internal static partial class Scene
 
     private static void TowEnd(TowKind kind, Vector3 end, Vector3 trail, ObjectBase owner, float h, Color col, Camera cam)
     {
+        DebugState.Drawn("towend." + kind);
         col.a = 1f;
         Vector3 fwd = cam.transform.forward;
         // the trail direction as seen on the screen, for the flat (camera-facing) shapes

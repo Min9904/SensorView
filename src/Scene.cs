@@ -172,6 +172,7 @@ internal static partial class Scene
                 // a contact mine: a ring with six horns
                 col.a = a;
                 Looks.Mine(Gl, c.Pos, right, up, h, col);
+                DebugState.Drawn("mine");
                 continue;
             }
             if (c.IsBuoy)
@@ -179,6 +180,7 @@ internal static partial class Scene
                 // small diamond, and the line down to the hydrophone
                 col.a = a;
                 Looks.Buoy(Gl, c.Pos, right, up, h, col, a, c.HasAux, c.Aux);
+                DebugState.Drawn("buoy");
                 continue;
             }
             if (c.IsCountermeasure)
@@ -196,10 +198,14 @@ internal static partial class Scene
                 Pulse(c.Pos, c.Obj, right, up, h, pc);
             }
 
+            // fair mode, a weapon your side does not track: model and guidance only - no drop line, vector or symbol (Contact.Bare)
+            if (c.Bare) continue;
+
             // drop line to the sea surface
             if (c.Domain != 0 && Plugin.DropLinesBy.On(Cats.Of(c.Obj)) && Mathf.Abs(c.Pos.y) > 0.02f)
             {
                 Looks.DropLine(Gl, c.Pos, new Vector3(c.Pos.x, 0f, c.Pos.z), right, h, col, a * 0.45f, a * 0.15f, a * 0.3f);
+                DebugState.Drawn("dropline");
             }
 
             // the spectated submarine or torpedo, and the torpedoes the spectated unit launched: a column down to the sea bed,
@@ -787,6 +793,7 @@ internal static partial class Scene
     private static void DrawLayer(Vector3 centre)
     {
         if (!Singleton<SeaPower.Environment>.InstanceExists()) return;
+        DebugState.Drawn("layer");
         SeaPower.Environment env = Singleton<SeaPower.Environment>.Instance;
         if (env._layerDisabled) return;
         float y = env.getLayerHeight(Utils.worldPositionFromUnityToLongLat(centre, Globals._currentCenterTile));
@@ -822,6 +829,7 @@ internal static partial class Scene
                 DrawLog.Shape("bearing fan", f.Origin, f.Origin + Dir(mid) * f.Range, f.Range * Mathf.Sin(half));
             }
             Looks.BearingFan(GlTris, f.Origin, f.HeadingDeg, f.WidthDeg, f.Range, f.Color);
+            DebugState.Drawn("fan");
             FanLabels.Add((f.Origin + Dir(mid) * (f.Range * 0.35f), f.Label, f.Color));
         }
         GL.End();
@@ -864,6 +872,7 @@ internal static partial class Scene
 
     internal static void DrawWake(List<Runner.WakePoint> points, Vector3 forward, float beam, bool pingPong, float swing)
     {
+        DebugState.Drawn("wake");
         _wakePos.Clear();
         _wakeLife.Clear();
         for (int i = 0; i < points.Count; i++) { _wakePos.Add(points[i].Pos); _wakeLife.Add(points[i].Life); }
@@ -1039,6 +1048,8 @@ internal static partial class Scene
                 float wo = 0.8f;
                 if (Truth.Filter(SensorViewShapeKind.Wire, wb, wb, guide, null, ref wc, ref wo)) Wire(wb, tail, cam, wppScale, wc, wo);
             }
+            // a Bare missile (fair mode, not detected yet, at the unit you follow): no datalink line until your side detects it
+            else if (Runner.Bare.Contains(wb)) { }
             else
             {
                 Color dc = DatalinkColor;
@@ -1467,6 +1478,8 @@ internal static partial class Scene
     /// <summary>The guiding radar's beam: a frustum from the sensor (as wide as its antenna on a ship) until all of what it points at is inside.</summary>
     private static void Beam(SensorSystem from, ObjectBase to, Color col)
     {
+        // a Bare missile (fair mode, not detected yet): no radio-command / tracking beam to it until your side detects it
+        if (to is WeaponBase bw && Runner.Bare.Contains(bw)) return;
         Vector3 sp = from.SensorPosition, tp = to.transform.position;
         if (!LinkEnd(to, ref tp)) return;
         if ((tp - sp).sqrMagnitude < 1e-6f) return;
@@ -1637,6 +1650,7 @@ internal static partial class Scene
         Color lc = col;
         lc.a = a * 0.6f;
         Looks.Ellipse(Gl, c.Pos, c.EllHeading, c.EllA, c.EllB, lc);
+        DebugState.Drawn("ellipse");
     }
 
     /// <summary>
@@ -1666,6 +1680,7 @@ internal static partial class Scene
                        : c.Rel == RelationsState.Neutral ? "Neutral" : "Unknown";
         var lines = Ntds.Get(posture + "." + type) ?? Ntds.Get("Allied." + type);
         Looks.NtdsSymbol(Gl, c.Pos, right, up, h, col, full, lines, letter, c.Place == 3, NeedleDir(c), c.Selected);
+        DebugState.Drawn("symbol");
     }
 
     /// <summary>
@@ -1765,6 +1780,7 @@ internal static partial class Scene
 
     private static void DrawGrid(Camera cam, Vector3 camPos, Vector3 ringCenter, bool haveRing, bool grid)
     {
+        DebugState.Drawn(grid ? "grid" : "grid.rings");
         // Centre and size: locked to the spectated unit (its position, and the camera's distance from it - so looking up and down
         // does not change the grid, only zooming does); without one, where the camera looks at the sea, else straight under it.
         Vector3 fwd = cam.transform.forward;

@@ -45,6 +45,13 @@ internal struct Contact
     /// <summary>Made-up contacts only (the menu's "?" pictures, no game object): the NTDS type ("Submarine", "Missile" ...) and letter.</summary>
     internal string MapTypeHint;
     internal char MapLetter;
+    /// <summary>
+    /// Fair mode, a missile your side does not track, drawn because it is aimed (commanded or locked) at the unit you follow: its model
+    /// and its seeker guidance (cones, the guiding radar's beam on the target) only - no label, symbol, heading needle, velocity vector,
+    /// drop line, trail, end X, datalink line or radio-command beam to the missile; those come back once your side detects it
+    /// (user 2026-12-07).
+    /// </summary>
+    internal bool Bare;
 }
 
 /// <summary>Where a fair-mode track is drawn and how sure that is (see Contact.Place).</summary>
@@ -519,6 +526,7 @@ internal sealed class Runner : MonoBehaviour
         _contacts.Clear();
         Lines.Clear();
         Imprecise.Clear();
+        Bare.Clear();
         Collected.Clear();
         DrawnShift.Clear();
         _seenGroups.Clear();
@@ -651,10 +659,15 @@ internal sealed class Runner : MonoBehaviour
                     // and every anti-air missile (air-to-air, surface-to-air at an aircraft or missile - not one in ground-attack mode), and
                     // every missile of a group your table holds one member of (named if that one is identified)
                     bool inGroup = w is Missile gw && gw._missileGroup != null && _seenGroups.TryGetValue(gw._missileGroup, out bool groupKnown);
-                    if (AtOwnAircraft(w, us) || AntiAirShown(w) || inGroup)
+                    // (and a missile at the unit you follow - e.g. an anti-ship missile at your spectated ship: bare, below)
+                    if (AtOwnAircraft(w, us) || AntiAirShown(w) || inGroup || (w is Missile && AtSpectated(w)))
                     {
                         bool named = !inGroup || AtOwnAircraft(w, us) || AntiAirShown(w) || _seenGroups[((Missile)w)._missileGroup];
+                        // a missile your side does not see, aimed at the unit you follow: model and guidance only (Contact.Bare,
+                        // user 2026-12-07: missiles only, only those at the spectated unit)
+                        _addBare = w is Missile && AtSpectated(w);
                         Add(w, w.transform.position, true, named, false, us.RelationshipTo(w._taskforce), w.UnityVelocityVector, active, dt);
+                        _addBare = false;
                         continue;
                     }
                     // an anti-ship / land-attack missile nobody tracks, close to the camera: its model only - no symbol, label, cones or end X
@@ -760,6 +773,11 @@ internal sealed class Runner : MonoBehaviour
 
     /// <summary>A contact with a plain label (countermeasures, survivors, sonobuoys, mines): Line1 to Line4, each when set.</summary>
     /// <summary>A plain label (countermeasures, survivors, sonobuoys, mines): the values already in LF, laid out by its type's layout.</summary>
+    /// <summary>Set around an Add: the contact is Bare (model and guidance only, no label lines).</summary>
+    private static bool _addBare;
+    /// <summary>This frame's Bare weapons (Contact.Bare): Scene draws no datalink line and no radio-command beam to them.</summary>
+    internal static readonly HashSet<ObjectBase> Bare = new HashSet<ObjectBase>();
+
     private static void AddPlain(Contact c, string type)
     {
         c.LineStart = Lines.Count;
@@ -1153,10 +1171,13 @@ internal sealed class Runner : MonoBehaviour
             for (int k = start; k < Lines.Count; k++) Lines[k] = (k == start ? S.FailedMark.F(Lines[k].text) : Lines[k].text, Style.Warning);
         }
 
+        bool bare = _addBare;
+        if (bare && Lines.Count > start) Lines.RemoveRange(start, Lines.Count - start);   // no label at all
+        if (bare) Bare.Add(obj);
         _contacts.Add(new Contact
         {
-            Pos = pos, Vel = vel, Color = color, Domain = domain, Own = own, Live = live, Identified = identified,
-            Selected = selected, IsWeapon = isWeapon, Line1 = line1, Obj = obj, Dead = dead, IsSurvivor = raft,
+            Pos = pos, Vel = vel, Color = color, Domain = domain, Own = own, Live = live, Identified = identified, Bare = bare,
+            Selected = selected, IsWeapon = isWeapon, Line1 = bare ? null : line1, Obj = obj, Dead = dead, IsSurvivor = raft,
             Rel = own ? RelationsState.Friendly : rel,
             LineStart = start, LineCount = Lines.Count - start, Cavitating = cavitating, Knows = knows, Heard = heard,
             RelVel = relVel, HasRel = hasRel, Layout = layout,
@@ -2309,6 +2330,14 @@ internal sealed class Runner : MonoBehaviour
     private static bool AntiAir(WeaponBase w) => w is Missile m && m._launchTime > 0.0 && !m.IsDestroyed && Scene.IsAirShot(m);
 
     /// <summary>The weapon's target (commanded or locked) is one of your aircraft or helicopters.</summary>
+    /// <summary>The weapon's commanded or locked target is the unit you follow (Spectated).</summary>
+    private static bool AtSpectated(WeaponBase w)
+    {
+        ObjectBase spec = Spectated;
+        if (spec == null || spec._taskforce != Globals._playerTaskforce) return false;   // one of your own units
+        return w.CurrentIntendedTargetObject == spec || w._seeker?._lockedOnTarget == spec;
+    }
+
     private static bool AtOwnAircraft(WeaponBase w, Taskforce us)
     {
         ObjectBase t = w.CurrentIntendedTargetObject;
@@ -2361,6 +2390,7 @@ internal sealed class Runner : MonoBehaviour
         internal bool HasTarget, Lost, Spoofed, CiwsWreck, SeekerFail, LaunchFail, Precise;   // Precise: drawn where it really is, so its end can be too
         internal string EgCause;   // ExtendedGuidance's track loss cause on the last collect (notch, clutter ...), null while tracking
         internal bool Own, AtUs;   // your side's; another side's aimed at your side (for the weapon filters)
+        internal bool Bare;        // last collected as a Bare contact (fair mode, untracked missile at the spectated unit): no end X
         internal float Fuel, FuelBurn;   // percent left, and percent used per collect (a weapon is destroyed the frame its fuel goes below 0)
         internal WeaponBase.FlightStage Stage;
         internal string Name;
@@ -2442,6 +2472,7 @@ internal sealed class Runner : MonoBehaviour
         Taskforce us = Globals._playerTaskforce;
         s.Own = w._taskforce == us;
         s.AtUs = !s.Own && AimedAtUs(w, us);
+        s.Bare = _addBare;
         s.Color = color;
         s.Frame = Time.frameCount;
     }
@@ -2483,7 +2514,7 @@ internal sealed class Runner : MonoBehaviour
         Vector3 endPos = default;
         bool haveEnd = !ReferenceEquals(key, null) && Explosions.EndPos.TryGetValue(key, out endPos);
         if (!ReferenceEquals(key, null)) Explosions.EndPos.Remove(key);
-        bool markerOn = Features.Ours(Feature.EndMarkers) && Plugin.EndMarkersBy.On(Cats.Of(weapon)) &&
+        bool markerOn = !s.Bare && Features.Ours(Feature.EndMarkers) && Plugin.EndMarkersBy.On(Cats.Of(weapon)) &&
                         (s.Own ? Plugin.ShowOwnWeapons.Value : s.AtUs ? Plugin.ShowWeaponsAtUs.Value : Plugin.ShowOtherWeapons.Value);
         bool tell = Extensions.WantsEvents;   // modules hear of every end the player may know of, with or without a marker
         if (!markerOn && !tell) return;

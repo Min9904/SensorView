@@ -77,6 +77,7 @@ internal static class DebugState
         internal readonly List<ExtensionSnap> ExtensionList = new List<ExtensionSnap>();
         internal readonly List<FeatureSnap> FeatureList = new List<FeatureSnap>();
         internal readonly List<string> ErrorList = new List<string>();
+        internal readonly Dictionary<string, int> DrawnCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     }
 
     private sealed class ExpectCheck
@@ -88,9 +89,24 @@ internal static class DebugState
         internal string NamePart;    // label / contact name substring
         internal string Needle;      // label text substring
         internal float QueuedAt;
+        internal float WaitMax = -1f;  // > 0: a QA "wait" - stays queued until it passes or WaitMax real seconds go by, never counted
     }
 
     private static readonly List<DrawnShape> _shapes = new List<DrawnShape>();
+    private static readonly Dictionary<string, int> _drawn = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, int> _drawnPrev = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Counts one drawn look of a kind this frame (2026-12-07), read by checks and waits as the metric drawn.&lt;kind&gt;: tow, tow.&lt;TowKind&gt;,
+    /// towend.&lt;TowKind&gt;, buoy, mine, countermeasure, chaff, airbundle, noisemaker, towed-decoy, layer, wake, trail, symbol, dropline,
+    /// ellipse, fan, grid, grid.rings. Only while recording (QA, dumps, checks) - nothing is kept otherwise.
+    /// </summary>
+    internal static void Drawn(string kind)
+    {
+        if (!Recording) return;
+        _drawn.TryGetValue(kind, out int n);
+        _drawn[kind] = n + 1;
+    }
     private static readonly List<ExpectCheck> _checks = new List<ExpectCheck>();
     /// <summary>Checks queued and not answered yet (QA holds its next step while there are any).</summary>
     internal static int PendingChecks => _checks.Count;
@@ -129,6 +145,10 @@ internal static class DebugState
         try
         {
             _shapes.Clear();
+            // looks drawn in a later pass of the frame (symbols, overlay) land after the capture: keep the last frame's counts too
+            _drawnPrev.Clear();
+            foreach (var kv in _drawn) _drawnPrev[kv.Key] = kv.Value;
+            _drawn.Clear();
         }
         catch (Exception e)
         {
@@ -171,6 +191,37 @@ internal static class DebugState
 
     // ---- expect checks ---------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// QA "wait &lt;check&gt; [for &lt;seconds&gt;]" (2026-12-07): the same check syntax as expect, asked on every drawn frame until it passes or
+    /// the time (default 120 s) runs out; QA holds the rest of the step and later steps meanwhile. Logged as WAIT MET / WAIT TIMED OUT,
+    /// not counted as a pass or fail.
+    /// </summary>
+    internal static void Wait(string action)
+    {
+        try
+        {
+            float max = 120f;
+            string text = action.Trim();
+            int at = text.LastIndexOf(" for ", StringComparison.OrdinalIgnoreCase);
+            if (at > 0 && float.TryParse(text.Substring(at + 5).Trim().TrimEnd('s'), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out float f) && f > 0f)
+            {
+                max = f;
+                text = text.Substring(0, at).Trim();
+            }
+            ExpectCheck c = ParseExpect(text);
+            c.QueuedAt = Time.realtimeSinceStartup;
+            c.WaitMax = max;
+            _checks.Add(c);
+            QA.Log($"      wait (up to {max:F0} s): {c.Text}");
+        }
+        catch (Exception e)
+        {
+            Plugin.LogOnce("debug-expect", e);
+            try { QA.Log("      wait failed: " + e.Message); } catch { }
+        }
+    }
+
     /// <summary>Queue an 'expect' action for the next drawn frame (see QA's summary for the syntax).</summary>
     internal static void Expect(string action)
     {
@@ -203,7 +254,7 @@ internal static class DebugState
             for (int i = _checks.Count - 1; i >= 0; i--)
             {
                 ExpectCheck c = _checks[i];
-                if (now - c.QueuedAt <= 30f) continue;
+                if (now - c.QueuedAt <= (c.WaitMax > 0f ? c.WaitMax + 5f : 30f)) continue;
                 _checks.RemoveAt(i);
                 Finish(c, false, "view not drawing");
             }
@@ -360,6 +411,13 @@ internal static class DebugState
         else if (metric.Equals("fps", StringComparison.OrdinalIgnoreCase)) pass = NumCompare(s.Fps, c.Op, c.Value, out actual);
         else if (metric.Equals("view", StringComparison.OrdinalIgnoreCase)) pass = NumCompare(s.ViewOn ? 1 : 0, c.Op, c.Value, out actual);
         else if (metric.Equals("hybrid", StringComparison.OrdinalIgnoreCase)) pass = NumCompare(s.Hybrid ? 1 : 0, c.Op, c.Value, out actual);
+        else if (metric.Equals("terrain", StringComparison.OrdinalIgnoreCase))
+            pass = NumCompare(Singleton<TerrainManager>.InstanceExists() && Singleton<TerrainManager>.Instance.IsInitialLoadingDone ? 1 : 0, c.Op, c.Value, out actual);
+        else if (metric.StartsWith("drawn.", StringComparison.OrdinalIgnoreCase))
+        {
+            s.DrawnCounts.TryGetValue(metric.Substring(6), out int n);
+            pass = NumCompare(n, c.Op, c.Value, out actual);
+        }
         else if (metric.StartsWith("shapes.", StringComparison.OrdinalIgnoreCase))
         {
             string kind = metric.Substring(7);
@@ -459,6 +517,14 @@ internal static class DebugState
     {
         try
         {
+            if (c.WaitMax > 0f)
+            {
+                float waited = Time.realtimeSinceStartup - c.QueuedAt;
+                if (pass) Report($"WAIT MET after {waited:F0} s: {c.Text}");
+                else if (waited < c.WaitMax) _checks.Add(c);   // not yet: asked again on the next drawn frame
+                else Report($"WAIT TIMED OUT after {waited:F0} s: {c.Text} (got {actual})");
+                return;
+            }
             if (pass)
             {
                 _passed++;
@@ -506,6 +572,8 @@ internal static class DebugState
         s.Triangles = Scene.TriCount;
         s.Markers = Runner.Markers.Count;
         s.Notes = Scene.Notes.Count;
+        foreach (var kv in _drawnPrev) s.DrawnCounts[kv.Key] = kv.Value;
+        foreach (var kv in _drawn) s.DrawnCounts[kv.Key] = Math.Max(kv.Value, s.DrawnCounts.TryGetValue(kv.Key, out int p) ? p : 0);
         s.DrawMs = Runner.DrawMsAverage;
         s.Fps = Time.smoothDeltaTime > 0f ? 1f / Time.smoothDeltaTime : 0f;
 

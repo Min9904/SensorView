@@ -101,6 +101,7 @@ internal static partial class Scene
 
     private static void DrawCountermeasure(Contact c, Vector3 right, Vector3 up, float h, float a, Color col)
     {
+        DebugState.Drawn("countermeasure");
         col.a = a;
         switch (KindOfCm(c.Obj))
         {
@@ -121,6 +122,7 @@ internal static partial class Scene
                 bool towed = c.Obj is Noisemaker nm && nm._isTowedDecoy;
                 if (towed) { col = Style.TowedDecoy; col.a = a; }   // its own colour (user 2026-11-25)
                 Vector3 away = towed ? (((Noisemaker)c.Obj)._launchPlatform != null ? c.Pos - ((Noisemaker)c.Obj)._launchPlatform.transform.position : -c.Obj.transform.forward) : Vector3.zero;
+                DebugState.Drawn(towed ? "towed-decoy" : "noisemaker");
                 NoisemakerLook(c.Pos, c.Obj.GetInstanceID(), towed, away, right, up, h, a, col, !HasGameEffect(c.Obj), LookSettings.TowedDecoyWash.Of(Cats.Of(c.Obj)));
                 return;
             }
@@ -140,6 +142,7 @@ internal static partial class Scene
     /// <summary>Ship chaff: the 3D cumulus (Looks.Cumulus) from the game's puffs, faded by strength.</summary>
     private static void CumulusChaff(Contact c, bool puffs, Vector3 right, Vector3 up, float h, float a, Color col, float strength, float spreadM)
     {
+        DebugState.Drawn("chaff");
         Vector3 camPos = _drawCam != null ? _drawCam.transform.position : c.Pos - Vector3.Cross(right, up) * 1000f;
         CumulusLook(c.Pos, puffs ? _puffs : null, c.Obj.GetInstanceID(), right, up, camPos, h, a, col, strength, spreadM);
     }
@@ -184,6 +187,7 @@ internal static partial class Scene
     /// <summary>Aircraft bundle (chaff and flare in one game object): Looks.AirBundle with the track of where it has been.</summary>
     private static void AirBundle(Contact c, Vector3 right, Vector3 up, float h, float a, Color col, float strength, float spreadM)
     {
+        DebugState.Drawn("airbundle");
         if (!_flareTracks.TryGetValue(c.Obj, out var tr)) tr = (new List<Vector3>(), 0);
         List<Vector3> pts = tr.pts;
         if (pts.Count == 0 || (pts[pts.Count - 1] - c.Pos).magnitude > h * 0.25f) pts.Add(c.Pos);

@@ -35,12 +35,19 @@ namespace SensorView;
 /// expect &lt;metric&gt; &lt;op&gt; &lt;value&gt; / expect label &lt;name part&gt; contains &lt;text&gt; / expect contact &lt;name part&gt; &lt;op&gt; &lt;number&gt;
 /// (ops == != &gt; &lt; &gt;= &lt;= and contains for text; a check is evaluated against the next drawn frame and logged PASS / FAIL, then
 /// summarised in qa/&lt;label&gt;/result.json at the end of the run).
+/// cammode follow|flyby|free|behind (2026-12-07): the game's F1-F4 camera modes (flyby = the unit flies past a waiting camera).
+/// hud off|on (2026-12-07): the game's HUD hidden for clean pictures, back on at the end of the run.
+/// Triggers (2026-12-07): wait &lt;check as in expect&gt; [for &lt;seconds&gt;] holds the rest of its step and later steps until the drawn picture
+/// meets it, e.g. "at 5 = view on ; follow unit perry ; wait drawn.tow >= 1 for 240 ; camera 300 180 20 ; shot towed". Metrics
+/// drawn.&lt;kind&gt; count drawn looks per frame (DebugState.Drawn). Also: wait contact kilo >= 1, wait label perry contains Sonar.
+/// Chaining (2026-12-07): with quit = false the game stays open after the run; a new qa-request.txt dropped in then leaves the mission
+/// (exit to the main menu through the debrief) and runs the new request in the same game.
 /// The same actions run without a request through RunCommand (Runner.Update polls debug-command.txt once a real second and logs to
 /// debug/commands.log); QA.Log writes there too when no run is going.
 /// </summary>
 internal sealed class QA : MonoBehaviour
 {
-    private enum Stage { WaitMenu, WaitMission, Run, Finished }
+    private enum Stage { WaitMenu, WaitMission, Run, Finished, Leave }
 
     private sealed class Request
     {
@@ -57,6 +64,8 @@ internal sealed class QA : MonoBehaviour
     private Stage _stage = Stage.WaitMenu;
     private float _stageStart, _menuSeen = -1f, _readyAt = -1f, _lastHold;
     private int _nextStep;
+    private float _lastPoll, _lastLeave;
+    private bool _leaveAsked;
     private static ObjectBase _followed;
 
     // ---- start ------------------------------------------------------------------------------------------------
@@ -148,6 +157,17 @@ internal sealed class QA : MonoBehaviour
         DebugState.CheckTimeouts();
         switch (_stage)
         {
+            case Stage.Finished:
+                // chaining (2026-12-07): a run with quit = false keeps the game open and waits for the next qa-request.txt
+                if (_req != null && !_req.Quit && Time.realtimeSinceStartup - _lastPoll > 2f)
+                {
+                    _lastPoll = Time.realtimeSinceStartup;
+                    if (File.Exists(_requestPath)) Chain();
+                }
+                return;
+            case Stage.Leave:
+                Leave();
+                return;
             case Stage.WaitMenu:
             {
                 if (!Singleton<MenuSystemViewModel>.InstanceExists() || !Singleton<FileManager>.InstanceExists())
@@ -155,7 +175,7 @@ internal sealed class QA : MonoBehaviour
                     if (Since > 900f) Fail("main menu did not appear in 900 s");
                     return;
                 }
-                if (WindowName() == "MainMenuView" && _menuSeen < 0f) _menuSeen = Time.realtimeSinceStartup;
+                if (IsMenu(WindowName()) && _menuSeen < 0f) _menuSeen = Time.realtimeSinceStartup;
                 bool ready = _menuSeen >= 0f ? Time.realtimeSinceStartup - _menuSeen > 5f : Since > 600f;
                 if (!ready) return;
                 string path = QaGetFile(_req.Mission);
@@ -184,6 +204,10 @@ internal sealed class QA : MonoBehaviour
                 // and Sensor View's own mission start has run: it sets the view to StartOn, so a QA "view on" before it was undone
                 // (2026-11-05 suite run: "view == 1 (got 0)" at t=3)
                 if (!Runner.MissionStarted) { if (Since > 900f) Fail("Sensor View never saw the mission start"); return; }
+                // and the terrain's first load is done (2026-12-07): before it the loading screen still covers the picture, so the
+                // step times start from a usable view (a smoke test's shots at 10 s and 20 s were loading screens)
+                if (Singleton<TerrainManager>.InstanceExists() && !Singleton<TerrainManager>.Instance.IsInitialLoadingDone)
+                { if (Since > 900f) Fail("terrain never finished loading"); return; }
                 if (_readyAt < 0f) _readyAt = Time.realtimeSinceStartup;
                 if (Time.realtimeSinceStartup - _readyAt < 3f) return;
                 Log($"{Stamp()} mission loaded in {Since:F0} s, window '{WindowName()}'");
@@ -194,6 +218,7 @@ internal sealed class QA : MonoBehaviour
             }
             case Stage.Run:
             {
+                if (Since < 90f) CloseGameMessages();
                 Hold();
                 TakeDueShots();
                 // a "follow weapon" with nothing to follow yet waits up to WeaponWait seconds; later steps move back by the wait
@@ -212,6 +237,14 @@ internal sealed class QA : MonoBehaviour
                 // on real time, so "view off" used to come before the view-on checks were looked at - 2026-11-05); later steps move back
                 if (DebugState.PendingChecks > 0) { if (_checkWaitFrom < 0f) _checkWaitFrom = Since; return; }
                 if (_checkWaitFrom >= 0f) { _shift += Since - _checkWaitFrom; _checkWaitFrom = -1f; }
+                if (_afterWait != null)
+                {
+                    var rest = _afterWait;
+                    _afterWait = null;
+                    Log($"{Stamp()} t={Since,5:F0}s after wait");
+                    RunActions(rest, 0);
+                    return;
+                }
                 while (_pending == null && _nextStep < _req.Steps.Count && _req.Steps[_nextStep].at + _shift <= Since)
                 {
                     var step = _req.Steps[_nextStep++];
@@ -260,6 +293,51 @@ internal sealed class QA : MonoBehaviour
         catch (Exception e) { Log("game message box: could not close - " + e.Message); }
     }
 
+    private float _lastGameMsg;
+    private static readonly HashSet<string> _seenGameWindows = new HashSet<string>();
+
+    /// <summary>
+    /// The first 90 s of a run (2026-12-07): message boxes in the game's own window host (WindowHostManager.CurrentHost; a chained
+    /// load showed the mission description in a box over the middle of every shot) are closed like the load-screen ones; every other
+    /// window type there is logged once, so a new kind of popup can be found in qa.log.
+    /// </summary>
+    private void CloseGameMessages()
+    {
+        if (Time.realtimeSinceStartup - _lastGameMsg < 1f) return;
+        _lastGameMsg = Time.realtimeSinceStartup;
+        try
+        {
+            if (!Singleton<SeapowerUI.WindowHostManager>.InstanceExists()) return;
+            WindowHost host = Singleton<SeapowerUI.WindowHostManager>.Instance.CurrentHost;
+            if (host == null || host.Windows.Count == 0) return;
+            foreach (object w in host.Windows.ToList())
+            {
+                if (w == null) continue;
+                string type = w.GetType().Name;
+                if (type == "Modal")
+                {
+                    // the mission description box after a chained load: its Close button is the ActionCommand
+                    var close = Traverse.Create(w).Property("ActionCommand").GetValue() as System.Windows.Input.ICommand;
+                    if (close != null) close.Execute(null); else host.Windows.Remove(w);
+                    Log($"{Stamp()} game popup (Modal) closed{(close != null ? " with its button" : " (removed)")}");
+                    continue;
+                }
+                if (type != "MessageBoxViewModel")
+                {
+                    if (_seenGameWindows.Add(type)) Log($"      game window open: {type}");
+                    continue;
+                }
+                Traverse t = Traverse.Create(w);
+                string msg = t.Property("Message").GetValue<string>();
+                object cancel = t.Property("CancelCommand").GetValue(), ack = t.Property("AcknowledgeCommand").GetValue();
+                object cmd = ack ?? cancel;
+                Log($"{Stamp()} game message box closed: {msg?.Replace("\n", " | ")}");
+                cmd?.GetType().GetMethod("Execute", new[] { typeof(object) })?.Invoke(cmd, new object[] { null });
+            }
+        }
+        catch (Exception e) { Log("game window: could not close - " + e.Message); }
+    }
+
     private void StartPlaying()
     {
         try
@@ -301,8 +379,88 @@ internal sealed class QA : MonoBehaviour
         SetCompression(_req.Compression);
     }
 
+    /// <summary>A new request after a finished quit = false run: reset the run state, leave the mission, then load the next one.</summary>
+    private void Chain()
+    {
+        Request r;
+        try { r = Parse(File.ReadAllLines(_requestPath)); }
+        catch (Exception e)
+        {
+            Plugin.Log.LogError("QA request could not be read: " + e);
+            Retire(".failed");
+            return;
+        }
+        _req = r;
+        _dir = Path.Combine(Plugin.ModDirectory, "qa", r.Label);
+        Directory.CreateDirectory(_dir);
+        _shots = _errors = 0;
+        _nextStep = 0;
+        _menuSeen = _readyAt = -1f;
+        _pending = null;
+        _afterWait = null;
+        _shift = 0f;
+        _checkWaitFrom = -1f;
+        _shotQueue.Clear();
+        _followed = null;
+        _leaveAsked = false;
+        _lastLeave = 0f;
+        DebugState.BeginRun();
+        Active = true;
+        Log($"===== {Stamp()} QA {r.Label} (chained, same game): mission {r.Mission}, compression {r.Compression}, end {r.End} s, {r.Steps.Count} steps");
+        Status("leaving the mission");
+        Go(Stage.Leave);
+    }
+
+    /// <summary>
+    /// Back to the main menu the way a player does it: MissionManager.ExitToMainMenu (opens the debrief), then the debrief's ConfirmExit
+    /// (ButtonExit_Click: unloads the mission, main menu). Tried every 3 s until the main menu shows; then the normal WaitMenu stage loads.
+    /// </summary>
+    private void Leave()
+    {
+        string window = WindowName();
+        if (IsMenu(window))
+        {
+            Log($"{Stamp()} back at the menu ({window}) after {Since:F0} s");
+            Status("waiting for the main menu");
+            _menuSeen = -1f;
+            Go(Stage.WaitMenu);
+            return;
+        }
+        if (Since > 300f) { Fail("could not get back to the main menu in 300 s (window '" + window + "')"); return; }
+        if (Time.realtimeSinceStartup - _lastLeave < 3f) return;
+        _lastLeave = Time.realtimeSinceStartup;
+        object current = Singleton<MenuSystemViewModel>.Instance.CurrentWindow;
+        if (current != null && current.GetType().Name == "MissionDebriefView")
+        {
+            object vm = current.GetType().GetProperty("DataContext")?.GetValue(current);
+            var exit = vm?.GetType().GetProperty("ConfirmExit")?.GetValue(vm) as System.Windows.Input.ICommand;
+            if (exit != null) { exit.Execute(null); Log("      debrief closed with its exit command"); }
+            else Log("      debrief has no exit command");
+            return;
+        }
+        if (!_leaveAsked && Singleton<MissionManager>.InstanceExists())
+        {
+            _leaveAsked = true;
+            Singleton<MissionManager>.Instance.ExitToMainMenu();
+            Log($"      leaving the mission (window '{window}')");
+        }
+    }
+
+    /// <summary>A menu a mission can be loaded from: the main menu, or the mission list a mission's exit returns to.</summary>
+    private static bool IsMenu(string window) => window == "MainMenuView" || window == "ScenarioMenuView";
+
+    private static bool _hudHidden;
+
+    private static void RestoreHud()
+    {
+        if (!_hudHidden) return;
+        _hudHidden = false;
+        try { SeapowerUI.ViewModels.MainGameViewModel.SetHudVisible(visible: true); } catch { }
+    }
+
     private void Finish()
     {
+        RestoreHud();
         RestoreSettings();
         DebugState.EndRun(_dir, _req.Label, _shots, out int passed, out int failed);
         Log($"{Stamp()} DONE: {_shots} screenshots, {_errors} errors, {passed} checks passed, {failed} failed");
@@ -347,6 +505,7 @@ internal sealed class QA : MonoBehaviour
     private void Fail(string why)
     {
         if (_stage == Stage.Finished) return;
+        RestoreHud();
         RestoreSettings();
         DebugState.EndRun(_dir, _req?.Label ?? "qa", _shots, out int passed, out int failed);
         Log($"{Stamp()} FAILED: {why} ({passed} checks passed, {failed} failed)");
@@ -360,7 +519,7 @@ internal sealed class QA : MonoBehaviour
     // ---- actions ----------------------------------------------------------------------------------------------
 
     private const float WeaponWait = 40f;
-    private List<string> _pending;
+    private List<string> _pending, _afterWait;
     private float _pendingStart, _shift, _checkWaitFrom = -1f;
 
     private void RunActions(IList<string> actions, int from)
@@ -368,6 +527,13 @@ internal sealed class QA : MonoBehaviour
         for (int i = from; i < actions.Count; i++)
         {
             string[] w = actions[i].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (w.Length >= 2 && w[0].Equals("wait", StringComparison.OrdinalIgnoreCase))
+            {
+                // a trigger: the rest of this step runs once the drawn picture meets the check (or its time ran out)
+                DebugState.Wait(actions[i].Trim().Substring(4));
+                _afterWait = actions.Skip(i + 1).ToList();
+                return;
+            }
             bool weapon = w.Length >= 3 && w[0].Equals("follow", StringComparison.OrdinalIgnoreCase)
                                         && w[1].Equals("weapon", StringComparison.OrdinalIgnoreCase);
             if (weapon && !Follow(w, quiet: true))
@@ -401,6 +567,24 @@ internal sealed class QA : MonoBehaviour
                 case "camera":
                     Camera(float.Parse(w[1], CultureInfo.InvariantCulture), float.Parse(w[2], CultureInfo.InvariantCulture),
                         float.Parse(w[3], CultureInfo.InvariantCulture));
+                    break;
+                case "cammode":
+                {
+                    // the game's camera modes (the F1-F4 keys, 2026-12-07): follow, flyby (the camera waits ahead and the unit flies
+                    // past; again = a new pass), free, behind; QA's "camera" action only works in follow mode
+                    string m = w.Length > 1 ? w[1].ToLowerInvariant() : "follow";
+                    CameraManager.Mode mode = m == "flyby" ? CameraManager.Mode.Flyby : m == "free" ? CameraManager.Mode.Free
+                                            : m == "behind" ? CameraManager.Mode.FollowBehind : CameraManager.Mode.Follow;
+                    Singleton<CameraManager>.Instance.setCurrentMode(mode, followObjectAlreadySelected: true);
+                    Log($"      camera mode {Singleton<CameraManager>.Instance.CurrentMode}");
+                    break;
+                }
+                case "hud":
+                    // the game's HUD (panels, bars, map) on / off for clean pictures (2026-12-07); back on at the end of the run
+                    bool hud = !(w.Length > 1 && w[1].Equals("off", StringComparison.OrdinalIgnoreCase));
+                    SeapowerUI.ViewModels.MainGameViewModel.SetHudVisible(visible: hud);
+                    _hudHidden = !hud;
+                    Log($"      game HUD {(hud ? "on" : "off")}");
                     break;
                 case "compression":
                     float tc = float.Parse(w[1], CultureInfo.InvariantCulture);

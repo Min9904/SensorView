@@ -8,6 +8,30 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
+## 2026-12-07 - QA: chained requests in one game; Keel mod loader (installed 2026-12-07, Debug build)
+
+- Fair mode (WRITTEN, NOT BUILT): a missile your side does not track, drawn because it is aimed (commanded or locked) at the unit
+  you follow, shows only its model and its seeker guidance (cones, the guiding radar's beam on the target): no label, symbol, heading
+  needle, velocity vector, drop line, trail, end X, datalink line or radio-command beam to the missile - all back once your side
+  detects it (`Contact.Bare`, `LastSeen.Bare`, `Runner.Bare`; Runner Collect / AtSpectated / Reap, Scene contact loop, WeaponLinks,
+  Beam, Trails.HasTrail).
+- QA (testing only): a request with `quit = false` keeps the game open; a new `qa-request.txt` then leaves the mission (exit through
+  the debrief) and runs in the same game, from the main menu or the mission list. For the first 90 s of a run, game message boxes
+  and the mission description popup (Modal) are closed, other game windows logged once. Runner: `tools/shoot-chain.sh`
+  (hidden display; one folder per test in `qa-shots/<date>/<label>/`).
+- QA triggers: `wait <check> [for <seconds>]` holds the rest of a step until the drawn picture meets the check (expect syntax;
+  WAIT MET / WAIT TIMED OUT in qa.log, not counted). New metrics `drawn.<kind>` (DebugState.Drawn: tow, tow.<kind>, towend.<kind>,
+  buoy, mine, countermeasure, chaff, airbundle, noisemaker, towed-decoy, layer, wake, trail, symbol, dropline, ellipse, fan, grid,
+  grid.rings; counted only while recording) and `terrain`. Step times now start after the terrain's first load (no loading screen
+  in early shots). `hud off|on` hides the game's HUD for clean pictures (back on at the end of the run).
+- QA `cammode follow|flyby|free|behind`: the game's F1-F4 camera modes (flyby: the followed unit flies past a waiting camera).
+
+- Keel (Workshop 3835527459), the mod loader that replaces Anchor Chain, counts as the loader: the Problems list no longer says
+  "Anchor Chain not found" when only Keel is there. The warning now names Keel (Anchor Chain still works). Sensor View stays an
+  Anchor Chain mod; Keel starts those as they are. Patch check on game 0.9.3-261116: all patches OK.
+- The Hybrid preset (presets/Hybrid.ini, installed copy too) now also turns the sonar layer OFF (`General|Display|SonarLayer = false`):
+  no layer grid over the game's sea in hybrid. The "Sensor view" preset does not turn it back on (set it in the menu). Text file only, no build.
+
 ## 2026-11-25 - Menu layout v4: per-section look settings, sub-headings, ships' gear split, menu syncs (installed 2026-11-25, not seen in game)
 
 From the menu layout editor (artifact "Sensor View Menu Editor", change list version 47), on branch `weapon-classes`:

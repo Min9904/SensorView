@@ -202,6 +202,11 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 - Fresh sensor flags only: the game keeps a stale "detected by" set, so the view rebuilds it from tracks within their max age (about 4 s) — — Runner.FreshSensors.
 - Class names in fair mode: what your side classified it as (right class → the unit's short name, else the game's name for that class) — — Runner.ClassDisplayName.
 
+- **Untracked missiles at the followed unit are bare in fair mode** (2026-12-07, written, not built): a missile your side has no
+  track on, aimed (commanded or locked) at the unit you follow, shows only its model and seeker guidance (cones, the guiding radar's
+  beam on the target) - no label, symbol, needle, velocity vector, drop line, trail, end X, datalink line or radio-command beam to
+  it; all back once your side detects it — Contact.Bare / LastSeen.Bare / Runner.Bare (Runner Collect `_addBare`, AtSpectated,
+  Reap), Scene contact loop, WeaponLinks, Beam, Trails.HasTrail.
 ## 3. Symbols
 
 - Fixed real-world sizes (to-do 107, 2026-11-10): far marks shrink with a real size (SymbolFeet), never below FixedMinPixels and never bigger than the normal screen size — [Display] FixedSizes, SymbolFeet, FixedMinPixels — Scene.Sz.
@@ -361,6 +366,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 ## 6. Sonar and ASW
 
 - Sonar layer: translucent grid at the game's layer depth under the selected ship / sub, labelled in ft — **[Display] SonarLayer** — Scene.DrawLayer.
+  The Hybrid preset turns it off (2026-12-07); towed ends / sonobuoys keep their "above / below layer" text.
 - Active sonar pings: a sphere front (cut at the surface) from each pinging sonar at 1500 m/s out to active range, echo arcs from
   held targets; hull, dipping, towed / VDS that transmit, active buoys — **[Display] SonarPings** (off by default) — SceneSonar.DrawPings, PingShell.
 - `Active Sonar` orange line on pinging units (hull or dipping sonar) — — Runner.HullPinging.

@@ -32,7 +32,7 @@ internal static class Trails
     }
 
     private static bool HasTrail(Contact c) =>
-        c.Obj != null && !c.IsCountermeasure && !c.IsBuoy && !c.IsMine && !c.IsSurvivor && !c.Dead;
+        c.Obj != null && !c.IsCountermeasure && !c.IsBuoy && !c.IsMine && !c.IsSurvivor && !c.Dead && !c.Bare;
 
     /// <summary>Notes this frame's drawn positions and, with Trails on, draws the trails. Opens and closes its own GL.LINES.</summary>
     internal static void Draw(List<Contact> contacts)
@@ -86,6 +86,7 @@ internal static class Trails
             Color col = c.Color;
             float strength = (c.Live ? 0.5f : 0.3f) * (1f - c.Dim);
             Looks.Trail(Scene.Gl, t.Pos, t.Time, c.Pos, now, keep, col, strength);
+            DebugState.Drawn("trail");
         }
         GL.End();
     }
