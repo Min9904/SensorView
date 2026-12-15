@@ -77,6 +77,17 @@ internal static class Reflect
         yield return Game("Torpedo spiral search circle", typeof(SpiralSearchUp), "_spiralTurnRate");
         yield return Game("Wake-homer reach", typeof(Constants), "MAX_WAKEGOMING_SENSOR_RANGE");
         yield return Game("Towed sonars' Active Sonar line", typeof(TowedSystem), "_towedSensor");
+        yield return Game("The game's own fires on ships (GameFx)", typeof(Compartments), "_severeFireEffects");
+        yield return Game("The game's own fires on ships (GameFx)", typeof(Compartments), "_moderateFireEffects");
+        yield return Game("The game's own fires on ships (GameFx)", typeof(Compartments), "_smallFireEffects");
+        // ... and the inner FireEffect's particle system and playing flag (GameFx.GameFires; code read 2026-12-15 D7)
+        Type fireEffect = typeof(Compartments).GetNestedType("FireEffect", BindingFlags.Public | BindingFlags.NonPublic);
+        if (fireEffect == null) yield return ("The game's own fires on ships (GameFx)", "Compartments.FireEffect", false);
+        else
+        {
+            yield return Game("The game's own fires on ships (GameFx)", fireEffect, "_fireEffectPS");
+            yield return Game("The game's own fires on ships (GameFx)", fireEffect, "IsPlaying");
+        }
         yield return Game("Gun rounds", typeof(Projectile), "_currentPos");
         yield return Game("Gun rounds", typeof(Projectile), "_lastPos");
         yield return Game("CIWS rounds", typeof(CIWS), "_tracerPositions");

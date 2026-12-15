@@ -1173,7 +1173,12 @@ internal static partial class Scene
                 // the laser's reflection into the seeker in the laser colour, shape unchanged (user 2026-11-09)
                 Color rc = seeker._guidanceType == AmmunitionParameters.GuidanceType.LaserHoming ? Style.Laser : ReceiveColor;
                 float ro = Plugin.ReceiveConeOpacity.Value;
-                if (Truth.Filter(SensorViewShapeKind.ReceiveCone, wb, wb, lockTarget, null, ref rc, ref ro))
+                if (!Truth.Filter(SensorViewShapeKind.ReceiveCone, wb, wb, lockTarget, null, ref rc, ref ro)) { }
+                // laser: the seeker sees only the lit spot, not the whole target - a tube as wide as the seeker from the seeker to the
+                // spot (user 2026-12-15: "it should be tube sized to munition's sensors"; it opened to the whole ship)
+                else if (seeker._guidanceType == AmmunitionParameters.GuidanceType.LaserHoming)
+                    Link(seekerPt, seekerR, false, source.Value, seekerR, false, rc, ro, cutN);
+                else
                     Link(source.Value, DiveCapture(wb, nose, source.Value, sourceRadius ?? (lockTarget != null ? CaptureRadius(lockTarget) : 0.04f)), true, seekerPt,
                         seekerR, false, rc, ro, cutN);
             }

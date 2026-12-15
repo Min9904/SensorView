@@ -50,6 +50,7 @@ internal static class Models
     internal static void Draw(Camera cam, List<Contact> contacts)
     {
         if (!_preCull) Drawn.Clear();
+        if (!_preCull) _bodiesDrawn.Clear();   // (models off: the towed gear keeps its end marks)
         _wroteDepth = false;
         _cam = cam;
         if (!Plugin.ModelsBy.Any || !Features.Ours(Feature.Models)) return;
@@ -69,7 +70,18 @@ internal static class Models
             Contact c = contacts[i];
             // With fair play on, only own units are drawn where they really are; a track's symbol sits at the estimated position, a model could not.
             // fair play: identified tracks are drawn at the position the sensors estimate (the model's heading is still the real one)
-            if (c.Obj == null || c.IsCountermeasure) continue;
+            if (c.Obj == null) continue;
+            if (c.IsCountermeasure)
+            {
+                // noisemakers and sea decoys: their own model, yellow, see-through and glowing (to-do 123, user 2026-12-15); chaff has
+                // none (the game's own effect only). Too small on the screen: the canister mark instead (SceneCountermeasures).
+                Scene.CmKind k = Scene.KindOfCm(c.Obj);
+                if (k != Scene.CmKind.Noisemaker && k != Scene.CmKind.SeaDecoy) continue;
+                float nf = (c.Live ? 1f : 0.5f) * (1f - c.Dim);
+                if (DrawOne(c.Obj, c.Pos, Style.Countermeasure, GlowOpacity * nf, camPos, fwd, wppScale, GlowMinPixels, GlowGain(), Cats.Of(c.Obj), nf, seeThrough: true))
+                    Drawn.Add(c.Obj);
+                continue;
+            }
             // fair mode: an identified track has its hull; an unidentified one only while the game's own option "Hide Unidentified
             // In 3D" is off (the game hides those models then too). Drawn where the track is drawn (estimate or held position).
             bool fairHull = Plugin.ContactEllipses.Value || Plugin.MapContacts.Value ? (c.Identified || !HideUnidentified()) : c.Identified;
@@ -95,13 +107,85 @@ internal static class Models
                                 Plugin.ModelMinPixelsBy.Get(cat), Mathf.Max(0.1f, Plugin.ModelGlowBy.Get(cat)), cat);
                 }
 
+        DrawBodies(camPos, fwd, wppScale);
+
         // the depth written for the front surfaces must not hide explosions or lines drawn after the models
         if (_wroteDepth) GL.Clear(true, false, Color.black);
         if (Time.frameCount % 600 == 0) Prune();
     }
 
     /// <summary>One unit's model, drawn at p (its real position, or the spot its track is drawn at); false when too small or no mesh.</summary>
-    private static bool DrawOne(ObjectBase obj, Vector3 p, Color color, float a, Vector3 camPos, Vector3 fwd, float wppScale, float minPixels, float gain, Cat cat, float fade = 1f)
+    // ---- glowing see-through models of small gear (to-do 123): noisemakers, towed decoys, towed MAD birds, dipping sonars ----------
+
+    private const float GlowOpacity = 0.45f, GlowMinPixels = 3f;
+
+    /// <summary>The units' model glow (the ship setting), so the gear glows like the rest.</summary>
+    private static float GlowGain() => Mathf.Max(0.1f, Plugin.ModelGlowBy.Get(new Cat(Kind.Ship, Role.Unit)));
+
+    private static readonly List<(GameObject go, Color col)> _bodiesNext = new List<(GameObject, Color)>(), _bodiesNow = new List<(GameObject, Color)>();
+    private static readonly HashSet<GameObject> _bodiesDrawn = new HashSet<GameObject>();
+    private static readonly Dictionary<GameObject, (List<MeshFilter> parts, int frame)> _bodyParts = new Dictionary<GameObject, (List<MeshFilter>, int)>();
+
+    /// <summary>A towed body (SceneCables.DrawTow) to draw as a glowing model; queued in the scene pass, drawn with the models of the
+    /// next frame (its transform is read then, so it sits where it is).</summary>
+    internal static void QueueBody(GameObject go, Color col)
+    {
+        if (go != null && _bodiesNext.Count < 200) _bodiesNext.Add((go, col));
+    }
+
+    /// <summary>The body was drawn as a model this frame: its end mark is left out (the label stays).</summary>
+    internal static bool BodyDrawn(GameObject go) => go != null && _bodiesDrawn.Contains(go);
+
+    private static void DrawBodies(Vector3 camPos, Vector3 fwd, float wppScale)
+    {
+        _bodiesDrawn.Clear();
+        _bodiesNow.Clear();
+        _bodiesNow.AddRange(_bodiesNext);
+        _bodiesNext.Clear();
+        if (_material == null) return;
+        float gain = GlowGain();
+        foreach (var (go, col) in _bodiesNow)
+        {
+            if (go == null || !go.activeInHierarchy || _bodiesDrawn.Contains(go)) continue;
+            List<MeshFilter> parts = BodyParts(go, out Bounds b);
+            if (parts.Count == 0) continue;
+            float depth = Vector3.Dot(b.center - camPos, fwd);
+            if (depth <= 0.001f || b.extents.magnitude * 2f / (wppScale * depth) < GlowMinPixels) continue;
+            _material.color = new Color(col.r * gain, col.g * gain, col.b * gain, GlowOpacity);
+            _material.SetPass(0);
+            DrawList(parts, false, Matrix4x4.identity);
+            _bodiesDrawn.Add(go);
+        }
+        if (_bodyParts.Count > 200) _bodyParts.Clear();
+    }
+
+    private static List<MeshFilter> BodyParts(GameObject go, out Bounds b)
+    {
+        if (!_bodyParts.TryGetValue(go, out var e) || Time.frameCount - e.frame > 300)
+        {
+            var list = new List<MeshFilter>();
+            foreach (MeshFilter mf in go.GetComponentsInChildren<MeshFilter>(false))
+            {
+                var r = mf != null ? mf.GetComponent<MeshRenderer>() : null;
+                if (mf.sharedMesh != null && r != null) list.Add(mf);
+            }
+            e = (list, Time.frameCount);
+            _bodyParts[go] = e;
+        }
+        b = default;
+        bool any = false;
+        foreach (MeshFilter mf in e.parts)
+        {
+            var r = mf != null ? mf.GetComponent<MeshRenderer>() : null;
+            if (r == null) continue;
+            if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+        }
+        return any ? e.parts : _noParts;
+    }
+
+    private static readonly List<MeshFilter> _noParts = new List<MeshFilter>();
+
+    private static bool DrawOne(ObjectBase obj, Vector3 p, Color color, float a, Vector3 camPos, Vector3 fwd, float wppScale, float minPixels, float gain, Cat cat, float fade = 1f, bool seeThrough = false)
     {
         Vector3 shift = p - obj.transform.position;
         bool shifted = shift.sqrMagnitude > 1e-10f;
@@ -116,7 +200,7 @@ internal static class Models
         float pixels = cache.Radius * 2f / (wppScale * depth);
         if (pixels < minPixels) return false;
         // solid = the model opacity setting is ignored, the lost-track fade still applies (bug list 2026-11-12 #25)
-        if (obj is WeaponBase && LookSettings.MunitionsOpaque.Of(Cats.Of(obj))) a = fade;   // a munition is drawn solid, whatever the model opacity
+        if (!seeThrough && obj is WeaponBase && LookSettings.MunitionsOpaque.Of(Cats.Of(obj))) a = fade;   // a munition is drawn solid, whatever the model opacity
         float shown = a;
         if (Plugin.AircraftSolid.Value && obj.IsAirUnit && !(obj is WeaponBase)) a = fade;   // aircraft solid, only their glass see-through (user 2026-11-09)
         // front surface only: lay the model's depth down first, then its colour only where it is the nearest surface - still

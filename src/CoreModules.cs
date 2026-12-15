@@ -191,6 +191,8 @@ internal sealed class FiresModule : SensorViewModule
         {
             ObjectBase obj = canvas.ObjectAt(i);
             if (obj == null || obj is WeaponBase || obj.IsAirUnit || CoreFilters.Countermeasure(obj) || CoreFilters.MineOrSurvivor(obj)) continue;
+            // the game's own fire was drawn for it (GameFx, to-do 123): no heat cells on top; they stay where the game has no effect
+            if (Scene.GameFiresDrawn.Contains(obj)) continue;
             if (obj is LandUnit lu) { LandFires(canvas, lu, right, up); continue; }
             Compartments comp;
             try { comp = obj.Compartments; } catch { continue; }

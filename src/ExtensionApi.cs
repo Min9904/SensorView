@@ -707,7 +707,9 @@ internal static class Hex
     {
         if (string.IsNullOrEmpty(text)) return fallback;
         if (_cache.TryGetValue(text, out Color c)) return c;
-        if (!ColorUtility.TryParseHtmlString("#" + text.Trim().TrimStart('#'), out c)) c = fallback;
+        // a text that is no colour is not cached: each caller gets its own fallback (code read 2026-12-15 D4: the first caller's was
+        // cached and handed to everyone)
+        if (!ColorUtility.TryParseHtmlString("#" + text.Trim().TrimStart('#'), out c)) return fallback;
         if (_cache.Count > 512) _cache.Clear();
         _cache[text] = c;
         return c;

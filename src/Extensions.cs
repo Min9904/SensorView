@@ -295,6 +295,20 @@ internal static class Extensions
 
     internal static IReadOnlyList<Entry> All => _list;
 
+    private static Entry[] _snap = new Entry[0];
+    private static int _snapVersion = -1;
+
+    /// <summary>
+    /// The list as it was when it last changed: the calls into modules loop over this copy, so a module that registers or unregisters
+    /// one during a call (an OnEvent at mission start ...) changes the list for the next frame instead of breaking this frame's loop
+    /// ("Collection was modified" stopped every module's labels / drawing that frame - code read 2026-12-15 D5).
+    /// </summary>
+    private static Entry[] Snap()
+    {
+        if (_snapVersion != Version) { _snap = _list.ToArray(); _snapVersion = Version; }
+        return _snap;
+    }
+
     /// <summary>Bumped whenever which extensions run may have changed (register, switch, error): Features re-picks its owners.</summary>
     internal static int Version { get; private set; }
 
@@ -452,7 +466,7 @@ internal static class Extensions
         _label.Insider = insider;
         _label.Failed = failed;
         bool dbg = ExtDebug.On;
-        foreach (Entry e in _list)
+        foreach (Entry e in Snap())
         {
             if (!e.WantsLabel || !e.Runs) continue;
             if (dbg) ExtDebug.BeforeLabel(lines, start);
@@ -470,7 +484,7 @@ internal static class Extensions
         _canvas.Camera = cam;
         _canvas.Contacts = contacts;
         bool dbg = ExtDebug.On;
-        foreach (Entry e in _list)
+        foreach (Entry e in Snap())
         {
             if (dbg) { e.HasMark = false; e.Shapes = 0; }
             if (!e.WantsDraw || !e.Runs) continue;
@@ -490,7 +504,7 @@ internal static class Extensions
         if (!Active) return;
         _screen.Begin();
         bool dbg = ExtDebug.On;
-        foreach (Entry e in _list)
+        foreach (Entry e in Snap())
         {
             if (!e.WantsScreen || !e.Runs) continue;
             if (dbg) ExtDebug.Drawing = e;
@@ -527,7 +541,7 @@ internal static class Extensions
         bool fresh = frame - _lastCollect > 5;   // the view was off: what it shows now has not "appeared"
         _lastCollect = frame;
         if (_anyEvents) Compare(contacts, fresh);
-        foreach (Entry e in _list)
+        foreach (Entry e in Snap())
         {
             if (!e.WantsFrame || !e.Runs) continue;
             long t0 = Stopwatch.GetTimestamp();
@@ -590,7 +604,7 @@ internal static class Extensions
     private static void Fire(SensorViewEventKind kind, ObjectBase obj, Vector3 pos, string name, string reason, bool insider)
     {
         if (!_anyEvents) return;
-        foreach (Entry e in _list)
+        foreach (Entry e in Snap())
         {
             if (!e.WantsEvents || !e.Runs) continue;
             _event.Kind = kind;

@@ -309,6 +309,12 @@ internal sealed class Rules : ISensorViewExtension
         object v = Eval(c.Path, self);
         bool result;
         if (c.Op == null) result = Truthy(v);
+        else if (v == null)
+        {
+            // a path that does not resolve (no target, a mod not loaded): the rule does not apply - only "PATH == null" written out
+            // holds then (code read 2026-12-15 D2: it was compared as the text "null", so "> 5" and "!= 5" came out true)
+            result = c.Op == "==" && string.Equals(c.Value, "null", StringComparison.OrdinalIgnoreCase);
+        }
         else
         {
             int cmp;

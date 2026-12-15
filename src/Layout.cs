@@ -48,7 +48,9 @@ internal sealed class LabelFields
         if (_f.TryGetValue(name, out var e)) { value = e.v; col = e.c; return true; }
         col = default;
         value = Layouts.Provided(name, Obj, Insider);
-        if (value == null && name.IndexOf('.') > 0) value = Rules.PathText(name, Obj);
+        // a game path ({self.x}, {target.x}, a static table keyed by the thing): only on an insider's label - another side's inner
+        // state stays hidden in fair mode, as a [Rule:] keeps it without FairMode = true (code read 2026-12-15 D3)
+        if (value == null && Insider && name.IndexOf('.') > 0) value = Rules.PathText(name, Obj);
         return !string.IsNullOrEmpty(value);
     }
 }

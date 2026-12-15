@@ -28,7 +28,7 @@ internal static partial class Scene
     /// One game particle system as the game renders it, shifted (fair mode: drawn where the track is), tinted toward tint by
     /// GameLookTint. False when it cannot be drawn (no renderer / material): the caller keeps its own look.
     /// </summary>
-    internal static bool GameParticles(ParticleSystem ps, Camera cam, Vector3 shift, Color tint)
+    internal static bool GameParticles(ParticleSystem ps, Camera cam, Vector3 shift, Color tint, bool asIs = false)
     {
         if (ps == null || cam == null) return false;
         var rend = ps.GetComponent<ParticleSystemRenderer>();
@@ -38,7 +38,8 @@ internal static partial class Scene
         if (_fxMesh == null) _fxMesh = new Mesh { hideFlags = HideFlags.HideAndDontSave };
         rend.BakeMesh(_fxMesh, cam, ParticleSystemBakeMeshOptions.BakeRotationAndScale | ParticleSystemBakeMeshOptions.BakePosition);
         if (_fxMesh.vertexCount == 0) return true;
-        Material m = Tinted(src, tint);
+        // asIs: the game's own material, untouched (to-do 123: chaff, flares and fires "render as is")
+        Material m = asIs ? src : Tinted(src, tint);
         m.SetPass(0);
         Graphics.DrawMeshNow(_fxMesh, Matrix4x4.Translate(shift));
         return true;
@@ -70,11 +71,11 @@ internal static partial class Scene
     }
 
     /// <summary>The particle systems under an object (cached, looked at again every 30 frames: effects are spawned and pooled).</summary>
-    private static ParticleSystem[] SystemsUnder(Object key, GameObject root)
+    private static ParticleSystem[] SystemsUnder(Object key, GameObject root, int refreshFrames = 30)
     {
         if (root == null) return null;
         int now = Time.frameCount;
-        if (_fxSystems.TryGetValue(key, out var e) && now - e.frame < 30) return e.systems;
+        if (_fxSystems.TryGetValue(key, out var e) && now - e.frame < refreshFrames) return e.systems;
         var systems = root.GetComponentsInChildren<ParticleSystem>(false);
         foreach (ParticleSystem s in systems) Runner.KeepSimulating(s);
         if (_fxSystems.Count > 600) _fxSystems.Clear();
@@ -125,32 +126,148 @@ internal static partial class Scene
     }
 
     /// <summary>The game's effects of the shown contacts (after DrawContacts, outside any GL.Begin).</summary>
+    /// <summary>Units whose fire the game's own effect showed this frame (FiresModule then draws no heat cells for them).</summary>
+    internal static readonly HashSet<ObjectBase> GameFiresDrawn = new HashSet<ObjectBase>();
+    private static readonly HashSet<ParticleSystem> _fxDone = new HashSet<ParticleSystem>();
+
+    /// <summary>The game draws its own effects here anyway (raw effects overlay, hybrid view): nothing to add.</summary>
+    private static bool GameDrawsItself => Plugin.GameEffectsOverlay.Value || Plugin.HybridView.Value;
+
     private static void DrawGameFx(Camera cam, List<Contact> contacts)
     {
-        if (!GameLook || cam == null) return;
+        GameFiresDrawn.Clear();
+        if (cam == null || GameDrawsItself) return;
+        bool look = GameLook;
+        bool fires = Plugin.ShowFires.Value && Features.Ours(Feature.Fires);
         // per section (LookSettings): the countermeasure's / missile's own section decides
         for (int i = 0; i < contacts.Count; i++)
         {
             Contact c = contacts[i];
-            if (c.Obj == null || c.Dead || Runner.HiddenUnit(c.Obj)) continue;
+            if (c.Obj == null || Runner.HiddenUnit(c.Obj)) continue;
             Vector3 shift = c.Pos - c.Obj.transform.position;
             try
             {
                 if (c.IsCountermeasure)
                 {
-                    if (!LookSettings.GameLookCountermeasures.Of(Cats.Of(c.Obj))) continue;
+                    // chaff and flares (aircraft and ships): the game's own effect as it is, nothing of Sensor View's (to-do 123,
+                    // user 2026-12-15: "flares and chaff on both air and surface render normally without indicators")
+                    if (KindOfCm(c.Obj) == CmKind.Chaff)
+                    {
+                        foreach (ParticleSystem s in CountermeasureSystems(c.Obj))
+                            if (s != null && s.particleCount > 0) GameParticles(s, cam, shift, default, asIs: true);
+                        continue;
+                    }
+                    if (!look || c.Dead || !LookSettings.GameLookCountermeasures.Of(Cats.Of(c.Obj))) continue;
                     foreach (ParticleSystem s in CountermeasureSystems(c.Obj))
                         if (s != null && s.particleCount > 0) GameParticles(s, cam, shift, Style.Countermeasure);
                 }
-                else if (c.Obj is Missile && LookSettings.GameLookJets.Of(Cats.Of(c.Obj)))
+                else if (c.Obj is Missile m)
                 {
-                    var sys = SystemsUnder(c.Obj, c.Obj.gameObject);
-                    if (sys == null) continue;
-                    foreach (ParticleSystem s in sys)
-                        if (s != null && s.particleCount > 0 && IsFlame(s)) GameParticles(s, cam, shift, c.Color);
+                    if (look && !c.Dead && LookSettings.GameLookJets.Of(Cats.Of(c.Obj))) MissileFlames(m, cam, shift, c.Color);
                 }
+                // fires on board (ships, submarines, land units): the game's own fire and smoke as they are (to-do 123)
+                else if (fires && !(c.Obj is WeaponBase) && !c.Obj.IsAirUnit && GameFires(c.Obj, cam, shift)) GameFiresDrawn.Add(c.Obj);
             }
             catch (System.Exception e) { Plugin.LogOnce("game-fx", e); }
         }
+    }
+
+    /// <summary>
+    /// A missile's motor flame. The game spawns the booster and in-flight effects a moment after launch (Missile.ScheduleFlightEffects,
+    /// WeaponBase._boosterEffect / _inFlightEffect): read on their own and looked at again every few frames while the missile is young,
+    /// so the burn shows as it leaves the rail (to-do 123: "missile leaving rail does not have burn" - the 30-frame cache of the
+    /// missile's children missed the booster for up to a second or two at a low frame rate).
+    /// </summary>
+    private static void MissileFlames(WeaponBase w, Camera cam, Vector3 shift, Color col)
+    {
+        bool young = GameTime.missionElapsedTime - w._launchTime < 6.0;
+        int every = young ? 3 : 30;
+        _fxDone.Clear();
+        Flames(SystemsUnder(w, w.gameObject, every), cam, shift, col);
+        if (w._boosterEffect != null) Flames(SystemsUnder(w._boosterEffect, w._boosterEffect, every), cam, shift, col);
+        if (w._inFlightEffect != null) Flames(SystemsUnder(w._inFlightEffect, w._inFlightEffect, every), cam, shift, col);
+    }
+
+    private static void Flames(ParticleSystem[] systems, Camera cam, Vector3 shift, Color col)
+    {
+        if (systems == null) return;
+        foreach (ParticleSystem s in systems)
+            if (s != null && s.particleCount > 0 && IsFlame(s) && _fxDone.Add(s)) GameParticles(s, cam, shift, col);
+    }
+
+    // ---- fires: the game's own effects (Compartments.FireEffect, LandUnit.Fire) -----------------------------------------------------
+
+    private static bool _fireBound;
+    private static System.Reflection.FieldInfo[] _fireArrays;
+    private static System.Reflection.FieldInfo _firePs, _landFires, _landFireGos;
+    private static System.Reflection.PropertyInfo _firePlaying;
+
+    private static void BindFires()
+    {
+        if (_fireBound) return;
+        _fireBound = true;
+        try
+        {
+            var arrays = new List<System.Reflection.FieldInfo>();
+            foreach (string n in new[] { "_smallFireEffects", "_moderateFireEffects", "_severeFireEffects" })
+            {
+                var f = HarmonyLib.AccessTools.Field(typeof(Compartments), n);
+                if (f != null) arrays.Add(f);
+            }
+            System.Type fe = HarmonyLib.AccessTools.Inner(typeof(Compartments), "FireEffect");
+            _firePs = fe != null ? HarmonyLib.AccessTools.Field(fe, "_fireEffectPS") : null;
+            _firePlaying = fe != null ? HarmonyLib.AccessTools.Property(fe, "IsPlaying") : null;
+            _fireArrays = arrays.Count > 0 && _firePs != null ? arrays.ToArray() : null;
+            _landFires = HarmonyLib.AccessTools.Field(typeof(LandUnit), "_fires");
+            System.Type lf = _landFires != null && _landFires.FieldType.IsGenericType ? _landFires.FieldType.GetGenericArguments()[0] : null;
+            _landFireGos = lf != null ? HarmonyLib.AccessTools.Field(lf, "FireEffectGOs") : null;
+            if (_fireArrays == null) Plugin.Log.LogWarning("Game fire effects not found on Compartments: ships keep Sensor View's heat cells.");
+        }
+        catch (System.Exception e) { Plugin.LogOnce("fire-bind", e); }
+    }
+
+    /// <summary>The unit's fires as the game draws them (its fire and smoke, every particle system of the effect). True when the game
+    /// has a fire burning on it now (then no heat cells of ours).</summary>
+    private static bool GameFires(ObjectBase o, Camera cam, Vector3 shift)
+    {
+        BindFires();
+        bool burning = false;
+        if (o is LandUnit lu)
+        {
+            if (_landFires == null || _landFireGos == null || !(_landFires.GetValue(lu) is System.Collections.IList list)) return false;
+            foreach (object fire in list)
+            {
+                if (fire == null || !(_landFireGos.GetValue(fire) is List<GameObject> gos)) continue;
+                foreach (GameObject go in gos)
+                {
+                    if (go == null || !go.activeInHierarchy) continue;
+                    burning = true;
+                    DrawAsIs(SystemsUnder(go, go), cam, shift);
+                }
+            }
+            return burning;
+        }
+        if (_fireArrays == null) return false;
+        Compartments comp;
+        try { comp = o.Compartments; } catch { return false; }
+        if (comp == null) return false;
+        foreach (var f in _fireArrays)
+        {
+            if (!(f.GetValue(comp) is System.Array arr)) continue;
+            foreach (object fe in arr)
+            {
+                if (fe == null || !(_firePs.GetValue(fe) is ParticleSystem ps) || ps == null) continue;
+                if (_firePlaying == null || (_firePlaying.GetValue(fe) is bool on && on)) burning = true;
+                DrawAsIs(SystemsUnder(ps.gameObject, ps.gameObject), cam, shift);   // (a fire just put out still fades)
+            }
+        }
+        return burning;
+    }
+
+    private static void DrawAsIs(ParticleSystem[] systems, Camera cam, Vector3 shift)
+    {
+        if (systems == null) return;
+        foreach (ParticleSystem s in systems)
+            if (s != null && s.particleCount > 0) GameParticles(s, cam, shift, default, asIs: true);
     }
 }

@@ -18,6 +18,10 @@ internal static partial class Scene
 {
     internal enum CmKind { Chaff, PoweredDecoy, Noisemaker, SeaDecoy }
 
+    /// <summary>Chaff and flares are left to the game's own effect, with no mark or label of Sensor View's (to-do 123). The old looks
+    /// (cumulus, dipole dots, flare track) stay in the code for the menu's "?" pictures.</summary>
+    internal static readonly bool ChaffAsIs = true;
+
     /// <summary>Faster than this (m/s) a chaff-type object is a powered decoy (EnhancedDecoyMod's flying decoys are ChaffClouds).</summary>
     private const float PoweredMps = 25f;
 
@@ -123,11 +127,14 @@ internal static partial class Scene
                 if (towed) { col = Style.TowedDecoy; col.a = a; }   // its own colour (user 2026-11-25)
                 Vector3 away = towed ? (((Noisemaker)c.Obj)._launchPlatform != null ? c.Pos - ((Noisemaker)c.Obj)._launchPlatform.transform.position : -c.Obj.transform.forward) : Vector3.zero;
                 DebugState.Drawn(towed ? "towed-decoy" : "noisemaker");
-                NoisemakerLook(c.Pos, c.Obj.GetInstanceID(), towed, away, right, up, h, a, col, !HasGameEffect(c.Obj), LookSettings.TowedDecoyWash.Of(Cats.Of(c.Obj)));
+                NoisemakerLook(c.Pos, c.Obj.GetInstanceID(), towed, away, right, up, h, a, col, !HasGameEffect(c.Obj), LookSettings.TowedDecoyWash.Of(Cats.Of(c.Obj)),
+                               canister: !Models.Drawn.Contains(c.Obj));   // its glowing model drawn (to-do 123): no canister ring
                 return;
             }
         }
-        // chaff (the game's own cloud / flare drawn instead when it shows one: GameFx)
+        // chaff and flares: only the game's own effect, as it is (GameFx.DrawGameFx) - no cloud, dots or track of ours (to-do 123,
+        // user 2026-12-15: "flares and chaff on both air and surface render normally without indicators")
+        if (ChaffAsIs) return;
         if (HasGameEffect(c.Obj)) return;
         float reachM = 0f;
         bool puffs = c.Obj is ChaffCloud && LookSettings.ChaffPuffs.Of(Cats.Of(c.Obj));
@@ -155,10 +162,11 @@ internal static partial class Scene
     }
 
     /// <summary>A noisemaker / sea decoy: the canister, bubbles (a towed decoy: the wash cone behind it), drop line. Split out 2026-11-10.</summary>
-    internal static void NoisemakerLook(Vector3 pos, int seed, bool towed, Vector3 away, Vector3 right, Vector3 up, float h, float a, Color col, bool bubbles = true, bool? wash = null)
+    internal static void NoisemakerLook(Vector3 pos, int seed, bool towed, Vector3 away, Vector3 right, Vector3 up, float h, float a, Color col, bool bubbles = true, bool? wash = null,
+                                        bool canister = true)
     {
         col.a = a;
-        Arc(pos, right, up, h * 0.2f, 0f, Mathf.PI * 2f, col);   // the canister
+        if (canister) Arc(pos, right, up, h * 0.2f, 0f, Mathf.PI * 2f, col);   // the canister
         if (!bubbles) { }   // the game's own bubbles are drawn (GameFx)
         else if (towed)
         {

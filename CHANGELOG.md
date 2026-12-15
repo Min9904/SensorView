@@ -8,6 +8,54 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
+## 2026-12-15 (evening) - Code read, second pass: add-on API and rule fixes (installed 2026-12-15 ~20:10, not seen in game)
+
+Found reading the files not read before (qa-notes/CODE-READ-2026-12-15.md, D1-D7); each tested first (offline harness against
+the dll, or in game).
+- [Rule:] / [Guidance:] `When` on a value that does not exist (no target, a mod not loaded) no longer counts as true for `>`, `>=`,
+  `!=`: the rule does not apply, as documented; only `PATH == null` holds then (Rules.Holds; it was compared as the text "null").
+- Label layout fields that read the game (`{self.x}`, `{target.x}`, a static path) show only on insider labels (own side, or Show
+  all units): a layout could show an enemy's inner state in fair mode, which a [Rule:] only does with FairMode = true (LabelFields.TryGet).
+- A colour text that is not a colour is no longer cached: each caller gets its own fallback (Hex.Cached gave every later caller the
+  first caller's).
+- Modules that register or unregister one during a call no longer break that frame's loop ("Collection was modified" stopped every
+  module's labels / drawing for the frame): the calls loop over a copy of the list, refreshed when it changes (Extensions.Snap).
+- Start-up game check also lists Compartments.FireEffect._fireEffectPS / IsPlaying (the game's own fires, GameFx).
+- Not changed: terrain shadows after the game moves the world (D1) - tested on Trollfjorden, two world moves, shadows identical to
+  a full rebuild; the radar-point finder keeping the old rule after 3 empty silhouettes (D6) is intended (user).
+
+## 2026-12-15 (later) - To-do 123: the game's own effects as they are, after-trails, glowing gear models (installed 2026-12-15, not seen in game)
+
+- Chaff and flares (aircraft and ships): only the game's own effect, drawn as it is (its own material, no tint); no Sensor View
+  cloud, dipole dots, flare track or label (`Scene.ChaffAsIs`; the contact stays for capture lines). User: "flares and chaff on both
+  air and surface render normally without indicators".
+- Fires on board (ships, submarines, land units): the game's own fire and smoke effects, as they are (`Compartments` small /
+  moderate / severe `FireEffect._fireEffectPS`, `LandUnit._fires` FireEffectGOs; GameFx.GameFires). The heat cells only where the
+  game has no effect (`Scene.GameFiresDrawn`, FiresModule).
+- Missile motor burn as it leaves the rail: the booster / in-flight effects the game spawns a moment after launch
+  (`WeaponBase._boosterEffect` / `_inFlightEffect`) are read on their own and re-read every 3 frames for the first 6 s
+  (GameFx.MissileFlames); the old 30-frame cache of the missile's children missed them.
+- Trails stay 5 real seconds after their unit or weapon is destroyed or gone, fading out (Trails, after-trail). Noisemakers and
+  sea decoys get trails too.
+- Noisemakers / sea decoys: their own model, yellow, see-through and glowing (no canister ring while the model shows; bubbles and
+  label stay). Towed decoys (yellow), towed MAD birds (orange) and dipping sonars (sonar blue): the towed body's model
+  (`TowedSystem._attachedObject`) glowing in that colour instead of the end mark; labels stay; a MAD built into the aircraft keeps
+  its mark (Models.QueueBody / DrawBodies, SceneCables.DrawTow). Too small on the screen: the old marks.
+
+## 2026-12-15 - Bug fixes from the attended test + code read: wakes on game 0.9.1, towed decoy wash, laser receive cone (installed 2026-12-15 ~19:35, not seen in game)
+
+- Wakes were never drawn on game 0.9.1: the game keeps wake bubbles in its new `WakeBubbleRegistry` and no longer adds them to
+  `ObjectsManager._listOfAllObjects`, where the view looked for them (state line `wakes 0` with ships at 11-17 kts). Both modes now
+  read the registry (`Runner.CollectRegistryWakes`; fair mode keeps the own-or-tracked rule).
+- Towed decoy wash: the bubble cone streamed toward the towing ship; it now streams away from it (`SceneCables.TowEnd`: `trail`
+  already points away from the ship, it was passed negated). User confirmed the old look was wrong.
+- Laser-homing receive cone: it opened to the whole target (the semi-active radar rule); now a tube as wide as the munition's
+  seeker, from the seeker to the lit spot (`Scene.WeaponLinks`; user: "it should be tube sized to munition's sensors").
+- Found but not fixed (need a live check, to-do 124): click-select during orders (C1), vapour cone after view off/on (C3), chaff
+  as a powered decoy at first (C6), hit flashes after view on (C7). Parked: countermeasures read the launcher's SSM settings (C8,
+  GUI settings still WIP). Details: `qa-notes/ATTENDED-2026-12-15.md`, `qa-notes/CODE-READ-2026-12-15.md`.
+- The build also contains the 2026-12-07 bare-missile change (written then, built now for the first time).
+
 ## 2026-12-07 - QA: chained requests in one game, triggers, camera modes (QA part installed 2026-12-07, Debug build); bare missiles in fair mode (written, not built)
 
 - Fair mode (WRITTEN, NOT BUILT): a missile your side does not track, drawn because it is aimed (commanded or locked) at the unit

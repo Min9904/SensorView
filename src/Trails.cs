@@ -17,7 +17,20 @@ internal static class Trails
         internal readonly List<Vector3> Pos = new List<Vector3>();
         internal readonly List<double> Time = new List<double>();
         internal double Last;   // game time it was last noted
+        // for the after-trail (to-do 123): how it was last drawn, and when (real seconds)
+        internal float SeenReal, Keep;
+        internal Color Col;
+        internal Cat Cat;
+        internal int DrawnFrame = -1;
     }
+
+    /// <summary>Real seconds a trail stays (fading out) after its unit or weapon is destroyed or gone (to-do 123, user 2026-12-15:
+    /// "trail should exist briefly 5s after main thing was destroyed").</summary>
+    private const float AfterSeconds = 5f;
+
+    /// <summary>Noisemakers and sea decoys get trails too (to-do 123); chaff, buoys, mines and survivors do not.</summary>
+    private static bool TrailedCountermeasure(Contact c) =>
+        c.IsCountermeasure && c.Obj != null && Scene.KindOfCm(c.Obj) is Scene.CmKind k && (k == Scene.CmKind.Noisemaker || k == Scene.CmKind.SeaDecoy);
 
     private static readonly Dictionary<ObjectBase, Trail> _trails = new Dictionary<ObjectBase, Trail>();
     private static int _pruneFrame;
@@ -32,7 +45,7 @@ internal static class Trails
     }
 
     private static bool HasTrail(Contact c) =>
-        c.Obj != null && !c.IsCountermeasure && !c.IsBuoy && !c.IsMine && !c.IsSurvivor && !c.Dead && !c.Bare;
+        c.Obj != null && (!c.IsCountermeasure || TrailedCountermeasure(c)) && !c.IsBuoy && !c.IsMine && !c.IsSurvivor && !c.Dead && !c.Bare;
 
     /// <summary>Notes this frame's drawn positions and, with Trails on, draws the trails. Opens and closes its own GL.LINES.</summary>
     internal static void Draw(List<Contact> contacts)
@@ -87,6 +100,23 @@ internal static class Trails
             float strength = (c.Live ? 0.5f : 0.3f) * (1f - c.Dim);
             Looks.Trail(Scene.Gl, t.Pos, t.Time, c.Pos, now, keep, col, strength);
             DebugState.Drawn("trail");
+            t.SeenReal = Time.unscaledTime;
+            t.Keep = keep;
+            t.Col = col;
+            t.Cat = Cats.Of(c.Obj);
+            t.DrawnFrame = Time.frameCount;
+        }
+        // after-trails: a trail drawn until its unit or weapon was destroyed / removed stays AfterSeconds, fading out
+        float real = Time.unscaledTime;
+        foreach (var kv in _trails)
+        {
+            Trail t = kv.Value;
+            if (t.DrawnFrame < 0 || t.DrawnFrame == Time.frameCount || t.Pos.Count < 2) continue;
+            if (!(kv.Key == null || kv.Key.IsDestroyed)) continue;   // (alive but not drawn now: filtered or out of view - nothing)
+            float age = real - t.SeenReal;
+            if (age >= AfterSeconds || !Plugin.TrailsBy.On(t.Cat)) continue;
+            Looks.Trail(Scene.Gl, t.Pos, t.Time, t.Pos[t.Pos.Count - 1], now, t.Keep, t.Col, 0.5f * (1f - age / AfterSeconds));
+            DebugState.Drawn("trail.after");
         }
         GL.End();
     }
@@ -98,8 +128,13 @@ internal static class Trails
     {
         _pruneFrame = Time.frameCount;
         var gone = new List<ObjectBase>();
+        float real = Time.unscaledTime;
         foreach (var kv in _trails)
-            if (kv.Key == null || kv.Key.IsDestroyed || now - kv.Value.Last > keep || now < kv.Value.Last) gone.Add(kv.Key);
+        {
+            bool ended = kv.Key == null || kv.Key.IsDestroyed;
+            // an ended one is kept for its after-trail (AfterSeconds real seconds)
+            if ((ended && real - kv.Value.SeenReal > AfterSeconds + 1f) || (!ended && now - kv.Value.Last > keep) || now < kv.Value.Last) gone.Add(kv.Key);
+        }
         foreach (ObjectBase k in gone) _trails.Remove(k);
     }
 }

@@ -573,15 +573,13 @@ internal sealed class Runner : MonoBehaviour
                 ObjectBase obj = all[i];
                 if (obj == null || !Wanted(obj._type) || !obj.gameObject.activeInHierarchy) continue;
                 if (obj.IsDestroyed && (obj is WeaponBase || obj is WakeBubble || !Plugin.ShowDestroyed.Value)) continue;
-                if (obj is WakeBubble bubble)
-                {
-                    CollectWake(bubble);
-                    continue;
-                }
+                if (obj is WakeBubble) continue;   // wakes come from WakeBubbleRegistry below (each bubble once)
                 bool own = obj._taskforce == us;
                 RelationsState rel = own ? RelationsState.Friendly : us.RelationshipTo(obj._taskforce);
                 Add(obj, obj.transform.position, true, true, own, rel, obj.UnityVelocityVector, active, dt);
             }
+            // every ship's wake bubbles (0.9.1 keeps them in WakeBubbleRegistry, not in _listOfAllObjects - 2026-12-15)
+            if (Plugin.ShowWakeBubbles.Value) CollectRegistryWakes(us, false);
         }
         else
         {
@@ -698,16 +696,7 @@ internal sealed class Runner : MonoBehaviour
                 }
             }
             // wakes of own ships and of ships your side is tracking
-            if (Plugin.ShowWakeBubbles.Value && Singleton<ObjectsManager>.InstanceExists())
-            {
-                List<ObjectBase> everyObject = Singleton<ObjectsManager>.Instance._listOfAllObjects;
-                for (int i = 0; i < everyObject.Count; i++)
-                {
-                    if (!(everyObject[i] is WakeBubble bubble) || bubble._launchPlatform == null) continue;
-                    ObjectBase ship = bubble._launchPlatform;
-                    if (ship._taskforce == us || table.VehicleForObject(ship) != null) CollectWake(bubble);
-                }
-            }
+            if (Plugin.ShowWakeBubbles.Value) CollectRegistryWakes(us, true);
         }
 
         Reap();
@@ -826,6 +815,17 @@ internal sealed class Runner : MonoBehaviour
                 }
             }
             if (OutOfView(pos)) return;
+            // chaff and flares: no label (to-do 123) - the contact stays, for the game's own effect (GameFx) and capture lines
+            if (Scene.ChaffAsIs && Scene.KindOfCm(obj) == Scene.CmKind.Chaff)
+            {
+                _contacts.Add(new Contact
+                {
+                    Pos = pos, Color = Style.Countermeasure, Live = live, IsCountermeasure = true, Obj = obj, Own = own,
+                    LineStart = Lines.Count, LineCount = 0, Domain = pos.y > 0.3f ? 1 : pos.y < -0.02f ? 2 : 0,
+                });
+                Collected.Add(obj);
+                return;
+            }
             string cmName = CountermeasureName(obj);
             try { cmName += CountermeasureState(obj, pos); }
             catch (Exception e) { Plugin.LogOnce("cm-state", e); }
@@ -1985,6 +1985,27 @@ internal sealed class Runner : MonoBehaviour
             _staleHomers.Clear();
             foreach (var kv in _homerTargets) if (!_homersSeen.Contains(kv.Key)) _staleHomers.Add(kv.Key);
             foreach (WeaponBase w in _staleHomers) _homerTargets.Remove(w);
+        }
+    }
+
+    /// <summary>
+    /// The wake bubbles of this frame. Game 0.9.1 keeps them in WakeBubbleRegistry and no longer adds them to
+    /// ObjectsManager._listOfAllObjects, where the view used to find them - so no wake was drawn at all (attended test 2026-12-15).
+    /// fair: only own ships and ships your side tracks.
+    /// </summary>
+    private static void CollectRegistryWakes(Taskforce us, bool fair)
+    {
+        IReadOnlyList<WakeBubble> all = WakeBubbleRegistry.All;
+        if (all == null) return;
+        var table = fair ? us.PlottingTable : null;
+        if (fair && table == null) return;
+        for (int i = 0; i < all.Count; i++)
+        {
+            WakeBubble bubble = all[i];
+            if (bubble == null || bubble.IsDestroyed || bubble._launchPlatform == null || !bubble.gameObject.activeInHierarchy) continue;
+            ObjectBase ship = bubble._launchPlatform;
+            if (fair && ship._taskforce != us && table.VehicleForObject(ship) == null) continue;
+            CollectWake(bubble);
         }
     }
 

@@ -94,7 +94,8 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   `CommandLink` (2026-10-27: a guidance pod / command transmitter draws no beam on the target; on its own for every Mode=RadioCommand
   system on an aircraft, ships unchanged; `= true` / `= false` overrides, set by the mod that owns the system) — Scene.IsCommandLink, TargetBeam.
 - **Extensions** (2026-10-27): other mods add logic - `[Rule:name]` sections (Weapon / Unit, When on any field path incl. mods'
-  per-missile tables, Label with {path}, Draw ring / cone / line / dashed, Color, Opacity, FairMode) and code extensions
+  per-missile tables - a value that does not exist makes the condition false, 2026-12-15 - Label with {path}, Draw ring / cone /
+  line / dashed, Color, Opacity, FairMode) and code extensions
   (`SensorViewApi.RegisterExtension`, ISensorViewExtension Label + Draw) — **[Display] ModExtensions** / Mods tab — Extensions.cs,
   Rules.cs; guide SensorView/EXTENSIONS.md. Labels (2026-11-03): mods can change them, not only add - every line has a kind
   (name, speed, altitude, noise ...); code: Set / Remove / Insert / Rename / Replace / Hide / SetColor / ColorAll on
@@ -156,7 +157,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   radar holds the target — **[Debug] IowaSurprise** — IowaGuns.cs (no data files; off = its patches are not installed).
 - Soft beams (2026-11-09): radar target / CIWS / command beams and laser beams get a soft 3D glow (3 nested shells fading at
   their outlines) round the normal solid beam — **[Display] BeamGlowWidth / BeamGlowStrength** — **[Display] SoftBeams** (Etc / Cones and beams look) — Scene.Soft, Frustum. Laser designator = tube of **[Weapons]
-  LaserRadiusM** 0.5 m real size + **LaserMinWidthPx** 3 (Air / bombs and rockets since 2026-11-24, shown in ft; 0 = thin line); laser seeker receive cone in the laser colour.
+  LaserRadiusM** 0.5 m real size + **LaserMinWidthPx** 3 (Air / bombs and rockets since 2026-11-24, shown in ft; 0 = thin line); laser seeker receive cone in the laser colour: a tube as wide as the seeker, from the seeker to the lit spot (2026-12-15).
 - Game lighting for models (2026-11-09): the game's own shader, lit by its sun and sky, with sun shadows, the game models' own normal /
   occlusion maps and a metallic slider — **[Models] ShadeGameLighting, ShadeGameSmoothness, ShadeGameMetallic, ShadeGameShadows,
   ShadeGameDetail** (Etc / Model shading) — Models.Submit / SubmitLit, Runner.OnPreCull.
@@ -184,7 +185,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   weapon), every unit's datalink / radio-command / wire lines (fair: own munitions only, LinkShown), cavitation at any range, seabed
   columns under every submarine and torpedo, every ship's wake (fair: own ships and ships drawn where they really are), destroyed units
   stay until the game removes them — **[Display] FullMode** — Plugin.Full; Scene.Draw, FromLinkUnit; SceneUnits.DrawCavitation;
-  Runner.CollectWake, GoneLongDead.
+  Runner.CollectWake, GoneLongDead. Game 0.9.1 wake bubbles come from WakeBubbleRegistry (Runner.CollectRegistryWakes, 2026-12-15).
 - Kind filters — **[Filters] Air / Surface (ships) / Ground (land units, 2026-10-26) / Subsurface** — Runner.KindShown (also bearing fans).
 - Side filters for other sides' units (2026-10-26) — **[Filters] Friendly / Neutral / Hostile / Unknown** — Runner.SideShown.
 - Weapon filters (2026-10-26; replace [Filters] Weapons): your side's, other sides' aimed (commanded or locked) at one of your units or
@@ -448,8 +449,8 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 - 2026-11-10 (to-do 109): ship chaff = 3D cumulus cloud (flat base, one outline) built from the game's puffs; aircraft chaff/flare
 - The game's own effects in Sensor View colours (2026-11-10): missile jets, chaff / flares, noisemaker and towed decoy bubbles, Mach vapour cone - [Display] GameLookEffects, GameLookJets, GameLookCountermeasures, GameLookTint - GameFx.cs.
   bundle = dipole dot smear + flare diamond on a dashed falling track; noisemakers = bubbles radiating in every direction; towed
-  decoys = bubble cone behind (**[Weapons] TowedDecoyWash**); no text labels unless **[Weapons] CountermeasureLabels** —
-  SceneCountermeasures.CumulusChaff, AirBundle, Bubbles, WashCone. Fires = heat cells — CoreModules FiresModule.FireAt.
+  decoys = bubble cone behind, away from the ship (**[Weapons] TowedDecoyWash**); no text labels unless **[Weapons] CountermeasureLabels** —
+  SceneCountermeasures.CumulusChaff, AirBundle, Bubbles, WashCone. Fires = the game's own fire and smoke as they are (GameFx.GameFires, 2026-12-15); heat cells only where the game has no effect — CoreModules FiresModule.FireAt. Chaff and flares: the game's own effect only, no marks or labels (2026-12-15). Noisemakers, towed decoys, towed MAD birds, dipping sonars: their model glowing see-through (yellow / orange / sonar blue), labels kept (2026-12-15). Trails stay 5 s after their object is gone (2026-12-15).
 
 - Chaff and noisemakers: double ring + two rings pulsing out in turn (each on its own beat), labelled — **[Ship|Submarine|Air.Countermeasures] Countermeasures** — Scene.Draw, SceneUnits.Pulse.
 - Decoy torpedoes (MOSS, MG-44, MG-74 …) pulse in their side's colour and show a straight run — — SceneUnits.IsDecoyTorpedo.
