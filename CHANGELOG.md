@@ -8,6 +8,14 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
+## 2026-12-16 - Keel as the mod loader (installed 2026-12-16 ~06:20, Release build)
+
+- Keel (Workshop 3835527459), the mod loader that replaces Anchor Chain, counts as the loader again: the Problems list no longer says
+  "Anchor Chain not found" when only Keel is there; the warning names Keel (Anchor Chain still works). Sensor View stays an Anchor
+  Chain mod (`IAnchorChainMod`); Keel starts those as they are.
+- Builds (Sensor View and its addons): with no Anchor Chain subscribed, the projects compile against the Anchor Chain library Keel
+  ships (`3835527459/lib/AnchorChain.keel.bin`); a subscribed Anchor Chain is still used first.
+
 ## 2026-12-15 (evening) - Code read, second pass: add-on API and rule fixes (installed 2026-12-15 ~20:10, not seen in game)
 
 Found reading the files not read before (qa-notes/CODE-READ-2026-12-15.md, D1-D7); each tested first (offline harness against

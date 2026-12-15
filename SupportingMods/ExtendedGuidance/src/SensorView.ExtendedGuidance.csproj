@@ -9,6 +9,9 @@
     <GameRoot Condition="'$(GameRoot)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildThisFileDirectory), 'Sea Power.exe'))/</GameRoot>
     <Managed>$(GameRoot)Sea Power_Data/Managed/</Managed>
     <AnchorChainDir Condition="'$(AnchorChainDir)' == ''">$(GameRoot)../../workshop/content/1286220/3380210757/</AnchorChainDir>
+    <!-- no Anchor Chain subscribed: build against the Anchor Chain library Keel (Workshop 3835527459) ships -->
+    <AnchorChainDll Condition="'$(AnchorChainDll)' == ''">$(AnchorChainDir)AnchorChain.dll</AnchorChainDll>
+    <AnchorChainDll Condition="!Exists('$(AnchorChainDll)')">$(GameRoot)../../workshop/content/1286220/3835527459/lib/AnchorChain.keel.bin</AnchorChainDll>
     <OutDir>$(MSBuildThisFileDirectory)../build/</OutDir>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <DebugType>none</DebugType>
@@ -16,7 +19,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="SensorView"><HintPath>$(GameRoot)SensorView/build/SensorView.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="AnchorChain"><HintPath>$(AnchorChainDir)AnchorChain.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="AnchorChain"><HintPath>$(AnchorChainDll)</HintPath><Private>false</Private></Reference>
     <Reference Include="BepInEx"><HintPath>$(GameRoot)BepInEx/core/BepInEx.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(GameRoot)BepInEx/core/0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Seapower-Scripts"><HintPath>$(Managed)Seapower-Scripts.dll</HintPath><Private>false</Private></Reference>
