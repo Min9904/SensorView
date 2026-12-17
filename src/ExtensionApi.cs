@@ -150,10 +150,12 @@ public enum SensorViewShapeKind
     SearchCone,
     /// <summary>A semi-active seeker's receive cone, from the lit target into the seeker.</summary>
     ReceiveCone,
-    /// <summary>The dashed datalink / radio-command line to a missile.</summary>
+    /// <summary>The dashed datalink line to a missile (radio command: RadioCommand).</summary>
     Datalink,
     /// <summary>A wire-guided weapon's wire.</summary>
     Wire,
+    /// <summary>The dashed radio-command line from the guiding unit to its missile (added 2026-12-16, after Wire: older values unchanged).</summary>
+    RadioCommand,
 }
 
 /// <summary>One shape before it is drawn (one object reused for every shape: read it in FilterShape, keep nothing).</summary>

@@ -8,6 +8,56 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
+## 2026-12-16 (afternoon) - To-do 125: sensor points from the model's shape (installed 2026-12-16 13:27, Release, branch shape-125, not seen in game)
+
+Rules built offline in the private shape125 repo (cloud session + this one) and checked against the harvested game models; the C# of
+`ShapeCore.cs` is compiled there too and gives the same answers as the Python prototypes.
+- Missile and torpedo seekers start where the nose cone ends (first section at 90 % of the body radius), torpedoes too (they had a
+  fixed 80 % point); wake-homing torpedoes keep the fixed point. Unclear shapes take a family average, never a guess (Radome).
+- Aircraft weapons radars: named radar part, big belly bulge, helicopter belly bulge, else the nose; built-in laser designators /
+  IR trackers (A-6E TRAM, F-111C Pave Tack, F-35 EOTS, MiG-23MLD / MiG-28 IRST, Su-25 nose window) - laser beams start there.
+- Tail radars (Fan Tail, MD-9, AN/ALQ-153, Red Steer) beam from the tail turret, not the nose (Radome.IsTailRadar / TailPoint).
+- Ground units: a tracking radar on an empty mount at the unit's origin or outside the model starts on the guided weapon's mount
+  (Rapier Blindfire, SA-3 launcher Pop Group), else the model top (SceneUnits.GroundRadar / TurretRadar).
+- Twin-dish radars (new today): Head Light (Kiev, Moskva, Kara, Kresta II) beams from between its big tracking pair instead of the
+  middle of the whole antenna cluster; Hawk HPI from its transmit dish (the plainer one). Checked on all 990 harvested ship / land
+  radars with their own part: no other radar is taken for a twin (SceneUnits.TwinShape, ShapeCore AntennaCore).
+- Ground radars after the user's review + agy's web review (installed 2026-12-16 17:05; shape125 results/ground-review-v2.png):
+  twin dishes may differ by 15 % (was 10 %), sit 1.0 face apart (was 1.1), dishes up to 40 % deep (was 35 %): Skyguard MK-95 starts
+  between its two dishes, Fan Song between its two top dishes (no other radar of 990 changes). Land units only (on ships it picked
+  worse points): a tracking radar with no twin / main dish starts at the forward-facing dish of its mount, else the dome forming the
+  mount's front edge (AntennaCore.Front): SA-11 Fire Dome (all three versions), SA-13 Snap Shot, Low Blow, Nike MTR. GroundRadar:
+  the forward dish of the guided weapon's mount (Rapier: the front command dish, not the tiny dome on top), else that mount's
+  middle; no radar modelled -> the model's middle (Redut: was the missile canister's top); a game point inside the model -> the
+  forward dish near it (SA-8 Land Roll on the turret front). C# = Python on all 25 ground cases and all 990 twin cases.
+- Ground units and ship directors (to-do 125): a tracking radar whose game object is only a mount with a model, with no dish / pair /
+  dome found, and whose game position is the FOOT of that mount (bottom 30 % of its height) starts from the middle of the mount's model:
+  SA-11 Front Dome and Nike TTR no longer beam from the ground; Bass Tilt from its radome, not its base; Pat Hand, Low Blow, Type 278,
+  MK37 / MK38 directors ... (66 of 77 such radars, 18 types checked by picture: shape125 results/mount-foot-sheet.png). Every ground
+  tracking radar with today's point: shape125 results/ground-beam-now.png. Left as is: SA-8 (game point inside the turret), Redut
+  (model top), Rapier Blindfire (not modelled: launcher top).
+- To-do 126 (user: "add the dashed line"): radio command draws a dashed line from the guiding unit's model centre to its missile in a
+  new colour **[Sensors] RadioCommand** (default 59FF8C green, slot 41), from ships and land units too (before: only from aircraft,
+  in the datalink blue). Datalink stays light blue. A ship's radar beam onto its missile stays where the game makes the radar track
+  the missile. Rules colour name `radiocommand` / `radio`. Scene.cs link block, Runner Style.
+  Same day (user): add-ons get their own shape kind `SensorViewShapeKind.RadioCommand` (added after Wire); a ship's radar beam onto its
+  radio-command missile is no longer drawn - the dashed line only (code switch Scene.RadioCommandBeam = false, no setting).
+- Aircraft: the shape placement (belly bulge, chin, named part) is used only when the aircraft has a tracking radar (Track or
+  Search+Track, Scene.RoleOf); search-only radars (Il-38, Ka-27, Tu-16 maritime ...) keep the nose rule - they draw no lock beams
+  (user: "only tracking sensor is supposed to have 'em"). Radome.WeaponsRadar.
+- Tracking radars whose game object is only a mount part (no dish part) start from their one main dish when the model has a clear
+  one: Cross Sword's front dish, MK37 / MK68 / MK63 director dishes, SPG-60, Hawk Screech, Skyguard's tracking dish, Big Bird's face,
+  Plinth Net's reflector (40 of 198 such radars; the rest unchanged). AntennaCore.Find, SceneUnits.TwinShape(mainDish).
+- QA 2026-12-16 (qa-requests/ssn14-command-link.txt, 5/5 passed): radio command from Soviet ships (SS-N-14 Krivak II, SA-N-1
+  Kashin) = solid radar beam onto the missile in the Radar colour; the only dashed line is the datalink (SM-2).
+- The dashed datalink / radio-command line to a missile now leaves from the middle of the guiding unit's model (user: simpler);
+  before: the array face that looks at the missile (SPY-1) or the guiding radar's beam start. Guidance pods keep their own point
+  (Scene.cs, UplinkStart no longer called). Installed 2026-12-16 with the rest.
+- Radar roles from game data (new today, SceneUnits.RoleOf): Track (sensors.ini Type=Targeting), Search+Track (a search radar a
+  weapon lists as its guidance sensor: SPY-1A, SPQ-9, Big Bird, Blindfire, fighter radars) and Search. The ground / turret rules
+  now leave search-only radars alone; before, TargetChannels / WeaponChannels > 0 counted as tracking, but =1 is in nearly
+  every sensors.ini entry. Radome's aircraft rule still uses the old test (open question to the user).
+
 ## 2026-12-16 - Keel as the mod loader (installed 2026-12-16 ~06:20, Release build)
 
 - Keel (Workshop 3835527459), the mod loader that replaces Anchor Chain, counts as the loader again: the Problems list no longer says

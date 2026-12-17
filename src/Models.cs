@@ -731,6 +731,10 @@ internal static class Models
     /// <summary>The unit's drawn parts right now (Radome reads their shape).</summary>
     internal static List<MeshFilter> FiltersOf(ObjectBase obj) => obj == null ? null : Get(obj).Filters;
 
+    /// <summary>The unit's glass parts (canopies, windshields, sensor windows), kept out of <see cref="FiltersOf"/>; to-do 125: an
+    /// F-35's EOTS is a small glass part under the nose.</summary>
+    internal static List<MeshFilter> GlassOf(ObjectBase obj) => obj == null ? null : Get(obj).Glass;
+
     /// <summary>Half the size of the unit as the renderers show it right now, in world units (0 if it has no active mesh).</summary>
     internal static float RadiusOf(ObjectBase obj)
     {

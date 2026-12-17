@@ -55,6 +55,8 @@ internal static partial class Scene
         if (owner == null) return 0f;
         // a mod author's exact beam start (to-do 46): [Unit:<ini>] <radar>.BeamStart, else [Radar:<radar>] BeamStart
         if (BeamOverride(s, out Vector3 setAt, out float setR)) { start = setAt; return setR; }
+        if (owner is LandUnit && GroundRadar(s, owner, out Vector3 groundAt, out float groundR)) { start = groundAt; return groundR; }
+        if (!owner.IsAirUnit && TurretRadar(s, owner, out Vector3 turretAt, out float turretR)) { start = turretAt; return turretR; }
         float r0 = SensorBeamShape(s, owner, ref start);
         // sanity (to-do 46): a beam start the shape rules put outside the ship's own box (+25 %) is a bad pick on an odd model - the
         // sensor's own position instead
@@ -66,7 +68,146 @@ internal static partial class Scene
         return r0;
     }
 
+    internal enum RadarRole { None, Search, SearchAndTrack, Track }
+
+    /// <summary>
+    /// What a radar does, from game data only (to-do 125, user 2026-12-16 "between search radar and tracking, and the combo ones"):
+    /// sensors.ini Type=Targeting -> Track (the game builds a FireControlRadar); Search / DirectedSearch -> a SearchRadar, which is
+    /// SearchAndTrack when one of the unit's weapons lists it as its guidance sensor (AssociatedSensors, AssociatedSensorN, or a loadout's
+    /// AssociatedSensorsReplace - read from the live weapon systems: SPY-1A, SPQ-9, Big Bird, Blindfire, fighter radars), else Search.
+    /// Not the channel counts: TargetChannels / WeaponChannels = 1 is copied into nearly every sensors.ini entry (SPS-67 surface search).
+    /// </summary>
+    internal static RadarRole RoleOf(SensorSystem s)
+    {
+        if (!(s is SensorSystemRadar r)) return RadarRole.None;
+        if (r._type == SensorSystemRadar.RadarType.Targeting) return RadarRole.Track;
+        if (_roleCache.TryGetValue(s, out var c) && Time.frameCount - c.frame < 600) return c.role;
+        RadarRole role = RadarRole.Search;
+        var systems = s._baseObject?._obp?._weaponSystems;
+        if (systems != null)
+            foreach (WeaponSystem ws in systems)
+                if (ws?._vwp?._associatedSensors != null && ws._vwp._associatedSensors.Contains(s)) { role = RadarRole.SearchAndTrack; break; }
+        if (_roleCache.Count > 2000) _roleCache.Clear();
+        _roleCache[s] = (role, Time.frameCount);
+        return role;
+    }
+
+    private static readonly Dictionary<SensorSystem, (RadarRole role, int frame)> _roleCache = new Dictionary<SensorSystem, (RadarRole, int)>();
+
     private static readonly HashSet<string> _shapeLogged = new HashSet<string>();
+
+    /// <summary>
+    /// To-do 125 step 4: a weapons radar (target / weapon channels) that the game gives nothing but a Dummy at the unit's origin - no
+    /// dish part, no MountPosition (a self-contained SAM vehicle in a mod; base game: Rapier Blindfire) - would beam from the ground
+    /// under the vehicle's middle. Game data instead: the weapon that lists this radar (AssociatedSensors) and has a mount with a model
+    /// of its own (the launcher turret) - the beam starts at the top of that mount. No such weapon: unchanged.
+    /// </summary>
+    private static bool TurretRadar(SensorSystem s, ObjectBase owner, out Vector3 at, out float radius)
+    {
+        at = default;
+        radius = 0f;
+        if (!(s is SensorSystemRadar radar) || s._sensorObject != null) return false;
+        if (RoleOf(s) == RadarRole.Search) return false;   // search-only radars keep the game's position
+        GameObject mount = s._mountObject;
+        if (mount != null && (owner.transform.InverseTransformPoint(mount.transform.position).sqrMagnitude > 1e-10f
+                              || mount.GetComponentInChildren<MeshRenderer>() != null)) return false;   // a real mount point or part
+        if (!WeaponMountTop(s, owner, out at, out radius, out string weapon, out string mountName)) return false;
+        string key = (owner._obp?._objectIniName ?? "?") + "|" + s._systemName + "|turret";
+        if (_shapeLogged.Count <= 300 && _shapeLogged.Add(key))
+            Plugin.Log.LogInfo($"Shape rules: {s._systemName} on {owner._obp?._objectIniName} has no mount point of its own - beams start on " +
+                               $"top of {weapon}'s mount ({mountName}), the weapon it guides.");
+        return true;
+    }
+
+    /// <summary>The mount object of the weapon that lists this sensor (AssociatedSensors), when it has a model of its own.</summary>
+    private static bool WeaponMountOf(SensorSystem s, ObjectBase owner, out GameObject mount, out string weapon)
+    {
+        mount = null; weapon = null;
+        var systems = owner._obp?._weaponSystems;
+        if (systems == null) return false;
+        foreach (WeaponSystem ws in systems)
+        {
+            var sensors = ws?._vwp?._associatedSensors;
+            if (sensors == null || !sensors.Contains(s)) continue;
+            GameObject wm = ws._vwp._mountObject;
+            if (wm == null || wm.transform == owner.transform || !RendererBounds(wm.transform, out _)) continue;
+            mount = wm; weapon = ws._systemName;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>The top of the mount of the weapon that lists this sensor (AssociatedSensors), when that mount has a model of its own.</summary>
+    private static bool WeaponMountTop(SensorSystem s, ObjectBase owner, out Vector3 at, out float radius, out string weapon, out string mountName)
+    {
+        at = default; radius = 0f; weapon = mountName = null;
+        var systems = owner._obp?._weaponSystems;
+        if (systems == null) return false;
+        foreach (WeaponSystem ws in systems)
+        {
+            var sensors = ws?._vwp?._associatedSensors;
+            if (sensors == null || !sensors.Contains(s)) continue;
+            GameObject wm = ws._vwp._mountObject;
+            if (wm == null || wm.transform == owner.transform || !RendererBounds(wm.transform, out Bounds b)) continue;
+            at = new Vector3(b.center.x, b.max.y, b.center.z);
+            radius = Mathf.Max(0.25f * Mathf.Min(b.size.x, b.size.z), 0.05f / Runner.MetersPerUnit);
+            weapon = ws._systemName; mountName = wm.name;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// To-do 125, ground units: a radar that tracks or guides weapons, on the game's empty Dummy mount with no radar part of its own
+    /// (SensorObject), whose game position cannot be right - the unit's origin (Redut Plinth Net, SA-3 launcher Pop Group Search: the
+    /// beam would start in the ground) or outside the model (Rapier Blindfire and SA-3 launcher Pop Group: 0.17 up, five times the
+    /// vehicle's height): the top of the mount of the weapon it guides, else the top of the model. A position on the model stands
+    /// (FPS-20 / TPS-27 radomes, SA-8's turret). Game data and the model only, no list.
+    /// </summary>
+    private static bool GroundRadar(SensorSystem s, ObjectBase owner, out Vector3 at, out float radius)
+    {
+        at = default;
+        radius = 0f;
+        if (!(s is SensorSystemRadar radar) || s._sensorObject != null) return false;
+        if (RoleOf(s) == RadarRole.Search) return false;   // search-only radars keep the game's position
+        GameObject mount = s._mountObject;
+        if (mount != null && mount.transform != owner.transform && mount.GetComponentInChildren<MeshRenderer>() != null) return false;   // a real part
+        Vector3 g = mount != null ? mount.transform.position : s.SensorPosition;
+        Transform ot = owner.transform;
+        bool atOrigin = ot.InverseTransformPoint(g).sqrMagnitude < 1e-10f;
+        bool outside = !Models.InBox(owner, g, 0.05f);
+        string rule;
+        if (!atOrigin && !outside)
+        {
+            // on the model (SA-8: the game's point is inside the turret): a forward dish near that point (within half the model's
+            // height), else the game's position stands (user / agy review 2026-12-16)
+            if (!RendererBounds(ot, out Bounds mb0)) return false;
+            if (!TwinShape(s, ot, owner, out at, out radius, out string nearNote, false, true, true, g, 0.5f * mb0.size.y)) return false;
+            rule = nearNote + " near the game's point";
+        }
+        else if (WeaponMountOf(s, owner, out GameObject wm, out string weapon)
+                 && TwinShape(s, wm.transform, owner, out at, out radius, out string wNote, false, true))
+            rule = $"{wNote} on {weapon}'s mount ({wm.name}), the weapon it guides";
+        else if (WeaponMountTop(s, owner, out at, out radius, out weapon, out string mountName))
+        {
+            // the middle of that mount, not its top (user 2026-12-16: Rapier's dot sat on a tiny dome on top)
+            if (wm != null && RendererBounds(wm.transform, out Bounds wb)) at = wb.center;
+            rule = $"middle of {weapon}'s mount ({mountName}), the weapon it guides";
+        }
+        else if (RendererBounds(ot, out Bounds ub))
+        {
+            // user 2026-12-16 (Redut: the top of the model was the missile canister): no radar modelled -> the middle of the model
+            at = ub.center;
+            radius = Mathf.Max(0.05f * Mathf.Min(ub.size.x, ub.size.z), 0.05f / Runner.MetersPerUnit);
+            rule = "middle of the model (no radar part, no weapon mount with a model)";
+        }
+        else return false;
+        string key = (owner._obp?._objectIniName ?? "?") + "|" + s._systemName + "|ground";
+        if (_shapeLogged.Count <= 300 && _shapeLogged.Add(key))
+            Plugin.Log.LogInfo($"Shape rules: {s._systemName} on {owner._obp?._objectIniName}: the game's position " +
+                               $"{(atOrigin ? "is the unit's origin" : "is outside the model")} - beams start at {rule}.");
+        return true;
+    }
 
     private static void ShapeReport(ObjectBase owner, SensorSystem s, Vector3 at)
     {
@@ -113,6 +254,8 @@ internal static partial class Scene
         if (owner.IsAirUnit)
         {
             if (!(s is SensorSystemRadar)) return 0f;
+            // a tail radar (tail-gun fire control / tail warning) is not the nose radar: its own point at the tail
+            if (Radome.IsTailRadar(s, owner) && Radome.TailPoint(s, owner, out Vector3 tail, out float tailR)) { start = tail; return tailR; }
             if (Radome.Get(owner, out Vector3 ant, out float antR)) { start = ant; return antR; }
             start = Models.SeekerPointOf(owner, 0.9f) - owner.transform.up * (0.1f * Models.HeightOf(owner));
             return 0.5f * 0.05f * Models.WidthOf(owner);
@@ -138,7 +281,8 @@ internal static partial class Scene
                 {
                     // the dish's own shape (to-do 19): its true radius across the face and the face's middle; else the old box
                     // half-diagonal (~1.4x a round dish face-on, more when turned)
-                    if (DishShape(s._sensorObject.transform, out Vector3 dc, out float dr, out shapeNote)) { dishR = dr; dishCentre = dc; }
+                    if (TwinShape(s, s._sensorObject.transform, owner, out Vector3 tc, out float tr2, out string twinNote)) { dishR = tr2; dishCentre = tc; shapeNote = twinNote; }
+                    else if (DishShape(s._sensorObject.transform, out Vector3 dc, out float dr, out shapeNote)) { dishR = dr; dishCentre = dc; }
                     else
                     {
                         // a locked dish model still being copied back (MeshReader): the box half-diagonal is ~1.4x the face, which
@@ -159,9 +303,28 @@ internal static partial class Scene
                         mountOwnR = narrow;
                         // round seen from above and not flat: a radome - the beam starts inside it, at its middle
                         if (narrow / wide >= 0.75f && wy >= 0.5f * narrow) { domeCentre = mb.center; dome = true; }
+                        // to-do 125 (2026-12-16): a tracking radar whose game position is the FOOT of its mount (bottom 30 % of the mount's
+                        // model: SA-11 Front Dome and Nike TTR on the ground, Bass Tilt's base plate, gun directors' pedestals) - the middle
+                        // of the mount's model instead (shape125 results/mount-foot-survey.md + mount-foot-sheet.png: 66 of 77, 18 types)
+                        else if ((RoleOf(s) == RadarRole.Track || RoleOf(s) == RadarRole.SearchAndTrack) && mb.size.y > 0f
+                                 && s.SensorPosition.y - mb.min.y < 0.3f * mb.size.y)
+                        { domeCentre = mb.center; dome = true; shapeNote = "mount middle (game position at its foot)"; }
                     }
                 }
-                if (Plugin.BeamFromDish.Value && dishR > 0f && dishR <= ModuleMaxRadius)
+                if (s._sensorObject == null && mount != null && mount.transform != owner.transform
+                    && TwinShape(s, mount.transform, owner, out Vector3 mtc, out float mtr, out string mtNote,
+                                 RoleOf(s) == RadarRole.Track || RoleOf(s) == RadarRole.SearchAndTrack,   // tracking radars: also one main dish (Cross Sword)
+                                 owner is LandUnit && (RoleOf(s) == RadarRole.Track || RoleOf(s) == RadarRole.SearchAndTrack))   // land: forward dish / front dome
+                    && Plugin.BeamFromDish.Value && mtr <= ModuleMaxRadius)
+                {
+                    r = mtr;
+                    dishT = mount.transform;
+                    local = dishT.InverseTransformPoint(mtc);
+                    dishR = mtr;
+                    dome = false;
+                    shapeNote = mtNote;
+                }
+                else if (Plugin.BeamFromDish.Value && dishR > 0f && dishR <= ModuleMaxRadius)
                 {
                     r = dishR;
                     dishT = s._sensorObject.transform;
@@ -203,6 +366,65 @@ internal static partial class Scene
 
     private static readonly HashSet<SensorSystem> _beamLogged = new HashSet<SensorSystem>();
     private static readonly List<MeshFilter> _dishFilters = new List<MeshFilter>();
+    private static readonly Dictionary<SensorSystem, (Transform root, bool ok, Vector3 local, float radius, string note)> _twin =
+        new Dictionary<SensorSystem, (Transform, bool, Vector3, float, string)>();
+
+    /// <summary>
+    /// To-do 125: a radar with two dishes side by side (ShapeCore AntennaCore.Twin, from the raw mesh of the radar's own part and its
+    /// children, see-through mesh dishes included): identical dishes -> beam from between them with one dish's radius (Head Light on
+    /// Kiev, Moskva, Kara, Kresta II: the big target-tracking pair, not the middle of the whole cluster); one dish plainer -> that one,
+    /// the transmitter (Hawk HPI). mainDish (a tracking radar that is only a mount part): else its one main dish (Cross Sword's front
+    /// dish, gun directors' dishes - AntennaCore.Find). Measured once per radar in the unit's own axes (y up), kept in the part's frame so it turns with it.
+    /// False for everything else (one dish, locked model): the caller's own rules. Off with ShapeRules.
+    /// </summary>
+    private static bool TwinShape(SensorSystem s, Transform root, ObjectBase owner, out Vector3 centre, out float radius, out string note, bool mainDish = false,
+                                  bool front = false, bool nearOnly = false, Vector3 nearWorld = default, float nearR = 0f)
+    {
+        centre = default; radius = 0f; note = "";
+        if (!Plugin.ShapeRules.Value || root == null) return false;
+        if (_twin.TryGetValue(s, out var c) && c.root == root)
+        {
+            if (!c.ok) return false;
+            centre = root.TransformPoint(c.local); radius = c.radius * root.lossyScale.x; note = c.note; return true;
+        }
+        _dishFilters.Clear();
+        root.GetComponentsInChildren(false, _dishFilters);
+        var X = new List<float>(); var Y = new List<float>(); var Z = new List<float>(); var T = new List<int>();
+        Transform ot = owner.transform;
+        bool locked = false;
+        foreach (MeshFilter mf in _dishFilters)
+        {
+            Mesh mesh = mf != null ? mf.sharedMesh : null;
+            if (mesh == null) continue;
+            if (!MeshReader.Get(mesh, out MeshReader.Data md)) { locked = true; continue; }
+            Matrix4x4 w = mf.transform.localToWorldMatrix;
+            int b = X.Count;
+            foreach (Vector3 v in md.Verts) { Vector3 q = ot.InverseTransformPoint(w.MultiplyPoint3x4(v)); X.Add(q.x); Y.Add(q.y); Z.Add(q.z); }
+            foreach (int t in md.Tris) T.Add(b + t);
+        }
+        _dishFilters.Clear();
+        if (locked) return false;   // not cached: looked at again once the model is readable
+        AntennaPick p = nearOnly ? default : AntennaCore.Find(X, Y, Z, T, mainDish);
+        // land units (user / agy review 2026-12-16): no twin or main dish - the forward dish / front dome of the mount
+        if (!p.Ok && front)
+        {
+            Vector3 f = ot.InverseTransformDirection(root.forward);
+            Vector3 nl = ot.InverseTransformPoint(nearWorld);
+            p = AntennaCore.Front(X, Y, Z, T, f.x, f.y, f.z, nearOnly, nl.x, nl.y, nl.z, nearR / Mathf.Max(ot.lossyScale.x, 1e-9f));
+        }
+        if (_twin.Count > 1000) _twin.Clear();
+        if (!p.Ok) { _twin[s] = (root, false, default, 0f, ""); return false; }
+        Vector3 world = ot.TransformPoint(new Vector3(p.X, p.Y, p.Z));
+        float rWorld = p.Radius * ot.lossyScale.x;
+        const float m = 67.200066f;
+        note = p.Front ? (p.Single ? $"forward dish {p.FaceA * m:0.0} m" : $"front dome {p.FaceA * m:0.0} m") : p.Single ? $"main dish {p.FaceA * m:0.0} m on the mount" : p.Transmit ? $"twin dishes {p.FaceA * m:0.0} m, one plainer: the transmitter" : $"twin dishes {p.FaceA * m:0.0} m: between them";
+        _twin[s] = (root, true, root.InverseTransformPoint(world), rWorld / Mathf.Max(root.lossyScale.x, 1e-9f), note);
+        string key = (owner._obp?._objectIniName ?? "?") + "|" + s._systemName + "|twin";
+        if (_shapeLogged.Count <= 300 && _shapeLogged.Add(key))
+            Plugin.Log.LogInfo($"Shape rules: {s._systemName} on {owner._obp?._objectIniName}: {note}, beam radius {rWorld * m:0.0} m.");
+        centre = world; radius = rWorld;
+        return true;
+    }
 
     /// <summary>
     /// A radar dish's true size from its own points (to-do 19, the aircraft radome idea for ships): the principal axes of the dish
@@ -1070,6 +1292,8 @@ internal static partial class Scene
     {
         _props.Clear();
         _sensorRadius.Clear();
+        _roleCache.Clear();
+        _twin.Clear();
         _propRadius.Clear();
     }
 }

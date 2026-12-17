@@ -180,7 +180,7 @@ internal sealed class GuidanceRules : SensorViewModule
     public override void FilterShape(SensorViewShape shape)
     {
         if (!(For(shape.Weapon) is Rule r)) return;
-        if (r.NoLink && (shape.Kind == SensorViewShapeKind.Datalink || shape.Kind == SensorViewShapeKind.Wire || shape.Kind == SensorViewShapeKind.CommandBeam))
+        if (r.NoLink && (shape.Kind == SensorViewShapeKind.Datalink || shape.Kind == SensorViewShapeKind.RadioCommand || shape.Kind == SensorViewShapeKind.Wire || shape.Kind == SensorViewShapeKind.CommandBeam))
         {
             shape.Hidden = true;
             return;

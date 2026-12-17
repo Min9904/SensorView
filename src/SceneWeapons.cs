@@ -461,12 +461,33 @@ internal static partial class Scene
         foreach (SensorSystemLaserDesignator laser in obp._laserSystems)
         {
             if (laser == null || !laser.IsOn.Value) continue;
-            Vector3 from = laser.SensorPosition;
+            Vector3 from = LaserFrom(laser);
             foreach (ObjectBase target in laser._associatedTargets)
                 if (target != null && !target.IsDestroyed) LaserBeam(laser, from, target, cam, wppScale);
             if (laser._targetObject != null && !laser._targetObject.IsDestroyed && !laser._associatedTargets.Contains(laser._targetObject))
                 LaserBeam(laser, from, laser._targetObject, cam, wppScale);
         }
+    }
+
+    /// <summary>
+    /// Where a laser beam starts (to-do 125): the game's own sensor position, unless the laser is an aircraft's built-in one on a Dummy mount
+    /// (every base-game designator: Mount=Dummy, no MountPosition - the beam would start at the aircraft's middle); then the designator's
+    /// point from the model (Radome.DesignatorPoint: sensor part, glass window, small part under the nose, angled nose face, belly bump,
+    /// else the family average under the chin). A mount that names a real model part keeps the game's position.
+    /// </summary>
+    private static Vector3 LaserFrom(SensorSystemLaserDesignator laser)
+    {
+        Vector3 from = laser.SensorPosition;
+        ObjectBase owner = laser._baseObject;
+        if (owner == null || !owner.IsAirUnit) return from;
+        GameObject mount = laser._mountObject;
+        if (mount != null)
+        {
+            Vector3 local = owner.transform.InverseTransformPoint(mount.transform.position);
+            bool atOrigin = local.sqrMagnitude < 1e-10f;
+            if (!atOrigin || mount.GetComponentInChildren<MeshFilter>() != null) return from;   // a real part: the game's point is right
+        }
+        return Radome.DesignatorPoint(owner, out Vector3 p, out _) ? p : from;
     }
 
     /// <summary>

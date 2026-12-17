@@ -290,6 +290,13 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   radars of a guiding radar too; out-of-range targets (GetRange) still skipped — — Scene.RadarWarns, TargetBeam.
   Semi-active missiles with a mid-course link (R-27ER, AIM-7P ...) keep the beam all flight like full-course ones (the aircraft-only
   "no beam until the seeker is on" rule of 2026-10-30 was removed 2026-11-02).
+- **Radio-command link line** (2026-12-16, to-do 126): dashed, colour **[Sensors] RadioCommand** (green), from the guiding unit's model
+  centre to each radio-command missile (ships, land, aircraft); datalink missiles keep the light-blue dashed **Datalink** line — Scene.cs.
+- **Sensor points from the model's shape** (2026-12-16, to-do 125, untested in game): seeker cones from the nose-cone end (missiles,
+  torpedoes), aircraft weapons radars / designators / tail radars from named parts, bulges and nose faces, ground tracking radars
+  without a mount point from the guided weapon's mount, twin-dish radars (Head Light, Hawk HPI) from the dish pair / transmit dish.
+  Radar role from game data: Track / Search+Track / Search (SceneUnits.RoleOf) — **[Display] ShapeRules** off = old rules —
+  Radome, ShapeCore, SceneUnits.GroundRadar / TurretRadar / TwinShape.
 - **Afterburner / motor flames are not drawn** (2026-11-10, to-do 100; before: drawn as lit, Models.FlameLevel, removed): aircraft
   (AircraftParameters._afterburnerObject) and weapons, also munitions still on a launcher (WeaponInstance sub-models of type
   AFTERBURNER, e.g. the P-700 Shipwreck) — Models.AddWeaponFlames, UnderFlame.

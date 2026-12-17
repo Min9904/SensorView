@@ -23,7 +23,14 @@ namespace SensorView;
 /// - Chin / Belly / Top (exceptions [Unit:&lt;aircraft ini&gt;] RadarPosition; our own file holds base-game aircraft only): the biggest
 ///   bulge of the body's outline there against a smoothed outline (readable models: a narrow strip on the centre line; silhouettes:
 ///   the whole outline, wings and pods included - less reliable).
-/// Nothing usable: the old rule (90 % of the way from tail to nose, 10 % of the height below the centre).
+/// To-do 125 (2026-12-16, rules in ShapeCore.cs, scored offline on all 376 game models in the shape125 repo):
+/// - missiles and torpedoes (not wake-homing): the seeker sits where the nose first reaches 90 % of the body radius (ShapeCore.Seeker),
+///   before the nose rule below;
+/// - aircraft with a weapons radar (target / weapon channels) and no RadarPosition exception: a part named radar / radome / dome, or a
+///   big bulge under the front body (bombers, patrol aircraft, helicopters), before the nose rule (ShapeCore.RadarPlace);
+/// - built-in laser designators on a Dummy mount: <see cref="DesignatorPoint"/> (ShapeCore.Designator).
+/// Nothing usable: the family average measured from the game's models (seeker per guidance kind, radar nose / belly); only a type with
+/// no family (top radome) or no model keeps the old rule (90 % of the way from tail to nose, 10 % of the height below the centre).
 /// LogOutput.log gets one line per type ("Radar point ..." / "Seeker point ...") and the nose profile.
 /// </summary>
 internal static class Radome
@@ -48,15 +55,19 @@ internal static class Radome
     private static readonly HashSet<string> _queued = new HashSet<string>();
 
     /// <summary>
-    /// Where a missile's seeker cones start (to-do 45): the nose rule above; measured once per ammunition type, only after the launch
-    /// stage (some missiles fly a stand-in model for the first half second, ResourcesMeshForLaunch). Torpedoes, bombs, [Display]
-    /// SeekerFromShape off, or no usable shape: the fixed share of the length ([Display] SeekerFramePosition) on the box's centre line.
+    /// Where a missile's or torpedo's seeker cones start (to-do 45, torpedoes since to-do 125): the rules above; measured once per
+    /// ammunition type, only after the launch stage (some weapons fly a stand-in model first, ResourcesMeshForLaunch). Wake-homing
+    /// torpedoes (their sensor is not in the nose), bombs, [Display] SeekerFromShape off, or no usable shape: the fixed share of the
+    /// length ([Display] SeekerFramePosition) on the box's centre line.
     /// </summary>
     internal static Vector3 SeekerStart(WeaponBase wb, float frac, out float radius)
     {
         radius = -1f;   // no shape: the caller keeps its own width
-        if (LookSettings.SeekerFromShape.Of(Cats.Of(wb)) && wb is Missile m && m._flightStage != WeaponBase.FlightStage.Launch
-            && m._flightStage != WeaponBase.FlightStage.DropFromAircraft && Get(wb, out Vector3 p, out radius))
+        bool homing = wb is Missile
+            || (wb is Torpedo && wb._ap != null && wb._ap._guidanceType != AmmunitionParameters.GuidanceType.None
+                && wb._ap._guidanceType != AmmunitionParameters.GuidanceType.WakeHoming);
+        if (LookSettings.SeekerFromShape.Of(Cats.Of(wb)) && homing && wb._flightStage != WeaponBase.FlightStage.Launch
+            && wb._flightStage != WeaponBase.FlightStage.DropFromAircraft && Get(wb, out Vector3 p, out radius))
             return p;
         radius = -1f;
         return Models.SeekerPointOf(wb, frac);
@@ -68,7 +79,7 @@ internal static class Radome
         world = default;
         radius = 0f;
         if (owner == null || !Plugin.ShapeRules.Value) return false;   // to-do 46: shape rules off = the old rule
-        if (_version != Exceptions.Version) { _byType.Clear(); _queued.Clear(); _pending.Clear(); _version = Exceptions.Version; }
+        Reset();
         // missiles: by ammunition file name, always the nose (their seeker); aircraft: by type, with the RadarPosition hint
         WeaponBase weapon = owner as WeaponBase;
         string ini = weapon == null ? owner._obp?._objectIniName : null;
@@ -90,6 +101,7 @@ internal static class Radome
                 _pending.Enqueue((owner, key, hint, _label));
                 return false;
             }
+            if (!p.Ok) p = FamilyFallback(owner, key, hint);
             _byType[key] = Adjust(p, hint);
             p = _byType[key];
         }
@@ -130,7 +142,15 @@ internal static class Radome
                 return;
             }
         }
+        if (!p.Ok) p = FamilyFallback(owner, key, hint);
         _byType[key] = Adjust(p, hint);
+    }
+
+    private static void Reset()
+    {
+        if (_version == Exceptions.Version) return;
+        _byType.Clear(); _queued.Clear(); _pending.Clear(); _designators.Clear(); _tails.Clear();
+        _version = Exceptions.Version;
     }
 
     /// <summary>
@@ -240,6 +260,21 @@ internal static class Radome
         if (length <= 0f) return default;
         float mpu = Runner.MetersPerUnit * t.lossyScale.z;
         string src = $"readable parts {readable}/{parts}{rotorNote}";
+        // to-do 125: the new shape rules first (ShapeCore); exceptions (hint) still win for aircraft
+        WeaponBase weapon = owner as WeaponBase;
+        ShapeModel sm = Model(kept, Models.GlassOf(owner), toUnit);
+        if (sm != null && weapon != null)
+        {
+            ShapePick sp = sm.Seeker();
+            if (sp.Ok) return Pick(sp, sm, mpu, t, key, src);
+            Plugin.Log.LogInfo($"{_label} {key}: nose cone end not found - nose rule");
+        }
+        if (sm != null && weapon == null && hint == "nose" && WeaponsRadar(owner))
+        {
+            ShapePick rp = sm.RadarPlace(owner is Helicopter);
+            if (rp.Ok) return Pick(rp, sm, mpu, t, key, src);
+            Plugin.Log.LogInfo($"{_label} {key}: {rp.Rule}");
+        }
         if (hint == "chin" || hint == "belly" || hint == "top")
         {
             BulgeOutline(all, min, max, length, hint == "top", true, out float[] ext, out bool[] has, out float step);
@@ -451,6 +486,218 @@ internal static class Radome
         Plugin.Log.LogInfo($"{_label} {key}: {hint} radome from the shape - bulge {bestD * mpu:F2} m deep, {(max.z - z) * mpu:F1} m behind the tip " +
             $"({(max.z - z) / length * 100f:F0} % of {length * mpu:F1} m); {src}");
         return p;
+    }
+
+    // ---- to-do 125: ShapeCore glue -------------------------------------------------------------------------------------------------
+
+    private static readonly Dictionary<string, Point> _designators = new Dictionary<string, Point>();
+
+    /// <summary>The readable parts (and readable glass parts) in the unit's axes for ShapeCore; null = no usable main body.</summary>
+    private static ShapeModel Model(List<MeshFilter> kept, List<MeshFilter> glass, Matrix4x4 toUnit)
+    {
+        var sm = new ShapeModel();
+        void Add(MeshFilter mf, bool isGlass)
+        {
+            Mesh mesh = mf != null ? mf.sharedMesh : null;
+            if (mesh == null || !mesh.isReadable) return;
+            // the part's object name and its mesh's name: either can carry the hint (tramwindow, MINIGLASS, _irst ...)
+            var p = new ShapePart { Name = mf.name + "|" + mesh.name, Glass = isGlass };
+            _verts.Clear();
+            mesh.GetVertices(_verts);
+            Matrix4x4 m = toUnit * mf.transform.localToWorldMatrix;
+            for (int i = 0; i < _verts.Count; i++) { Vector3 v = m.MultiplyPoint3x4(_verts[i]); p.X.Add(v.x); p.Y.Add(v.y); p.Z.Add(v.z); }
+            p.Tri.AddRange(mesh.triangles);
+            sm.Parts.Add(p);
+        }
+        foreach (MeshFilter mf in kept) Add(mf, false);
+        if (glass != null) foreach (MeshFilter mf in glass) Add(mf, true);
+        _verts.Clear();
+        return sm.Prepare() ? sm : null;
+    }
+
+    private static Point Pick(ShapePick sp, ShapeModel sm, float mpu, Transform t, string key, string src)
+    {
+        Plugin.Log.LogInfo($"{_label} {key}: {sp.Rule} - {sp.Share * 100f:F0} % of {sm.L * mpu:F1} m behind the tip, " +
+                           $"{(sp.Y - 0.5f * (sm.Body.MinY + sm.Body.MaxY)) * mpu:F2} m above the body's centre, start radius {sp.Radius * mpu:F2} m; {src}");
+        return new Point { Ok = true, Local = new Vector3(sp.X, sp.Y, sp.Z), Radius = sp.Radius * t.lossyScale.z };
+    }
+
+    /// <summary>The unit has a radar that tracks or guides for munitions: Scene.RoleOf Track (Type=Targeting) or SearchAndTrack (a weapon
+    /// lists it), game data, no list. Only those draw lock / guidance beams, so only they need a placement beyond the nose; search-only
+    /// radars (AEW, maritime, weather) keep the nose rule (user 2026-12-16: "only tracking sensor is supposed to have 'em"). Not the
+    /// channel counts: =1 sits in nearly every sensors.ini entry.</summary>
+    private static bool WeaponsRadar(ObjectBase owner)
+    {
+        var list = owner?._obp?._sensorSystems;
+        if (list == null) return false;
+        foreach (SensorSystem s in list)
+        {
+            var role = Scene.RoleOf(s);
+            if (role == Scene.RadarRole.Track || role == Scene.RadarRole.SearchAndTrack) return true;
+        }
+        return false;
+    }
+
+    /// <summary>The family a type falls back to (ShapeCore.FamilyNumbers); null = none (top radomes): the old rule.</summary>
+    private static string FamilyFor(ObjectBase owner, string hint)
+    {
+        if (owner is WeaponBase w)
+        {
+            string g = null;
+            switch (w._ap != null ? w._ap._guidanceType : AmmunitionParameters.GuidanceType.None)
+            {
+                case AmmunitionParameters.GuidanceType.IRHoming: g = "IR"; break;
+                case AmmunitionParameters.GuidanceType.TVHoming: g = "TV"; break;
+                case AmmunitionParameters.GuidanceType.ActiveRadarHoming: g = "ARH"; break;
+                case AmmunitionParameters.GuidanceType.SemiActiveRadarHoming: g = "SARH"; break;
+                case AmmunitionParameters.GuidanceType.AntiRadiationHoming: g = "ARM"; break;
+                case AmmunitionParameters.GuidanceType.LaserHoming: g = "LASER"; break;
+            }
+            return ShapeModel.SeekerFamily(w is Torpedo, g);
+        }
+        if (hint == "chin" || hint == "belly") return owner is Helicopter ? "radar helicopter belly" : "radar belly";
+        if (hint == "nose" || hint == "intake") return "radar nose";
+        return null;
+    }
+
+    /// <summary>No rule was clear-cut: the family average on the model's box (locked models too). Old rule only without a family or a box.</summary>
+    private static Point FamilyFallback(ObjectBase owner, string key, string hint, string family = null)
+    {
+        family ??= FamilyFor(owner, hint);
+        if (family == null || owner == null) return default;
+        List<MeshFilter> filters = Models.FiltersOf(owner);
+        if (filters == null || filters.Count == 0) return default;
+        Transform t = owner.transform;
+        Matrix4x4 toUnit = t.worldToLocalMatrix;
+        List<MeshFilter> kept = ShapeParts(owner, filters, out _, out _);
+        if (kept.Count == 0) return default;
+        Vector3 min = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue), max = -min;
+        foreach (MeshFilter mf in kept) { Bounds b = PartBox(mf, toUnit); min = Vector3.Min(min, b.min); max = Vector3.Max(max, b.max); }
+        float length = max.z - min.z, h = max.y - min.y;
+        if (length <= 0f) return default;
+        ShapeModel.FamilyNumbers(ref family, out float share, out float height, out float radius);
+        // the box's height includes tail fins: the point is kept inside the box, off its top and bottom faces
+        float y = Mathf.Clamp(0.5f * (min.y + max.y) + height * h, min.y + 0.05f * h, max.y - 0.05f * h);
+        var p = new Point { Ok = true, Local = new Vector3(0.5f * (min.x + max.x), y, max.z - share * length), Radius = radius * length * t.lossyScale.z };
+        float mpu = Runner.MetersPerUnit * t.lossyScale.z;
+        Plugin.Log.LogInfo($"{_label} {key}: family average ({family}) - {share * 100f:F0} % of {length * mpu:F1} m behind the tip, start radius {radius * length * mpu:F2} m");
+        return p;
+    }
+
+    /// <summary>
+    /// To-do 125: where a built-in laser designator sits, for one whose mount is the game's Dummy (at the unit's origin): from the model
+    /// (ShapeCore.Designator: named sensor part -> glass window under the nose -> small part under the front body -> angled face of a
+    /// radar-less nose -> bump under the belly when the nose holds a radar), else the family average under the chin. Once per type.
+    /// </summary>
+    internal static bool DesignatorPoint(ObjectBase owner, out Vector3 world, out float radius)
+    {
+        world = default;
+        radius = 0f;
+        if (owner == null || !Plugin.ShapeRules.Value) return false;
+        Reset();
+        string key = (owner.ClassNameShort ?? owner.name) + "|designator";
+        if (!_designators.TryGetValue(key, out Point p))
+        {
+            List<MeshFilter> filters = Models.FiltersOf(owner);
+            if (filters == null || filters.Count == 0) return false;   // model not seen yet
+            string label = _label;
+            _label = "Designator point";
+            try { p = FindDesignator(owner, filters, key); }
+            catch (Exception e) { Plugin.LogOnce("radome-des-" + key, e); p = default; }
+            _label = label;
+            _designators[key] = p;
+        }
+        if (!p.Ok) return false;
+        world = owner.transform.TransformPoint(p.Local);
+        radius = p.Radius;
+        return true;
+    }
+
+    private static Point FindDesignator(ObjectBase owner, List<MeshFilter> filters, string key)
+    {
+        Transform t = owner.transform;
+        Matrix4x4 toUnit = t.worldToLocalMatrix;
+        List<MeshFilter> kept = ShapeParts(owner, filters, out int parts, out _);
+        bool locked = false;
+        foreach (MeshFilter mf in kept) if (!mf.sharedMesh.isReadable) locked = true;
+        ShapeModel sm = locked ? null : Model(kept, Models.GlassOf(owner), toUnit);
+        if (sm == null)
+            return FamilyFallback(owner, key + (locked ? " (locked model)" : " (no body)"), "chin", "designator chin");
+        ShapePick d = sm.Designator(WeaponsRadar(owner));
+        if (!d.Ok) d = sm.Family(d.Place == "nose" ? "designator nose" : "designator chin");
+        return Pick(d, sm, Runner.MetersPerUnit * t.lossyScale.z, t, key, $"{parts} parts");
+    }
+
+    // ---- tail radars ---------------------------------------------------------------------------------------------------------------
+
+    private static readonly Dictionary<string, Point> _tails = new Dictionary<string, Point>();
+
+    /// <summary>
+    /// A radar at the tail (tail-gun fire control or tail warning: Fan Tail, MD-9, AN/ALQ-153, Red Steer). Game data says which: the
+    /// game turns its mount backwards (MountRotation 0,180,0), or puts it in the rear quarter of the model. Not where: several mods
+    /// and base aircraft copy one MountPosition (Victor / Vulcan carry the Tu-16K's, off their own tails).
+    /// </summary>
+    internal static bool IsTailRadar(SensorSystem s, ObjectBase owner)
+    {
+        if (!(s is SensorSystemRadar) || owner == null) return false;
+        GameObject mount = s._mountObject;
+        if (mount != null && mount.transform != owner.transform && Vector3.Dot(mount.transform.forward, owner.transform.forward) < -0.5f) return true;
+        Vector3 at = mount != null && mount.transform != owner.transform ? mount.transform.position : s.SensorPosition;
+        float z = owner.transform.InverseTransformPoint(at).z;
+        // rear quarter, or up to 10 % of the length behind the tail (a copied position off a shorter model)
+        float rearQuarter = owner.transform.InverseTransformPoint(Models.SeekerPointOf(owner, 0.25f)).z;
+        float tailEnd = owner.transform.InverseTransformPoint(Models.SeekerPointOf(owner, 0f)).z;
+        return z < rearQuarter && z > tailEnd - 0.1f * (rearQuarter - tailEnd) / 0.25f;
+    }
+
+    /// <summary>
+    /// Where a tail radar sits, from the model (ShapeCore.Tail: a part named radar / turret / gun in the rear 15 % - on its top; else the
+    /// tail cone at the rear end of the body below the fin). No clear pick (locked model, no body): the game's own position when it is
+    /// inside the model, else the rear end of the model's centre line. Once per type.
+    /// </summary>
+    internal static bool TailPoint(SensorSystem s, ObjectBase owner, out Vector3 world, out float radius)
+    {
+        world = default;
+        radius = 0f;
+        if (owner == null || !Plugin.ShapeRules.Value) return false;
+        Reset();
+        string key = (owner.ClassNameShort ?? owner.name) + "|tail";
+        if (!_tails.TryGetValue(key, out Point p))
+        {
+            List<MeshFilter> filters = Models.FiltersOf(owner);
+            if (filters == null || filters.Count == 0) return false;   // model not seen yet
+            string label = _label;
+            _label = "Tail radar point";
+            try { p = FindTail(owner, filters, key); }
+            catch (Exception e) { Plugin.LogOnce("radome-tail-" + key, e); p = default; }
+            _label = label;
+            _tails[key] = p;
+        }
+        if (p.Ok)
+        {
+            world = owner.transform.TransformPoint(p.Local);
+            radius = p.Radius;
+            return true;
+        }
+        // no shape pick: the game's position if it is on the model, else the rear end of the centre line (3 % in from the tail)
+        float w = 0.5f * 0.05f * Models.WidthOf(owner);
+        world = Models.InBox(owner, s.SensorPosition, 0f) ? s.SensorPosition : Models.SeekerPointOf(owner, 0.03f);
+        radius = w;
+        return true;
+    }
+
+    private static Point FindTail(ObjectBase owner, List<MeshFilter> filters, string key)
+    {
+        Transform t = owner.transform;
+        Matrix4x4 toUnit = t.worldToLocalMatrix;
+        List<MeshFilter> kept = ShapeParts(owner, filters, out int parts, out _);
+        foreach (MeshFilter mf in kept)
+            if (!mf.sharedMesh.isReadable) { Plugin.Log.LogInfo($"{_label} {key}: locked model - the game's position or the rear end"); return default; }
+        ShapeModel sm = Model(kept, Models.GlassOf(owner), toUnit);
+        if (sm == null) { Plugin.Log.LogInfo($"{_label} {key}: no body - the game's position or the rear end"); return default; }
+        ShapePick tp = sm.Tail();
+        if (!tp.Ok) { Plugin.Log.LogInfo($"{_label} {key}: {tp.Rule} - the game's position or the rear end"); return default; }
+        return Pick(tp, sm, Runner.MetersPerUnit * t.lossyScale.z, t, key, $"{parts} parts");
     }
 
     // ---- silhouettes for locked models -----------------------------------------------------------------------------------------------

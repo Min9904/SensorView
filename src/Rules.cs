@@ -280,6 +280,7 @@ internal sealed class Rules : ISensorViewExtension
             case "sonar": return Style.Sonar;
             case "seeker": return Style.Seeker;
             case "datalink": return Style.Datalink;
+            case "radiocommand": case "radio": return Style.RadioCommand;
             case "warning": return Style.Warning;
         }
         string[] n = s.Split(',');

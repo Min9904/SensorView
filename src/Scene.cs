@@ -918,6 +918,10 @@ internal static partial class Scene
     private static Color ReceiveColor => Style.Receive;
     private static Color DatalinkColor => Style.Datalink;
 
+    /// <summary>Radio command from a ship / land unit: also the guiding radar's beam onto its missile (as before 2026-12-16). Off: only the
+    /// dashed RadioCommand line (user 2026-12-16: internal switch, no menu row / config entry).</summary>
+    private const bool RadioCommandBeam = false;
+
     /// <summary>
     /// What links a weapon to the rest of the world:
     ///  - guiding radar beam (green): on the target for semi-active homing and datalink missiles, on the missile for radio-command ones;
@@ -993,7 +997,8 @@ internal static partial class Scene
             // from the launcher (the group leader, also one promoted after the first died); not SensorSystem._targetObject - every missile
             // of a salvo sets it at launch, so it ends up on the last one fired, a wingman (from an aircraft - a Walleye II - the link is
             // drawn as a datalink line below, as the real datalink pod)
-            if (links && mcc != null && mcc.RequiresMissileTracking && FromLinkUnit(wb) && GuidedFromLauncher(wb) && !radar._baseObject.IsAirUnit && Truth.DatalinkOnly(radar) != true) Beam(radar, wb, RadarColor);
+            // (user 2026-12-16: the dashed RadioCommand line shows this link; the beam only with RadioCommandBeam = true - code only, no setting)
+            if (links && mcc != null && mcc.RequiresMissileTracking && (!mcc.IsRadioCommand || RadioCommandBeam) && FromLinkUnit(wb) && GuidedFromLauncher(wb) && !radar._baseObject.IsAirUnit && Truth.DatalinkOnly(radar) != true) Beam(radar, wb, RadarColor);
             // (a datalink missile draws no radar-to-target line, from ships too since 2026-10-26 - only the dashed line to the missile below)
             // exception TrackViaMissile (SensorViewExceptions.ini, e.g. every Top Dome): the guiding radar also tracks this missile while it
             // holds one of the radar's weapon channels - drawn here, with the weapon, so it follows the same fair-mode rules as the
@@ -1023,20 +1028,22 @@ internal static partial class Scene
             }
         }
 
-        // radio command from a ship: no dashed line (the radar's beam on the missile shows that link); from an aircraft: the dashed line instead
-        bool airCommand = mcc != null && mcc.IsRadioCommand && radar != null && radar._baseObject != null && radar._baseObject.IsAirUnit;
+        // radio command (user 2026-12-16, to-do 126): a dashed line in the RadioCommand colour from every guiding unit - ship, land unit or
+        // aircraft - to its missile, like the datalink line (a ship's radar beam on the missile, when the game makes the radar track it, stays)
+        bool command = mcc != null && mcc.IsRadioCommand && radar != null && radar._baseObject != null;
         // radio command from a system an addon calls datalink-only (e.g. the Satellite addon's stand-ins far above the sea): a datalink
         // line from it, no beam
         bool satCommand = mcc != null && mcc.IsRadioCommand && radar != null && Truth.DatalinkOnly(radar) == true;
-        if (links && mcc != null && (mcc.IsDatalink || mcc.IsWireGuided || airCommand || satCommand))
+        if (links && mcc != null && (mcc.IsDatalink || mcc.IsWireGuided || command || satCommand))
         {
             Vector3 end;
             ObjectBase guide = radar != null ? radar._baseObject : wb._launchPlatform;
             // where the link leaves the launcher: its datalink module when the guiding system is one (a guidance pod - the Walleye II's
-            // AN/AWW-9 on its pylon: Modules.TryPod), else radio command from an aircraft from the middle of its model, else the radar
+            // AN/AWW-9 on its pylon: Modules.TryPod), else the middle of the guiding unit's model (user 2026-12-16: simpler than the
+            // array face / dish it used to start from - Scene.UplinkStart, kept for reference)
             if (radar != null && Modules.TryPod(radar, out Vector3 podAt)) end = podAt;
-            else if (airCommand) end = Models.CenterOf(radar._baseObject);
-            else if (radar != null && radar._baseObject != null) end = UplinkStart(radar, wb);
+            else if (radar != null && radar._baseObject != null)
+                end = Models.CenterOf(radar._baseObject) + (Runner.DrawnShift.TryGetValue(radar._baseObject, out Vector3 dsh) ? dsh : Vector3.zero);
             else if (wb._launchPlatform != null) end = wb._launchPlatform.transform.position;
             else end = tail;
             if (guide == null || !LinkShown(wb) || !FromLinkUnit(wb) || (!mcc.IsWireGuided && !GuidedFromLauncher(wb))) { }
@@ -1052,9 +1059,9 @@ internal static partial class Scene
             else if (Runner.Bare.Contains(wb)) { }
             else
             {
-                Color dc = DatalinkColor;
+                Color dc = mcc.IsRadioCommand && !satCommand ? Style.RadioCommand : DatalinkColor;
                 float dl = 0.8f;
-                if (Truth.Filter(SensorViewShapeKind.Datalink, wb, wb, guide, radar, ref dc, ref dl))
+                if (Truth.Filter(mcc.IsRadioCommand && !satCommand ? SensorViewShapeKind.RadioCommand : SensorViewShapeKind.Datalink, wb, wb, guide, radar, ref dc, ref dl))
                     Dashed(end, tail, dc, dl, cam, wppScale, 2f, 1);   // datalink: twice as many, shorter dashes, fixed at the ship, flowing out to the missile
             }   // datalink: twice as many, shorter dashes, fixed at the ship, flowing out to the missile
         }

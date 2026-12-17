@@ -262,7 +262,7 @@ cones get their own colour, strength and shape through `FilterShape` and `CrossS
 | `bool? DatalinkOnly(radar)` | does this radar only carry a datalink | no beam on targets, only its line to the missile |
 
 `void FilterShape(SensorViewShape shape)` - every beam, cone and link just before it is drawn: `Kind` (RadarBeam, CiwsBeam,
-CommandBeam, TrackingCone, SearchCone, ReceiveCone, Datalink, Wire), `From`, `Weapon`, `Target` (links: the launcher / guiding
+CommandBeam, TrackingCone, SearchCone, ReceiveCone, Datalink, Wire, RadioCommand - the dashed radio-command line, since 2026-12-16), `From`, `Weapon`, `Target` (links: the launcher / guiding
 unit), `Radar`; set `Hidden`, or change `Color` / `Opacity`. Cosmetic only - it never changes what is true (labels, end markers,
 SensorViewInfo stay the same). The Mods tab marks modules that answer questions and those that filter.
 

@@ -3434,7 +3434,7 @@ internal static class Style
 {
     internal static Color Background, Grid, Ring;
     internal static Color Own, Friendly, Hostile, Neutral, Unknown;
-    internal static Color TowedArray, Vds, TowedCable, TowedDecoy;
+    internal static Color TowedArray, Vds, TowedCable, TowedDecoy, RadioCommand;
     internal static Color Radar, Sonar, Seeker, Receive, Datalink, Lost, Countermeasure, Spoofed, Explosion, Dud, Wake, Shell, GuidedShell, Ciws, Destroyed, Swarm, Buoy, Laser, Splash, Mine, Jamming, Survivors, Mad, Fire, Alert, Surfaced, Warning, Terrain, TerrainGrid;
 
     private static ConfigFile _file;
@@ -3457,7 +3457,8 @@ internal static class Style
         Bind("Sensors", "Sonar", "4DA6FF", "Active sonar rings and sonar seeker cones.", 9);
         Bind("Sensors", "InfraredSeeker", "FFBF33", "Infra-red, TV and laser seeker cones.", 10);
         Bind("Sensors", "SemiActiveReceiveLink", "FFE14D", "Receive cones of illuminated seekers (semi-active radar / laser): from the target into the seeker head (yellow).", 11);
-        Bind("Sensors", "Datalink", "BFE6FF", "Dashed datalink / radio-command link and solid wire from the missile tail.", 12);
+        Bind("Sensors", "Datalink", "BFE6FF", "Dashed datalink link and solid wire from the missile tail.", 12);
+        Bind("Sensors", "RadioCommand", "59FF8C", "Dashed radio-command link from the guiding unit to its missile (SS-N-14, SA-N-1/3/4, SA-2, Walleye II ...).", 41);
         Bind("Sensors", "LostLink", "999999", "(not drawn any more: a lost link is simply not shown).", 13);
         Bind("Contacts", "Countermeasure", "FFF000", "Chaff, decoys and noisemakers: circle and label.", 14);
         Bind("Sensors", "Spoofed", "FF8C1A", "End marker of a weapon that was decoyed.", 15);
@@ -3573,6 +3574,7 @@ internal static class Style
                 case 38: Vds = c; break;
                 case 39: TowedCable = c; break;
                 case 40: TowedDecoy = c; break;
+                case 41: RadioCommand = c; break;
             }
         }
         Background.a = 1f;
