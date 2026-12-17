@@ -8,6 +8,28 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
+## 2026-12-17 - Strict fair mode, the third balance tier (to-do 120; installed 2026-12-17 10:07, Release, not seen in game)
+
+User 2026-12-17: "make fair modes". Strict fair = no more than the game's own map and 3D view show (less or equal); own units keep
+everything, every enemy is "just there as a label" and the player relies on the game for the rest.
+- **[Visibility] Mode = Strict** (new value next to Everything / PlayerTracks). Menu: new row "Strict fair" under "Show all units,
+  enemy". The game's Hide Unidentified In 3D turned on (or found on at mission start) switches to Strict and remembers the old mode in
+  **[Visibility] StrictReturn**; turned off goes back (Fair when none). Only on a change, so another mode can still be picked meanwhile.
+- Who: own units = everything; identified allies and neutrals (the game's real side, never the manual mark) = the fair-mode rules;
+  everything else (enemy, anything unidentified) = label only (Runner.StrictOutsider, Contact.LabelOnly, Runner.LabelOnly).
+- Label only: its name (identified class, else the track number) at the map's position, nothing else - no model, symbol, needle,
+  velocity vector, drop line, trail, beams, cones, routes, capture lines, module shapes (pings, fires), end X; a submarine's label sits
+  on the surface (the map gives no depth). Its countermeasures, wakes, gun rounds, blasts and bearing fans are not drawn.
+- Not drawn in Strict at all: weapons your side does not track (the "crew sees them" weapons at own aircraft, every anti-air missile,
+  whole missile groups from one member, the bare missile at the spectated unit, nearby untracked anti-ship models).
+- Your own things: beams, seeker cones, laser beams, jammer wedges and search cones aimed at an outsider end where its label is,
+  nothing for an untracked one (Scene.LinkEnd now covers it); no capture line to another side's decoy; no wake-homer lock ring on
+  another side's wake. Labels lose time to impact, decoyed, jammed, target lost, CIWS wreck, notching and the ExtendedGuidance state
+  (LabelFields.StrictHidden). End marks keep only your weapon's own failures (launch / seeker failed, guidance lost) and "hit <name as
+  the map knows it>"; no "decoyed / missed / jammed / shot down by <enemy>".
+- Fix found on the way: LabelLines.RemoveRange left the line kinds out of step (the bare-missile path used it).
+- Notes section 256.
+
 ## 2026-12-16 (afternoon) - To-do 125: sensor points from the model's shape (installed 2026-12-16 13:27, Release, branch shape-125, not seen in game)
 
 Rules built offline in the private shape125 repo (cloud session + this one) and checked against the harvested game models; the C# of

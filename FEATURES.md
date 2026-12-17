@@ -140,6 +140,12 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 
 - **Fair mode** (`PlayerTracks`): only own units and what your side's plotting table holds; **Everything**: every object —
   **[Visibility] Mode** (installed: `Everything`) — Runner.Collect.
+- **Strict fair** (`Strict`, 2026-12-17, to-do 120): no more than the game's map / 3D view show. Own units everything; identified
+  allies and neutrals the fair rules; every other contact only its name label at the map's position (no model, symbol, vector, beams,
+  trails, end X ...); own beams / cones / lasers / jammers end on that label; own labels and end marks without truth-only values
+  (time to impact, decoyed, jammed, why it missed). Menu row "Strict fair"; the game's Hide Unidentified In 3D switches it on / off
+  (**[Visibility] StrictReturn** holds the mode to go back to) — Runner.StrictOutsider, FollowHideOption, Contact.LabelOnly;
+  LabelFields.StrictHidden; Scene.LinkEnd.
 - Horizon limit (a switch of "Show all units, enemy", listed only while that is on and reset to on when it is turned off; never in fair mode): a contact must be inside the camera's horizon plus its own (3 nm floor); no limit while the camera is under
   water; since 2026-10-26 only with Show all units on (fair mode draws your side's tracks wherever they are) — **[Visibility] HorizonLimit**
   — Plugin.Horizon, Runner.WithinHorizon, HorizonMeters.

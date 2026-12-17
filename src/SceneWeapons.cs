@@ -506,8 +506,13 @@ internal static partial class Scene
             if (ecm._ecm?._ep != null)
             {
                 if (DrawLog.On) DrawLog.Tag($"{DrawLog.Name(ecm._baseObject)} jammer {ecm._systemName} on {DrawLog.Name(ecm._associatedTarget)}", "Jamming");
+                Vector3 jamAt = ecm._associatedTarget != null ? ecm._associatedTarget.transform.position : default;
+                // (strict fair: aimed at where its track is drawn, nothing at an untracked one)
                 if (ecm._associatedTarget != null && !ecm._associatedTarget.IsDestroyed)
-                    JamWedge(from, ecm._associatedTarget.transform.position, ecm._ecm._ep._jamConeFov * 0.5f, ecm._ecm._ep._maxRange);
+                {
+                    if (LinkEnd(ecm._associatedTarget, ref jamAt))
+                        JamWedge(from, jamAt, ecm._ecm._ep._jamConeFov * 0.5f, ecm._ecm._ep._maxRange);
+                }
                 else if (ecm._geoPositionTargeted)
                     JamWedge(from, ecm._associatedTargetPosition.ToUnity(), ecm._ecm._ep._jamConeFov * 0.5f, ecm._ecm._ep._maxRange);
             }
@@ -578,6 +583,7 @@ internal static partial class Scene
     private static void LaserBeam(SensorSystemLaserDesignator laser, Vector3 from, ObjectBase target, Camera cam, float wppScale)
     {
         Vector3 spot = target.transform.position;
+        if (!LinkEnd(target, ref spot)) return;   // strict fair: to where its track is drawn, none to an untracked one
         bool lit = true;
         // initiating = true for a target the designator points at but does not hold in a channel yet: with false the game's test
         // answers "no" for it before checking anything, and the beam was drawn red whatever the truth (found 2026-11-11, to-do 32)

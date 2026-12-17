@@ -33,6 +33,7 @@ internal sealed class LabelLines : List<(string text, Color col)>
     internal new void Add((string text, Color col) line) { base.Add(line); Kinds.Add("mod"); }
     internal void Insert(int i, string kind, (string text, Color col) line) { base.Insert(i, line); Kinds.Insert(i, kind); }
     internal new void RemoveAt(int i) { base.RemoveAt(i); Kinds.RemoveAt(i); }
+    internal new void RemoveRange(int i, int n) { base.RemoveRange(i, n); Kinds.RemoveRange(i, n); }
     internal new void Clear() { base.Clear(); Kinds.Clear(); }
 }
 
@@ -478,11 +479,20 @@ internal static class Extensions
         }
     }
 
+    private static readonly List<Contact> _drawable = new List<Contact>();
+
     internal static void Draw(Camera cam, List<Contact> contacts)
     {
         if (!Active) return;
         _canvas.Camera = cam;
         _canvas.Contacts = contacts;
+        if (Plugin.Strict)
+        {
+            // strict fair: modules draw nothing for a label-only contact (Contact.LabelOnly)
+            _drawable.Clear();
+            foreach (Contact c in contacts) if (!c.LabelOnly) _drawable.Add(c);
+            _canvas.Contacts = _drawable;
+        }
         bool dbg = ExtDebug.On;
         foreach (Entry e in Snap())
         {

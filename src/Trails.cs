@@ -45,7 +45,7 @@ internal static class Trails
     }
 
     private static bool HasTrail(Contact c) =>
-        c.Obj != null && (!c.IsCountermeasure || TrailedCountermeasure(c)) && !c.IsBuoy && !c.IsMine && !c.IsSurvivor && !c.Dead && !c.Bare;
+        c.Obj != null && (!c.IsCountermeasure || TrailedCountermeasure(c)) && !c.IsBuoy && !c.IsMine && !c.IsSurvivor && !c.Dead && !c.Bare && !c.LabelOnly;
 
     /// <summary>Notes this frame's drawn positions and, with Trails on, draws the trails. Opens and closes its own GL.LINES.</summary>
     internal static void Draw(List<Contact> contacts)

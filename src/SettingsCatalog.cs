@@ -247,11 +247,19 @@ internal static class SettingsCatalog
             if (!v) Plugin.HorizonLimit.Value = true;   // as the old panel: turning it off puts the horizon limit back on
         }, "On: every unit and weapon in the mission at its true position. Off (fair mode): only what your side has tracked, where " +
            "your sensors put it.");
+        Custom("Strict fair", () => Plugin.Strict, v =>
+        {
+            Plugin.Visibility.Value = v ? Plugin.VisibilityMode.Strict : Plugin.VisibilityMode.PlayerTracks;
+        }, "No more than the game's own map and 3D view show. Your own units keep everything; identified allies and neutrals keep the " +
+           "fair-mode rules; every other contact is only its name at the map's position - no model, symbol, beams, cones, lines or end " +
+           "marks - and your own weapons' labels and end marks lose what only the truth knows (time to impact, decoyed, jammed, why it " +
+           "missed). The game's Hide unidentified in 3D switches it on and off too.");
         Add("Horizon limit", Plugin.HorizonLimit, visible: () => Plugin.AllUnits);
         Num("Draw distance (nm, 0 = no limit)", Plugin.DrawDistanceNm, 0f, 300f, 5f);
         All[All.Count - 1].Unit = Units.Q.Distance;
         Custom("Hide unidentified in 3D (game option)", () => Runner.HideOption, Runner.SetHideOption,
-            "The game's own option (Options > Gameplay): unidentified contacts are not drawn in 3D. In fair mode Sensor View follows it.");
+            "The game's own option (Options > Gameplay): unidentified contacts are not drawn in 3D. Turning it on switches Sensor View to " +
+            "strict fair; turning it off goes back to the mode it was in.");
         Section("Sound");
         Add("Keep sound when zoomed out", Plugin.KeepSoundZoomedOut);
         // stored in metres, shown in feet like every height and short distance (to-do 69 made the unit switchable)

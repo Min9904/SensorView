@@ -246,9 +246,10 @@ internal static partial class Scene
         bool everything = Plugin.AllUnits;
         foreach (Contact c in contacts)
         {
-            if (!(c.Obj is WeaponBase w) || c.IsCountermeasure || c.Dead || c.IsBuoy || c.IsMine) continue;
+            if (!(c.Obj is WeaponBase w) || c.IsCountermeasure || c.Dead || c.IsBuoy || c.IsMine || c.LabelOnly) continue;
             ObjectBase cm = CapturedBy(w);
-            if (cm == null || cm.IsDestroyed || !(everything || c.Own || _cmShown.Contains(cm))) continue;
+            // (strict fair: not your weapon chasing another side's decoy either - the game does not say it was decoyed)
+            if (cm == null || cm.IsDestroyed || !(everything || (c.Own && !Plugin.Strict) || _cmShown.Contains(cm))) continue;
             if (!LookSettings.DecoyCaptureLines.Of(Cats.Of(cm))) continue;   // the decoy's countermeasures section
             Vector3 from = Models.NoseOf(w), to = cm.transform.position;
             Dashed(from, to, Style.Spoofed, 0.9f, cam, wppScale, 1.2f, 1);

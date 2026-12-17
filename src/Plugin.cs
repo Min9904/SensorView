@@ -17,7 +17,7 @@ internal static class Plugin
 
     internal static ManualLogSource Log = BepInEx.Logging.Logger.CreateLogSource("SensorView");
 
-    internal enum VisibilityMode { Everything, PlayerTracks }
+    internal enum VisibilityMode { Everything, PlayerTracks, Strict }
     internal enum RingScope { Selected, Own, All }
 
     internal static ConfigEntry<bool> Enabled, ShowButton, StartOn, HybridView, ShowLabels, ShowGrid, ShowVelocity, ShowDropLines, SeabedColumns, ShowOwnUnits;
@@ -51,6 +51,19 @@ internal static class Plugin
 
     /// <summary>"Show all units" on (Everything): every unit and weapon at its true position; off = fair mode.</summary>
     internal static bool AllUnits => Visibility.Value == VisibilityMode.Everything;
+
+    /// <summary>Fair or Strict fair: only what your side has tracked (every former "PlayerTracks" test).</summary>
+    internal static bool Fair => Visibility.Value != VisibilityMode.Everything;
+
+    /// <summary>
+    /// Strict fair (to-do 120, user 2026-12-17): no more than the game's map or its 3D view would show. Own units keep everything;
+    /// identified allies and neutrals the fair-mode rules; every other contact (enemy, unidentified) is a name label at the map's
+    /// position and nothing else (Runner.StrictOutsider, Contact.LabelOnly).
+    /// </summary>
+    internal static bool Strict => Visibility.Value == VisibilityMode.Strict;
+
+    /// <summary>The mode to go back to when the game's Hide Unidentified In 3D is turned off again (Runner.FollowHideOption).</summary>
+    internal static ConfigEntry<string> StrictReturn;
 
     /// <summary>"Full mode" on: none of the focus-only limits (routes, links, cavitation, seabed columns, wakes, destroyed units fading);
     /// separate from Show all units - in fair mode the fair rule still decides what may be seen.</summary>
@@ -458,7 +471,12 @@ internal static class Plugin
         Visibility = config.Bind("Visibility", "Mode", VisibilityMode.Everything,
             "Everything = every unit and weapon in the mission at its true position (like War Thunder's sensor view). " +
             "PlayerTracks = fair play: only what your own side's plotting table has tracked, at the position your sensors estimate " +
-            "(identified class names only once identified; beams only for your own units).");
+            "(identified class names only once identified; beams only for your own units). " +
+            "Strict = strict fair: no more than the game's own map and 3D view show - your own units keep everything, identified allies " +
+            "and neutrals the fair rules, every other contact is only its name at the map's position. The game's Hide Unidentified In 3D " +
+            "switches to Strict while it is on (and back when it is turned off).");
+        StrictReturn = config.Bind("Visibility", "StrictReturn", "",
+            "Set by Sensor View: the mode it was in when the game's Hide Unidentified In 3D switched it to Strict (empty = Fair).");
         MapContacts = config.Bind("Visibility", "MapContacts", true,
             "Fair mode: identified tracks and tracks with a precise fix (radar / visual) are drawn where they really are; an unidentified track whose " +
             "position is only estimated is drawn with a DASHED symbol at the map's position (moves when the minimap does), as military symbols mark a " +

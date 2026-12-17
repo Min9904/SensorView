@@ -52,6 +52,11 @@ internal struct Contact
     /// (user 2026-12-07).
     /// </summary>
     internal bool Bare;
+    /// <summary>
+    /// Strict fair, a contact that is not yours and not an identified ally or neutral (Runner.StrictOutsider): its name label at the
+    /// map's position and nothing else - no model, symbol, needle, vector, drop line, trail, beams, cones, routes or end X (to-do 120).
+    /// </summary>
+    internal bool LabelOnly;
 }
 
 /// <summary>Where a fair-mode track is drawn and how sure that is (see Contact.Place).</summary>
@@ -164,6 +169,8 @@ internal sealed class Runner : MonoBehaviour
                 Problems.MissionStart();   // one short note under the main button when anything is off (to-do 78)
             }
             Relocation.Ensure();   // joins the game's world-move event of each mission (bug list 2026-11-12 #1)
+            try { FollowHideOption(); }   // the game's Hide Unidentified In 3D switches strict fair on and off (to-do 120)
+            catch (Exception e) { Plugin.LogOnce("strict-follow", e); }
             if (Plugin.DebugCommands.Value) PollDebugCommands();   // only when asked for (bug list 2026-11-12 #34: ran in every game)
             if (!Plugin.Active)
             {
@@ -527,6 +534,7 @@ internal sealed class Runner : MonoBehaviour
         Lines.Clear();
         Imprecise.Clear();
         Bare.Clear();
+        LabelOnly.Clear();
         Collected.Clear();
         DrawnShift.Clear();
         _seenGroups.Clear();
@@ -615,6 +623,7 @@ internal sealed class Runner : MonoBehaviour
                     var fan = v.BearingFan;
                     if (fan != null)
                     {
+                        if (StrictOutsider(obj)) continue;   // strict fair: no position, so no label - and nothing else is drawn
                         AddFan(v, fan, us);
                         continue;
                     }
@@ -647,7 +656,8 @@ internal sealed class Runner : MonoBehaviour
                 }
             }
             // weapons going for one of your aircraft: the crew sees them coming even when the side has no track on them
-            if ((Plugin.ShowOtherWeapons.Value || Plugin.ShowWeaponsAtUs.Value) && Singleton<ObjectsManager>.InstanceExists())
+            // (not in strict fair: only tracked weapons, as the game's map shows them)
+            if (!Plugin.Strict && (Plugin.ShowOtherWeapons.Value || Plugin.ShowWeaponsAtUs.Value) && Singleton<ObjectsManager>.InstanceExists())
             {
                 Vector3 eye = _camera != null ? _camera.transform.position : (CameraManager.Main != null ? CameraManager.Main.transform.position : Vector3.zero);
                 foreach (WeaponBase w in Singleton<ObjectsManager>.Instance._listOfAllWeapons)
@@ -773,6 +783,16 @@ internal sealed class Runner : MonoBehaviour
         c.Layout = Layouts.For(type, c.Obj);
         c.Layout?.Render(LF, Lines);
         if (Lines.Count > c.LineStart) Extensions.Label(c.Obj, c.Obj is WeaponBase, c.Own || Plugin.AllUnits, false, Lines, c.LineStart);
+        if (!c.Own && StrictOutsider(c.Obj))
+        {
+            // strict fair: an outsider's sonobuoy, mine, survivors: the name only, nothing else (Contact.LabelOnly)
+            bool hadLabel = Lines.Count > c.LineStart;
+            if (hadLabel) Lines.RemoveRange(c.LineStart, Lines.Count - c.LineStart);
+            if (hadLabel && !string.IsNullOrEmpty(c.Line1)) Lines.Add("name", (c.Line1, default));
+            c.LabelOnly = true;
+            c.HasAux = false;
+            LabelOnly.Add(c.Obj);
+        }
         c.LineCount = Lines.Count - c.LineStart;
         _contacts.Add(c);
         if (c.Obj != null) Collected.Add(c.Obj);
@@ -796,8 +816,11 @@ internal sealed class Runner : MonoBehaviour
         if (obj is LaunchTransient) return;
         WeaponBase weapon = obj as WeaponBase;
         bool isWeapon = weapon != null;
+        // strict fair: not yours, not an identified ally or neutral - its name at the map's position, nothing else (Contact.LabelOnly)
+        bool labelOnly = StrictOutsider(obj);
         if (IsCountermeasureType(obj))
         {
+            if (labelOnly) return;   // another side's chaff, flares, decoys: the game's own effect only
             if (!Plugin.CountermeasuresBy.On(Cats.Of(obj)) || !(own ? Plugin.ShowOwnWeapons.Value : Plugin.ShowOtherWeapons.Value)) return;
             if (obj is Noisemaker towed && towed._isTowedDecoy)
             {
@@ -945,6 +968,8 @@ internal sealed class Runner : MonoBehaviour
             }
         }
         else if (!own && domain == 2 && pos.y > 0f) pos.y = 0f;
+        // strict fair: the map gives no depth - an outsider under water is labelled on the surface above its track
+        if (labelOnly && domain == 2) pos.y = 0f;
         bool dead = obj.IsDestroyed;
         if (dead && !isWeapon && GoneLongDead(obj)) return;
 
@@ -1174,9 +1199,19 @@ internal sealed class Runner : MonoBehaviour
         bool bare = _addBare;
         if (bare && Lines.Count > start) Lines.RemoveRange(start, Lines.Count - start);   // no label at all
         if (bare) Bare.Add(obj);
+        if (labelOnly)
+        {
+            // strict fair: the name only (identified class, else the track number - as the map writes it), whatever the layout
+            bool hadLabel = Lines.Count > start;
+            if (hadLabel) Lines.RemoveRange(start, Lines.Count - start);
+            if (hadLabel && !string.IsNullOrEmpty(line1)) Lines.Add("name", (line1, default));
+            LabelOnly.Add(obj);
+            // whatever of yours ends on it ends where its label is (Scene.LinkEnd)
+            DrawnShift[obj] = pos - obj.transform.position;
+        }
         _contacts.Add(new Contact
         {
-            Pos = pos, Vel = vel, Color = color, Domain = domain, Own = own, Live = live, Identified = identified, Bare = bare,
+            Pos = pos, Vel = vel, Color = color, Domain = domain, Own = own, Live = live, Identified = identified, Bare = bare, LabelOnly = labelOnly,
             Selected = selected, IsWeapon = isWeapon, Line1 = bare ? null : line1, Obj = obj, Dead = dead, IsSurvivor = raft,
             Rel = own ? RelationsState.Friendly : rel,
             LineStart = start, LineCount = Lines.Count - start, Cavitating = cavitating, Knows = knows, Heard = heard,
@@ -1267,7 +1302,7 @@ internal sealed class Runner : MonoBehaviour
             {
                 LF.Flag("seekeron", m._seeker != null && m._seeker.isActive() && m._ap._guidanceType != AmmunitionParameters.GuidanceType.None, S.SeekerOn);
                 // with ExtendedGuidance: its own state (SARH track, ARH coast / notch (4s), Chaff track ...) - it decides the guidance
-                if (Truth.GuidanceState(m) is string eg) LF.Set("guidance", eg, Truth.GuidanceColour(m, eg));   // an addon's (e.g. ExtendedGuidance's)
+                if (!Plugin.Strict && Truth.GuidanceState(m) is string eg) LF.Set("guidance", eg, Truth.GuidanceColour(m, eg));   // an addon's (e.g. ExtendedGuidance's)
                 else if (NoLinkShown(m)) LF.Set("guidance", NoLinkText(m), Style.Warning);
                 else if (GuidanceText(m, out bool wireOut) is string guide) LF.Set("guidance", guide, wireOut ? Style.Warning : default);
                 LF.Flag("unknownguidance", Unknown.Of(m), S.GuideUnknown);   // to-do 76: the line below the status
@@ -1958,7 +1993,7 @@ internal sealed class Runner : MonoBehaviour
     {
         _wakeTargets.Clear();
         if (!Plugin.ShowWakeBubbles.Value || !Singleton<ObjectsManager>.InstanceExists()) return;
-        bool fair = Plugin.Visibility.Value == Plugin.VisibilityMode.PlayerTracks;
+        bool fair = Plugin.Fair;
         _homersSeen.Clear();
         foreach (WeaponBase w in Singleton<ObjectsManager>.Instance._listOfAllWeapons)
         {
@@ -2005,6 +2040,7 @@ internal sealed class Runner : MonoBehaviour
             if (bubble == null || bubble.IsDestroyed || bubble._launchPlatform == null || !bubble.gameObject.activeInHierarchy) continue;
             ObjectBase ship = bubble._launchPlatform;
             if (fair && ship._taskforce != us && table.VehicleForObject(ship) == null) continue;
+            if (StrictOutsider(ship)) continue;   // strict fair: an enemy's wake is the game's own, not ours
             CollectWake(bubble);
         }
     }
@@ -2267,6 +2303,7 @@ internal sealed class Runner : MonoBehaviour
     {
         Taskforce us = Globals._playerTaskforce;
         if (o == null || us == null) return false;
+        if (StrictOutsider(o)) return false;   // strict fair: its own contact is a bare label, nothing of it is drawn
         return o._taskforce == us || us.PlottingTable?.VehicleForObject(o) != null || o is WeaponBase w && (AtOwnAircraft(w, us) || AntiAirShown(w))
                || o is Missile gm && gm._missileGroup != null && _seenGroups.ContainsKey(gm._missileGroup);
     }
@@ -2278,7 +2315,7 @@ internal sealed class Runner : MonoBehaviour
     internal static bool HideOption => Singleton<OptionsManager>.InstanceExists() && Singleton<OptionsManager>.Instance.HideUnidentifiedIn3D;
 
     /// <summary>Fair mode with the game hiding unidentified things in 3D.</summary>
-    internal static bool HideActive => Plugin.Visibility.Value == Plugin.VisibilityMode.PlayerTracks && HideOption;
+    internal static bool HideActive => Plugin.Fair && HideOption || Plugin.Strict;
 
     /// <summary>
     /// A unit the game hides in 3D right now (ObjectsManager's rule: a unit of another side, not destroyed, that your side has not
@@ -2286,10 +2323,58 @@ internal sealed class Runner : MonoBehaviour
     /// </summary>
     internal static bool HiddenUnit(ObjectBase o)
     {
+        if (StrictOutsider(o)) return true;   // strict fair: nothing of it but its label (Contact.LabelOnly)
         if (!HideActive || o == null || !o.isUnit() || o.IsDestroyed) return false;
         Taskforce us = Globals._playerTaskforce;
         if (us == null || o._taskforce == us) return false;
         return !(us.PlottingTable?.VehicleForObject(o)?.Identified.Value ?? false);
+    }
+
+    /// <summary>
+    /// Strict fair (to-do 120): not yours and not an identified ally or neutral - by the game's real side, only once identified, never
+    /// the player's manual mark. Such a contact is a name label only (Contact.LabelOnly); nothing else of it or aimed at it is drawn
+    /// past where its track is drawn.
+    /// </summary>
+    internal static bool StrictOutsider(ObjectBase o)
+    {
+        if (!Plugin.Strict || o == null) return false;
+        Taskforce us = Globals._playerTaskforce;
+        if (us == null || o._taskforce == us) return false;
+        if (!(us.PlottingTable?.VehicleForObject(o)?.Identified.Value ?? false)) return true;
+        RelationsState r = us.RelationshipTo(o._taskforce);
+        return r != RelationsState.Friendly && r != RelationsState.Neutral;
+    }
+
+    /// <summary>This frame's strict-fair label-only contacts (Contact.LabelOnly).</summary>
+    internal static readonly HashSet<ObjectBase> LabelOnly = new HashSet<ObjectBase>();
+
+    private static bool? _lastHideOption;
+
+    /// <summary>
+    /// The game's Hide Unidentified In 3D turned on (or found on at start): Sensor View goes to Strict fair and remembers the mode it
+    /// was in; turned off: back to that mode (Fair when none). Only on a change, so the menu can still pick another mode meanwhile.
+    /// </summary>
+    internal static void FollowHideOption()
+    {
+        if (!Singleton<OptionsManager>.InstanceExists()) return;
+        bool on = HideOption;
+        if (_lastHideOption == on) return;
+        bool first = _lastHideOption == null;
+        _lastHideOption = on;
+        if (on && !Plugin.Strict)
+        {
+            Plugin.StrictReturn.Value = Plugin.Visibility.Value.ToString();
+            Plugin.Visibility.Value = Plugin.VisibilityMode.Strict;
+            Plugin.Log.LogInfo("Hide Unidentified In 3D is on: strict fair mode");
+        }
+        else if (!on && !first && Plugin.Strict)
+        {
+            Plugin.VisibilityMode back = Plugin.VisibilityMode.PlayerTracks;
+            if (System.Enum.TryParse(Plugin.StrictReturn.Value, out Plugin.VisibilityMode saved) && saved != Plugin.VisibilityMode.Strict) back = saved;
+            Plugin.Visibility.Value = back;
+            Plugin.StrictReturn.Value = "";
+            Plugin.Log.LogInfo("Hide Unidentified In 3D is off: back to " + back);
+        }
     }
 
     /// <summary>Objects drawn as contacts this frame (a hidden unit's stand-in exists only then).</summary>
@@ -2412,6 +2497,7 @@ internal sealed class Runner : MonoBehaviour
         internal string EgCause;   // ExtendedGuidance's track loss cause on the last collect (notch, clutter ...), null while tracking
         internal bool Own, AtUs;   // your side's; another side's aimed at your side (for the weapon filters)
         internal bool Bare;        // last collected as a Bare contact (fair mode, untracked missile at the spectated unit): no end X
+        internal bool LabelOnly;   // last collected as a strict-fair outsider (Contact.LabelOnly): no end X, no module event
         internal float Fuel, FuelBurn;   // percent left, and percent used per collect (a weapon is destroyed the frame its fuel goes below 0)
         internal WeaponBase.FlightStage Stage;
         internal string Name;
@@ -2494,6 +2580,7 @@ internal sealed class Runner : MonoBehaviour
         s.Own = w._taskforce == us;
         s.AtUs = !s.Own && AimedAtUs(w, us);
         s.Bare = _addBare;
+        s.LabelOnly = StrictOutsider(w);
         s.Color = color;
         s.Frame = Time.frameCount;
     }
@@ -2535,13 +2622,14 @@ internal sealed class Runner : MonoBehaviour
         Vector3 endPos = default;
         bool haveEnd = !ReferenceEquals(key, null) && Explosions.EndPos.TryGetValue(key, out endPos);
         if (!ReferenceEquals(key, null)) Explosions.EndPos.Remove(key);
+        if (s.LabelOnly) return;   // strict fair: another side's weapon ends unseen - the game's own effects show it
         bool markerOn = !s.Bare && Features.Ours(Feature.EndMarkers) && Plugin.EndMarkersBy.On(Cats.Of(weapon)) &&
                         (s.Own ? Plugin.ShowOwnWeapons.Value : s.AtUs ? Plugin.ShowWeaponsAtUs.Value : Plugin.ShowOtherWeapons.Value);
         bool tell = Extensions.WantsEvents;   // modules hear of every end the player may know of, with or without a marker
         if (!markerOn && !tell) return;
         Taskforce us = Globals._playerTaskforce;
         // (a destroyed weapon's Unity object already compares equal to null: test the reference)
-        if (Plugin.Visibility.Value == Plugin.VisibilityMode.PlayerTracks && !seenAtEnd && !ReferenceEquals(weapon, null) && weapon._taskforce != us)
+        if (Plugin.Fair && !seenAtEnd && !ReferenceEquals(weapon, null) && weapon._taskforce != us)
         {
             bool hitOurs = false;
             if (o != null) foreach (ObjectBase h in o.Hits) if (!ReferenceEquals(h, null) && h._taskforce == us) { hitOurs = true; break; }
@@ -2620,7 +2708,7 @@ internal sealed class Runner : MonoBehaviour
             if (o.Kills > 0 && !ReferenceEquals(o.Downed, null))
                 return More((o.Downed is Torpedo ? S.EndDestroyedWeapon : S.EndShotDownWeapon).F(HitName(o.Downed)), o.Kills);
             if (o.Killed)
-                return string.IsNullOrEmpty(o.KillerName) ? (underwater ? S.EndDestroyed : S.EndShotDown).T
+                return string.IsNullOrEmpty(o.KillerName) || Plugin.Strict ? (underwater ? S.EndDestroyed : S.EndShotDown).T
                                                           : (underwater ? S.EndDestroyedBy : S.EndShotDownBy).F(o.KillerName);
         }
         if (end == "external") return (underwater ? S.EndDestroyed : S.EndShotDown).T;
@@ -2643,8 +2731,14 @@ internal sealed class Runner : MonoBehaviour
             string link = Ends.LinkLossReason(w);
             why = link == null ? S.EndGuidanceLost.T : S.EndGuidanceLostWhy.F(link);
         }
+        // strict fair: none of the above but your own weapon's failures - why it missed, decoys and jamming are not shown by the game
+        if (Plugin.Strict)
+        {
+            _decoyedEnd = false;
+            why = s.LaunchFail ? S.EndLaunchFailed.T : s.SeekerFail ? S.EndSeekerFailed.T : s.Lost ? S.EndGuidanceLost.T : null;
+        }
         // ExtendedGuidance had lost the track when it ended: why (notch, clutter, jamming ...)
-        if (s.EgCause != null && !egCauseUsed && !s.LaunchFail && !s.SeekerFail) why = why == null ? S.EndTrackLost.F(s.EgCause) : S.EndWhyCause.F(why, s.EgCause);
+        if (s.EgCause != null && !egCauseUsed && !Plugin.Strict && !s.LaunchFail && !s.SeekerFail) why = why == null ? S.EndTrackLost.F(s.EgCause) : S.EndWhyCause.F(why, s.EgCause);
         if ((!ReferenceEquals(w, null) && w._isCiwsWreck) || s.CiwsWreck) why = why == null ? S.EndCiwsWreck.T : S.EndCiwsWreckAnd.F(why);
 
         // how it ended

@@ -70,7 +70,7 @@ internal static class Models
             Contact c = contacts[i];
             // With fair play on, only own units are drawn where they really are; a track's symbol sits at the estimated position, a model could not.
             // fair play: identified tracks are drawn at the position the sensors estimate (the model's heading is still the real one)
-            if (c.Obj == null) continue;
+            if (c.Obj == null || c.LabelOnly) continue;   // strict fair: no model, the game's own 3D view decides
             if (c.IsCountermeasure)
             {
                 // noisemakers and sea decoys: their own model, yellow, see-through and glowing (to-do 123, user 2026-12-15); chaff has

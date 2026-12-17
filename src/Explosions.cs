@@ -64,7 +64,7 @@ internal static class Explosions
                 : platform != null ? Cats.Mount(platform, Role.Gun) : new Cat(Kind.Other, Role.Ssm);
         if (!Runner.On || !Plugin.ExplosionsBy.On(cat) || radius <= 0f || NotAMunition(weapon)) return;
         // fair play: the weapon is yours or tracked, or (shells) the gun that fired it is yours or tracked
-        if (Plugin.Visibility.Value == Plugin.VisibilityMode.PlayerTracks)
+        if (Plugin.Fair)
         {
             Taskforce us = Globals._playerTaskforce;
             bool seen = weapon != null
@@ -127,7 +127,7 @@ internal static class Explosions
     internal static void AddRoundEnd(Vector3 pos, bool sea, ObjectBase platform)
     {
         if (!Runner.On || platform == null || !Plugin.ExplosionsBy.On(Cats.Mount(platform, Role.Gun))) return;   // CIWS rounds: guns
-        if (Plugin.Visibility.Value == Plugin.VisibilityMode.PlayerTracks && platform._taskforce != Globals._playerTaskforce && !Runner.Visible(platform)) return;
+        if (Plugin.Fair && platform._taskforce != Globals._playerTaskforce && !Runner.Visible(platform)) return;
         if (Runner.OutOfView(pos)) return;
         if (sea && !Plugin.SplashesBy.On(Cats.Mount(platform, Role.Gun))) return;
         _blasts.Add(new Blast { Pos = sea ? new Vector3(pos.x, 0f, pos.z) : pos, Radius = sea ? RoundSplash : PuffRadius, Start = Time.unscaledTime,
@@ -146,7 +146,7 @@ internal static class Explosions
     private static void AddHit(Vector3 pos, float radius, ObjectBase target, float minPx)
     {
         if (!Runner.On) return;
-        if (Plugin.Visibility.Value == Plugin.VisibilityMode.PlayerTracks && target._taskforce != Globals._playerTaskforce && !Runner.Visible(target)) return;
+        if (Plugin.Fair && target._taskforce != Globals._playerTaskforce && !Runner.Visible(target)) return;
         if (Runner.OutOfView(pos)) return;
         _blasts.Add(new Blast { Pos = pos, Radius = radius, Start = Time.unscaledTime, MinPx = minPx });
         if (_blasts.Count > 200) _blasts.RemoveAt(0);

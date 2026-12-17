@@ -30,8 +30,16 @@ internal sealed class LabelFields
 
     internal void Set(string name, string value, Color col = default)
     {
+        if (Plugin.Strict && StrictHidden.Contains(name)) return;
         if (!string.IsNullOrEmpty(value)) _f[name] = (value, col);
     }
+
+    /// <summary>
+    /// Strict fair: values on your own labels that only the truth knows - time to impact on the target's real position, decoyed,
+    /// jammed, target lost, shot to a wreck by a CIWS, an enemy seeker notching you (to-do 120).
+    /// </summary>
+    private static readonly HashSet<string> StrictHidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        { "impact", "spoofed", "jammed", "targetlost", "wrecked", "notching" };
 
     /// <summary>A word field: there (with its text) only while on.</summary>
     internal void Flag(string name, bool on, TextKey text, Color col = default)

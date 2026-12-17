@@ -79,7 +79,7 @@ internal static partial class Scene
             for (int i = 0; i < contacts.Count; i++)
             {
                 Contact c = contacts[i];
-                if (c.Obj == null || c.IsCountermeasure || c.Dead || c.IsBuoy || c.IsMine || c.IsSurvivor) continue;
+                if (c.Obj == null || c.IsCountermeasure || c.Dead || c.IsBuoy || c.IsMine || c.IsSurvivor || c.LabelOnly) continue;
                 // fair mode: your units, the weapons your side sees (detected, or going for your aircraft) and what you spectate;
                 // of other units only a pinging VDS your sonar gives away
                 if (!(everything || c.Own || c.IsWeapon || c.Obj == Runner.Spectated))
@@ -117,7 +117,7 @@ internal static partial class Scene
             {
                 Contact c = contacts[i];
                 if (!(c.Obj is WeaponBase wb) || c.IsCountermeasure || c.IsBuoy || c.Dead) continue;
-                if (c.IsSurvivor) continue;
+                if (c.IsSurvivor || c.LabelOnly) continue;
                 Cat wc = Cats.Of(wb);
                 if (!Plugin.RoutesBy.On(wc)) continue;
                 bool full = Plugin.AllRoutesBy.On(wc);   // (was Full mode) every weapon's route of this kind
@@ -158,6 +158,7 @@ internal static partial class Scene
         for (int i = 0; i < contacts.Count; i++)
         {
             Contact c = contacts[i];
+            if (c.LabelOnly) continue;   // strict fair: its name label only (drawn with the labels)
             float depth = Vector3.Dot(c.Pos - camPos, fwd);
             if (depth <= 0.001f) continue;
             float h = Sz(icon, wppScale * depth);
@@ -1201,7 +1202,13 @@ internal static partial class Scene
             else if (!sarh && Plugin.SearchConesBy.On(Cats.Of(wb)) && MapSeekerRange(wb) > 0f)
             {
                 // switched on, nothing locked: the search basket (not for a semi-active seeker, user 2026-11-05) the game checks (field of view and seeker range around the look direction)
-                Vector3 toIntended = wb.CurrentIntendedTargetObject != null ? wb.CurrentIntendedTargetObject.transform.position - nose : wb.transform.forward;
+                Vector3 toIntended = wb.transform.forward;
+                if (wb.CurrentIntendedTargetObject != null)
+                {
+                    // (strict fair: toward where the target's track is drawn, ahead when there is none)
+                    Vector3 intended = wb.CurrentIntendedTargetObject.transform.position;
+                    if (LinkEnd(wb.CurrentIntendedTargetObject, ref intended)) toIntended = intended - nose;
+                }
                 float half = Mathf.Clamp(wb._ap._seekerFOV * 0.5f, 0.5f, 85f);
                 float so = LookSettings.ConeOpacity.Now * 0.5f;
                 if (Truth.Filter(SensorViewShapeKind.SearchCone, wb, wb, wb.CurrentIntendedTargetObject, null, ref col, ref so))
@@ -1368,8 +1375,9 @@ internal static partial class Scene
             float left = Mathf.Max(0f, ap._turnDelay - (float)(GameTime.missionElapsedTime - ((WakeSeeker)seeker)._turnDelayStartTime));
             turnAt = flat + vel * left;
         }
-        else if (seeker._lockedOnTarget != null)
+        else if (seeker._lockedOnTarget != null && !Runner.StrictOutsider(seeker._lockedOnTarget is WakeBubble lockedWake && lockedWake._launchPlatform != null ? lockedWake._launchPlatform : seeker._lockedOnTarget))
         {
+            // (strict fair: not the wake of another side's ship - the game does not show where its wake runs)
             Vector3 bubble = seeker._lockedOnTarget.transform.position;
             bubble.y = 0f;
             Ring(bubble, Mathf.Max(ap._turnDelayStartRange, 0.02f), col, 0.8f);
@@ -1408,7 +1416,7 @@ internal static partial class Scene
     private static bool LinkEnd(ObjectBase o, ref Vector3 p)
     {
         if (!Runner.HiddenUnit(o)) return true;
-        if (!Runner.Collected.Contains(o)) return false;
+        if (!Runner.Collected.Contains(o)) return false;   // (strict fair: an untracked enemy, or a decoy your weapon chases)
         if (Runner.DrawnShift.TryGetValue(o, out Vector3 shift)) p += shift;
         return true;
     }
