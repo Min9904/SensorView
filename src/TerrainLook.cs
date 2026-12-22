@@ -213,7 +213,7 @@ internal static partial class Terrain
         _contourMat.SetPass(0);
         foreach (TerrainChunk chunk in chunks)
         {
-            if (!Usable(chunk) || !_connected.Contains(chunk)) continue;
+            if (!Usable(chunk) || !Shown(chunk)) continue;
             if (!_copies.TryGetValue(chunk, out Copy copy) || copy.Contours == null) continue;
             Graphics.DrawMeshNow(copy.Contours, chunk._meshObject.transform.localToWorldMatrix);
         }

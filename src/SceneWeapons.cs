@@ -500,7 +500,9 @@ internal static partial class Scene
         foreach (SensorSystemECM ecm in obp._ecmSystems)
         {
             if (ecm == null || !ecm.IsOn.Value) continue;
+            if (Views.Unseen(ecm._baseObject)) continue;
             Vector3 from = ecm.SensorPosition;
+            if (Views.Flat && ecm._baseObject != null && Runner.DrawnShift.TryGetValue(ecm._baseObject, out Vector3 lie)) from += lie;
             // offensive jamming: the game jams what lies within JamConeFov / 2 of the line to the target point, in yaw only
             // (SensorSystemECM), out to the jammer's MaxRange - a flat wedge on the sea
             if (ecm._ecm?._ep != null)
@@ -518,7 +520,11 @@ internal static partial class Scene
             }
             if (ecm._ecm?._jammedWeapons == null) continue;
             foreach (var kv in ecm._ecm._jammedWeapons)
-                if (kv.Key != null && !kv.Key.IsDestroyed) Zigzag(from, kv.Key.transform.position, cam, wppScale);
+                if (kv.Key != null && !kv.Key.IsDestroyed)
+                {
+                    Vector3 jammed = kv.Key.transform.position;
+                    if (!Views.Flat || LinkEnd(kv.Key, ref jammed)) Zigzag(from, jammed, cam, wppScale);
+                }
         }
     }
 
@@ -602,7 +608,6 @@ internal static partial class Scene
             float px = 0.5f * Plugin.LaserMinWidthPx.Value * wppScale;
             float rFrom = Mathf.Max(lr, px * Mathf.Max(0.001f, Vector3.Dot(from - cp, cf)));
             float rSpot = Mathf.Max(lr, px * Mathf.Max(0.001f, Vector3.Dot(spot - cp, cf)));
-            Soft();
             Frustum(from, rFrom, spot, rSpot, col, a * 0.5f, default, 0, true);
         }
         else Line(from, spot, col, a, a);   // radius 0: the old thin line

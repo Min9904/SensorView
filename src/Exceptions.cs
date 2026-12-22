@@ -213,7 +213,8 @@ public static class SensorViewApi
     /// The extension API's version. 1 = ISensorViewExtension, labels, canvas, rules, text, layouts. 2 = SensorViewModule (Frame, DrawScreen,
     /// OnEvent, Settings), SensorViewInfo, SensorViewScreen. Only grows; nothing a version gave is taken away.
     /// </summary>
-    public const int ApiVersion = 8;   // 8 (2026-11-09): mod support moved to addons - GuidanceColour, Notching, SeekerLook, LossCause,
+    public const int ApiVersion = 9;   // 9 (2026-12-22): AddCameraView (Sensor View's picture in an addon's camera), SafeFocus
+    // 8 (2026-11-09): mod support moved to addons - GuidanceColour, Notching, SeekerLook, LossCause,
     //   ChaffState, ReportProblem / ClearProblems, TrustEngagePatch; SensorViewInfo.HasExtendedGuidance deprecated
     // 7 (2026-11-09): OfferColourPreset (palettes from addons)
     // 6 (2026-11-05): "cables" split into cables.towed / .vds / .dipping / .mad / .decoys
@@ -228,6 +229,7 @@ public static class SensorViewApi
         "cablekinds",                                                      // 6
         "colourpresets",                                                   // 7
         "notching", "seekerlook", "losscause", "chaffstate", "problems",   // 8
+        "cameraviews",                                                     // 9
     };
 
     /// <summary>True when this Sensor View has a feature (names above), for a module that can do without one.</summary>
@@ -242,6 +244,18 @@ public static class SensorViewApi
 
     /// <summary>What the view knows this frame (fair-mode safe, cached per frame); the same object modules get in their calls.</summary>
     public static SensorViewInfo Info => Extensions.Info;
+
+    // ---- API 9 (2026-12-22): cameras ----
+
+    /// <summary>Sensor View's picture in a camera of yours (see SensorViewCameraView). Add it once; Active switches it.</summary>
+    public static void AddCameraView(SensorViewCameraView view) => Views.Add(view);
+    public static void RemoveCameraView(SensorViewCameraView view) => Views.Remove(view);
+
+    /// <summary>
+    /// A unit a picture may be centred on without giving a true place away: what the camera follows, else the selected unit; in the
+    /// fair modes only your own (else your first unit). null: nothing.
+    /// </summary>
+    public static SeaPower.ObjectBase SafeFocus => Runner.SafeFocus();
 
     // ---- API 3 (2026-11-04): taking over built-in features, offering presets ----
 

@@ -7,7 +7,7 @@ namespace SensorView;
 /// <summary>
 /// Sensor frustums, decoy torpedo pulses and cavitation bubbles.
 ///  - Frustums: every link cone between a sensor and what it is on is a cut cone. At a weapon it is MunitionConeEndWidth of the
-///    weapon's length wide; at a ship's sensor as wide as the sensor's own model; at an aircraft it starts from a point; at the target
+///    weapon's width wide; at a ship's sensor as wide as the sensor's own model; at an aircraft it starts from a point; at the target
 ///    it runs on past the target's middle until the whole target is inside.
 ///  - A seeker's tracking frustum is hidden while the target is outside the seeker's widest field of view (field of view or gimbal).
 /// </summary>
@@ -16,10 +16,22 @@ internal static partial class Scene
     private static readonly Dictionary<SensorSystem, (float radius, Transform dish, Vector3 local, string kind, int frame)> _sensorRadius = new Dictionary<SensorSystem, (float, Transform, Vector3, string, int)>();
     private static readonly List<MeshRenderer> _rendererScratch = new List<MeshRenderer>();
 
-    /// <summary>Half the frustum width at a weapon: MunitionConeEndWidth x its width (not its length), halved.</summary>
-    private static float MunitionEndRadius(ObjectBase w)
+    /// <summary>Half the configured share of the model width, or of the estimated body diameter when the model has no width.</summary>
+    private static float MunitionEndRadius(float modelWidth, AmmunitionParameters ap)
     {
-        return 0.5f * Mathf.Max(0f, LookSettings.MunitionConeWidth.Of(Cats.Of(w))) * Models.WidthOf(w);
+        if (!(modelWidth > 0f && modelWidth < float.PositiveInfinity))
+        {
+            float area = ap?._frontalAreaM2 ?? 0f;
+            float volume = ap?._volumeM3 ?? 0f;
+            float mass = ap?._massInKg ?? 0f;
+            // Diameter of a circle with the frontal area. With no area, approximate a cylinder 12 diameters long.
+            // If volume is omitted too, use a bulk density of 1,400 kg/m³ and the mass of a small missile as the last default.
+            float diameter = area > 0f && area < float.PositiveInfinity ? 2f * Mathf.Sqrt(area / Mathf.PI)
+                : Mathf.Pow((volume > 0f && volume < float.PositiveInfinity ? volume
+                    : (mass > 0f && mass < float.PositiveInfinity ? mass : 100f) / 1400f) / (3f * Mathf.PI), 1f / 3f);
+            modelWidth = Mathf.Clamp(diameter, 0.05f, 3f) / Runner.MetersPerUnit;
+        }
+        return 0.5f * Mathf.Max(0f, LookSettings.MunitionConeWidth.Now) * modelWidth;
     }
 
     /// <summary>The radius that holds the whole target.</summary>
@@ -574,6 +586,7 @@ internal static partial class Scene
     /// <summary>The target lies inside the seeker's widest field of view (its field of view or its gimbal limit) around the weapon's nose.</summary>
     private static bool InSeekerView(WeaponBase wb, Vector3 nose, Vector3 target)
     {
+        if (Views.Flat) target -= _endShift;
         AmmunitionParameters ap = wb._ap;
         if (ap == null) return true;
         float widest = Mathf.Max(ap._seekerFOV, ap._seekerGimbalFOV);
@@ -606,7 +619,7 @@ internal static partial class Scene
     {
         Vector3 d = to - from;
         float len = d.magnitude;
-        if (len < 1e-3f) { _soft = false; return; }   // (a pending soft glow must not pass to the next shape)
+        if (len < 1e-3f) return;
         Vector3 axis = d / len;
         Vector3 a = from, b = to;
         float ra = rFrom, rb = rTo;
@@ -819,24 +832,33 @@ internal static partial class Scene
     internal static void ClearOutline() => _outline = null;
 
     /// <summary>
-    /// A point of a rounded cone end. The cone runs from 'from' (radius rFrom) along axis to 'end' (radius rEnd), len long; ring step i
-    /// around the axis (u, v), s = 1 on the rim .. 0 on the axis. Range-true: the line from the start disc (radius rFrom x s) at angle
+    /// A point of a rounded cone end. The cone runs from 'from' (radius rFrom) along axis to 'end' (radius rEnd), len long.
+    /// The ring direction points away from the axis, s = 1 on the rim .. 0 on the axis. Range-true: the line from the start disc (radius rFrom x s) at angle
     /// halfA x s off the axis, len long. nose (narrow cones): half an ellipse from the flat rim out to half the end's radius past it.
     /// </summary>
-    private static Vector3 CapPoint(Vector3 from, Vector3 axis, Vector3 u, Vector3 v, float rFrom, float len, float halfA, bool nose,
-                                    Vector3 end, float rEnd, int i, float s)
+    private static Vector3 CapPoint(Vector3 from, Vector3 axis, Vector3 ring, float rFrom, float len, float halfA, bool nose,
+                                    Vector3 end, float rEnd, float s)
     {
-        float t = i * Mathf.PI * 2f / FrustumSteps, ang = halfA * s;
-        Vector3 ring = u * Mathf.Cos(t) + v * Mathf.Sin(t);
+        float ang = halfA * s;
         if (nose) return end + ring * (rEnd * s) + axis * (0.5f * Mathf.Abs(rEnd) * Mathf.Sqrt(Mathf.Max(0f, 1f - s * s)));
         return from + ring * (rFrom * s) + (axis * Mathf.Cos(ang) + ring * Mathf.Sin(ang)) * len;
     }
 
-    private static readonly Vector3[] _ringA = new Vector3[FrustumSteps + 1], _ringB = new Vector3[FrustumSteps + 1];
-    private static bool _soft;
+    private static readonly Vector2[] _unitRing = UnitRing();
+    private static Vector2[] UnitRing()
+    {
+        var ring = new Vector2[FrustumSteps + 1];
+        for (int i = 0; i < FrustumSteps; i++)
+        {
+            float angle = i * Mathf.PI * 2f / FrustumSteps;
+            ring[i] = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+        }
+        ring[FrustumSteps] = ring[0];
+        return ring;
+    }
 
-    /// <summary>The next Frustum glows like a flashlight ([Display] SoftBeams): radar and laser beams only.</summary>
-    private static void Soft() => _soft = LookSettings.SoftBeams.Now;
+    private static readonly Vector3[] _ringDirs = new Vector3[FrustumSteps + 1];
+    private static readonly Vector3[] _ringA = new Vector3[FrustumSteps + 1], _ringB = new Vector3[FrustumSteps + 1];
 
     // soft beams: the glow is nested 3D shells round the beam (user 2026-11-09: glow "not 2d"). v6, 2026-11-11 (to-do 106, user:
     // "too much separation and also it disappears when head on / right behind"): what the eye adds up along a line of sight is
@@ -856,7 +878,10 @@ internal static partial class Scene
     private static void GlowHalo(Vector3 a, float ra, Vector3 b, float rb, Color col, float alpha, Vector3 cutNormal, int cutEnd, bool roundCap)
     {
         float gw = LookSettings.BeamGlowWidth.Now, strength = LookSettings.BeamGlowStrength.Now;
-        if (strength <= 0f || gw <= 1f) return;
+        if (strength <= 0f || gw <= 1f || alpha <= 0f) return;
+        int shells = GlowShellsFor(a, ra, b, rb, gw);
+        float each = Looks.GlowAlpha(alpha, strength, shells);
+        if (ShareGlow(a, ra * gw, b, rb * gw, Alpha(col, each), shells, roundCap, cutEnd)) return;
         Vector2[] outline = _outline;   // the module cross-section belongs to the beam itself
         _outline = null;
         _shell = true;
@@ -866,16 +891,85 @@ internal static partial class Scene
         _shellCam = _camPos;   // (Draw sets it from the camera; the menu's pictures set it themselves)
         // every shell the same faint alpha: all of them together (front and back wall) give about the beam's own brightness x
         // the strength setting just outside the beam
-        float each = Looks.GlowAlpha(alpha, strength);
         try
         {
-            for (int k = 1; k <= Looks.GlowShells; k++)
+            for (int k = 1; k <= shells; k++)
             {
-                float m = Looks.GlowScale(k, gw);
-                Frustum(a, ra * m, b, rb * m, col, each, cutNormal, cutEnd, roundCap);
+                float m = Looks.GlowScale(k, gw, shells);
+                Frustum(a, ra * m, b, rb * m, col, each, cutNormal, cutEnd, roundCap, coarse: shells <= 6);
             }
         }
         finally { _shell = false; _outline = outline; }   // bug list 2026-11-12 #18
+    }
+
+    // At full density the outer shells of an overlapping pile approach solid opacity, even with the fill cap.
+    // Share an existing 3D halo when the two screenspace profiles are close and their glow and cap settings agree.
+    private static bool ShareGlow(Vector3 a, float ra, Vector3 b, float rb, Color color, int shells, bool roundCap, int cutEnd)
+    {
+        if (!_shareOverlappingGlow || _pvActive || _drawCam == null || _topCut || _botCut || _forceSea || _outline != null) return false;
+        if (LookSettings.ClipAtSea.Now)
+        {
+            float pad = 1.6f * Mathf.Max(ra, rb);
+            if (Mathf.Min(a.y, b.y) <= pad && Mathf.Max(a.y, b.y) >= -pad) return false;
+        }
+        const float u = 0.25f, v = 0.9f;
+        Vector3 pa = _drawCam.WorldToScreenPoint(Vector3.Lerp(a, b, u));
+        Vector3 pb = _drawCam.WorldToScreenPoint(Vector3.Lerp(a, b, v));
+        float radiusA = Mathf.Lerp(ra, rb, u), radiusB = Mathf.Lerp(ra, rb, v);
+        if (pa.z <= _drawCam.nearClipPlane + radiusA || pb.z <= _drawCam.nearClipPlane + radiusB) return false;
+        float wpp = GlowWorldPerPixel();
+        var footprint = new Looks.GlowFootprint(pa, radiusA / PixelSizeAtDepth(wpp, pa.z), pb, radiusB / PixelSizeAtDepth(wpp, pb.z));
+        int capStyle = roundCap && LookSettings.RoundedConeEnds.Now ? cutEnd + 1 : 0;
+        foreach (var other in _visibleGlows)
+        {
+            if (shells == other.shells && capStyle == other.capStyle && color.Equals(other.color)
+                && Looks.SameGlowFootprint(footprint, other.footprint)) return true;
+        }
+        _visibleGlows.Add((footprint, color, shells, capStyle));
+        return false;
+    }
+
+    private static readonly Plane[] _viewPlanes = new Plane[6];
+    private static int _viewPlanesFrame = -1;
+    private static Camera _viewPlanesCam;
+
+    /// <summary>The box round a..b, grown by r (a rounded end bulges up to its radius), is outside the main view's camera frustum.
+    /// Never in the menu's pictures.</summary>
+    private static bool OffScreen(Vector3 a, Vector3 b, float r)
+    {
+        if (_pvActive || _drawCam == null) return false;
+        if (_viewPlanesFrame != Time.frameCount || _viewPlanesCam != _drawCam)
+        {
+            GeometryUtility.CalculateFrustumPlanes(_drawCam, _viewPlanes);
+            _viewPlanesFrame = Time.frameCount;
+            _viewPlanesCam = _drawCam;
+        }
+        var box = new Bounds((a + b) * 0.5f, Vector3.zero);
+        box.Encapsulate(a);
+        box.Encapsulate(b);
+        box.Expand(r * 2f);
+        return !GeometryUtility.TestPlanesAABB(_viewPlanes, box);
+    }
+
+    private static float GlowWorldPerPixel()
+    {
+        float halfHeight = _drawCam.orthographic ? _drawCam.orthographicSize : Mathf.Tan(_drawCam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        return 2f * halfHeight / Mathf.Max(1, _drawCam.pixelHeight);
+    }
+
+    private static float PixelSizeAtDepth(float wpp, float depth) => _drawCam.orthographic ? wpp : wpp * depth;
+
+    private static int GlowShellsFor(Vector3 a, float ra, Vector3 b, float rb, float gw)
+    {
+        if (_pvActive || _drawCam == null) return Looks.GlowShells;
+        Transform ct = _drawCam.transform;
+        Vector3 forward = ct.forward, eye = ct.position;
+        float da = Vector3.Dot(a - eye, forward), db = Vector3.Dot(b - eye, forward);
+        if (da <= _drawCam.nearClipPlane + ra * gw || db <= _drawCam.nearClipPlane + rb * gw) return Looks.GlowShells;
+        // Along a straight cone the ratio of radius to camera depth is monotonic. Either end can be the larger one on screen.
+        float wpp = GlowWorldPerPixel();
+        float px = gw * Mathf.Max(ra / PixelSizeAtDepth(wpp, da), rb / PixelSizeAtDepth(wpp, db));
+        return Mathf.Clamp(Mathf.CeilToInt(px / 4f), 3, Looks.GlowShells);
     }
 
     /// <summary>
@@ -890,36 +984,53 @@ internal static partial class Scene
     /// that bulge is under half the end's radius (invisible: "I don't see rounded end at all"), a rounded nose of half the end's radius.
     /// </summary>
     private static void Frustum(Vector3 a, float ra, Vector3 b, float rb, Color col, float alpha, Vector3 cutNormal = default, int cutEnd = 0,
-                                bool roundCap = true)
+                                bool roundCap = true, bool coarse = false)
     {
-        bool soft = _soft && (_drawCam != null || _pvActive);
-        _soft = false;
         Vector3 d = b - a;
-        if (d.sqrMagnitude < 1e-8f) return;
+        float len = d.magnitude;
+        if (len < 1e-4f) return;
+        Vector3 axis = d / len;
+        Vector2[] shape = _outline != null && _outlineFrame == Time.frameCount ? _outline : null;
+        bool soft = !_shell && !Views.Map && !Plugin.HybridView.Value && LookSettings.SoftBeams.Now && (_drawCam != null || _pvActive);   // (no glow on a map: user 2026-12-22)
         if (!_shell)
         {
+            float width = soft && LookSettings.BeamGlowStrength.Now > 0f ? Mathf.Max(1f, LookSettings.BeamGlowWidth.Now) : 1f;
+            float pad = 1.6f * Mathf.Max(ra, rb) * width;
+            // Oblique rims can extrapolate behind the cone. The cut test allows a line-normal dot as low as 0.05,
+            // so a rim can move by up to twenty times its distance from the cut plane.
+            if (cutEnd != 0 && cutNormal.sqrMagnitude > 1e-8f)
+            {
+                float along = Vector3.Dot(axis, cutNormal.normalized);
+                float across = Mathf.Sqrt(Mathf.Max(0f, 1f - along * along));
+                pad += 20f * (cutEnd == 1 ? ra : rb) * width * across;
+            }
+            if (shape != null)
+            {
+                float reach = 1f;
+                foreach (Vector2 point in shape) reach = Mathf.Max(reach, point.magnitude);
+                pad *= reach;
+            }
+            if (OffScreen(a, b, pad)) { ClearOutline(); return; }
             ConeCount++;
             DrawLog.Shape("cone", a, b, Mathf.Max(ra, rb));
         }
-        Vector3 axis = d.normalized;
-        // a soft 3D glow round the beam (user 2026-11-09: "layer glow on the existing frustum"), then the solid frustum as always
         if (soft) GlowHalo(a, ra, b, rb, col, alpha, cutNormal, cutEnd, roundCap);
         Vector3 u = Vector3.Cross(axis, Vector3.up);
         if (u.sqrMagnitude < 1e-4f) u = Vector3.right;
         u.Normalize();
         Vector3 v = Vector3.Cross(axis, u);
         Color near = Alpha(col, alpha), far = Alpha(col, alpha * 0.55f);
-        // a module's cross-section (taken once, by this shape only; flat ends)
-        Vector2[] shape = _outline != null && _outlineFrame == Time.frameCount ? _outline : null;
         _outline = null;
-        for (int i = 0; i <= FrustumSteps; i++)
+        int stride = coarse ? 2 : 1;
+        int steps = FrustumSteps / stride;
+        for (int i = 0; i <= steps; i++)
         {
-            float t = i * Mathf.PI * 2f / FrustumSteps;
-            Vector3 ring = shape != null ? u * shape[i].x + v * shape[i].y : u * Mathf.Cos(t) + v * Mathf.Sin(t);
+            Vector2 p = shape != null ? shape[i] : _unitRing[i * stride];
+            Vector3 ring = u * p.x + v * p.y;
+            _ringDirs[i] = ring;
             _ringA[i] = a + ring * ra;
             _ringB[i] = b + ring * rb;
         }
-        float len = d.magnitude;
         if (!LookSettings.RoundedConeEnds.Now || shape != null) roundCap = false;
         bool roundA = roundCap && cutEnd == 2, roundB = roundCap && cutEnd != 2;
         // the rounded end's frame: from the other end towards it
@@ -929,8 +1040,8 @@ internal static partial class Scene
         bool nose = len * (1f - Mathf.Cos(halfA)) < 0.5f * Mathf.Abs(rEndR);
         Vector3[] rRing = roundA ? _ringA : _ringB;
         if ((roundA || roundB) && !nose)
-            for (int i = 0; i <= FrustumSteps; i++)
-                rRing[i] = CapPoint(rFromP, rAxis, u, v, rFromR, len, halfA, false, rEndP, rEndR, i, 1f);
+            for (int i = 0; i <= steps; i++)
+                rRing[i] = CapPoint(rFromP, rAxis, _ringDirs[i], rFromR, len, halfA, false, rEndP, rEndR, 1f);
         Vector3 ca = a, cb = b;
         if (cutEnd != 0 && cutNormal.sqrMagnitude > 1e-8f)
         {
@@ -938,7 +1049,7 @@ internal static partial class Scene
             Vector3[] cut = cutEnd == 1 ? _ringA : _ringB, other = cutEnd == 1 ? _ringB : _ringA;
             Vector3 centre = cutEnd == 1 ? a : b;
             bool ok = true;
-            for (int i = 0; i < FrustumSteps && ok; i++)
+            for (int i = 0; i < steps && ok; i++)
             {
                 Vector3 dir = other[i] - cut[i];
                 float along = Vector3.Dot(dir, cutNormal);
@@ -947,24 +1058,24 @@ internal static partial class Scene
             if (ok)
             {
                 Vector3 sum = Vector3.zero;
-                for (int i = 0; i <= FrustumSteps; i++)
+                for (int i = 0; i <= steps; i++)
                 {
                     Vector3 dir = other[i] - cut[i];
                     cut[i] += dir * (Vector3.Dot(centre - cut[i], cutNormal) / Vector3.Dot(dir, cutNormal));
-                    if (i < FrustumSteps) sum += cut[i];
+                    if (i < steps) sum += cut[i];
                 }
-                if (cutEnd == 1) ca = sum / FrustumSteps; else cb = sum / FrustumSteps;
+                if (cutEnd == 1) ca = sum / steps; else cb = sum / steps;
             }
         }
         _seaKeep = _forceSea ? 1 : _wholeShape ? 0 : SeaSide(col);
-        for (int i = 1; i <= FrustumSteps; i++)
+        for (int i = 1; i <= steps; i++)
         {
             Vector3 pa = _ringA[i - 1], na = _ringA[i], pb = _ringB[i - 1], nb = _ringB[i];
             SeaTri(pa, near, pb, far, nb, far);              // side
             if (ra > 1e-5f) SeaTri(pa, near, nb, far, na, near);
-            if (roundA) Dome(rFromP, rAxis, u, v, rFromR, len, halfA, nose, rEndP, rEndR, i, pa, na, near);
+            if (roundA) Dome(rFromP, rAxis, rFromR, len, halfA, nose, rEndP, rEndR, i, coarse ? 3 : RoundCapLevels, pa, na, near);
             else if (ra > 1e-5f) SeaTri(ca, near, pa, near, na, near);        // near cap
-            if (roundB) Dome(rFromP, rAxis, u, v, rFromR, len, halfA, nose, rEndP, rEndR, i, pb, nb, far);
+            if (roundB) Dome(rFromP, rAxis, rFromR, len, halfA, nose, rEndP, rEndR, i, coarse ? 3 : RoundCapLevels, pb, nb, far);
             else SeaTri(cb, far, pb, far, nb, far);          // far cap, so it reads as a solid
         }
         FinishCuts();
@@ -972,18 +1083,18 @@ internal static partial class Scene
     }
 
     /// <summary>One wedge (ring steps i - 1 .. i) of a rounded end: rings from the rim (p0 / n0) in to the axis.</summary>
-    private static void Dome(Vector3 from, Vector3 axis, Vector3 u, Vector3 v, float rFrom, float len, float halfA, bool nose, Vector3 end,
-                             float rEnd, int i, Vector3 rimP, Vector3 rimN, Color c)
+    private static void Dome(Vector3 from, Vector3 axis, float rFrom, float len, float halfA, bool nose, Vector3 end,
+                             float rEnd, int i, int levels, Vector3 rimP, Vector3 rimN, Color c)
     {
-        for (int k = 0; k < RoundCapLevels; k++)
+        for (int k = 0; k < levels; k++)
         {
-            float s0 = 1f - k / (float)RoundCapLevels, s1 = 1f - (k + 1) / (float)RoundCapLevels;
-            Vector3 p0 = k == 0 ? rimP : CapPoint(from, axis, u, v, rFrom, len, halfA, nose, end, rEnd, i - 1, s0);
-            Vector3 n0 = k == 0 ? rimN : CapPoint(from, axis, u, v, rFrom, len, halfA, nose, end, rEnd, i, s0);
-            Vector3 p1 = CapPoint(from, axis, u, v, rFrom, len, halfA, nose, end, rEnd, i - 1, s1);
-            Vector3 n1 = CapPoint(from, axis, u, v, rFrom, len, halfA, nose, end, rEnd, i, s1);
+            float s0 = 1f - k / (float)levels, s1 = 1f - (k + 1) / (float)levels;
+            Vector3 p0 = k == 0 ? rimP : CapPoint(from, axis, _ringDirs[i - 1], rFrom, len, halfA, nose, end, rEnd, s0);
+            Vector3 n0 = k == 0 ? rimN : CapPoint(from, axis, _ringDirs[i], rFrom, len, halfA, nose, end, rEnd, s0);
+            Vector3 p1 = CapPoint(from, axis, _ringDirs[i - 1], rFrom, len, halfA, nose, end, rEnd, s1);
+            Vector3 n1 = CapPoint(from, axis, _ringDirs[i], rFrom, len, halfA, nose, end, rEnd, s1);
             SeaTri(p0, c, n0, c, n1, c);
-            if (k < RoundCapLevels - 1) SeaTri(p0, c, n1, c, p1, c);
+            if (k < levels - 1) SeaTri(p0, c, n1, c, p1, c);
         }
     }
 
@@ -1033,46 +1144,91 @@ internal static partial class Scene
     private const float CavitationRangeUnits = 10f * 1852f / 67.200066f;   // only within 10 nm of the selected / spectated unit
 
     /// <summary>
-    /// Cavitating ships and submarines (as their label says, so only what your side hears in fair mode), near the unit you have
-    /// selected or spectate (within 10 nm, or that unit itself): a fizzing plume of fine bubbles from each propeller, as the game's
-    /// own 3D view shows it - streaming aft, in a narrow stream, rising a little as the bubbles fade.
+    /// Cavitating ships and submarines (as their label says, so only what your side hears in fair mode), while the unit you have
+    /// selected or spectate is a surface ship or a submarine: that unit and those within 10 nm of it. The game's own cavitation effect
+    /// as the game draws it (its particles, texture and colours; GameParticlesAnyMedium - its own shader only works under water),
+    /// above and below the water (to-do 101, user 2026-12-21: "render as is ingame", "both above and below water", only "when
+    /// selecting surface or sub"). The game shows it only through its particle camera near / under the water; while that camera is on
+    /// it shows it itself, and Sensor View draws nothing more.
+    /// A unit without the game's effect (or whose effect cannot be drawn) keeps the fizzing plume imitation.
     /// </summary>
     private static void DrawCavitation(Camera cam, List<Contact> contacts, float wppScale)
     {
+        if (!Features.Ours(Feature.Cavitation)) return;
         ObjectBase spec = Runner.Spectated;
         ObjectBase sel = Singleton<ObjectsManager>.InstanceExists() ? Singleton<ObjectsManager>.Instance.getActiveObject() : null;
-        if (!Features.Ours(Feature.Cavitation)) return;
+        if (!ShipOrSub(spec)) spec = null;
+        if (!ShipOrSub(sel)) sel = null;
+        if (spec == null && sel == null) return;   // (also with CavitationForAll: it only lifts the 10 nm limit)
         bool full = Plugin.AllCavitation.Value;   // (was Full mode) every cavitating unit, at any range (fair mode: those your side hears)
-        if (!full && spec == null && sel == null) return;
-        bool begun = false;
-        Vector3 right = cam.transform.right, up = cam.transform.up, fwd = cam.transform.forward;
-        // (try / finally, 2026-11-10: an error in a plume used to leave GL.Begin open for everything drawn after it)
-        try
-        {
+        // the game's own particle camera (layer 18, on while the camera is near or under the water) shows it already: not twice
+        bool gameShows = GameParticleCameraOn();
+        _cavFallback.Clear();
+        // the game's effect first: its own material's pass (outside any GL.Begin)
         for (int i = 0; i < contacts.Count; i++)
         {
             Contact c = contacts[i];
             if (!c.Cavitating || c.Obj == null) continue;
             if (Runner.HiddenUnit(c.Obj)) continue;   // a unit the game hides in 3D: its propellers are not seen (the label still says Cavitating)
             if (!full && !(c.Obj == spec || c.Obj == sel || Near(c.Pos, spec) || Near(c.Pos, sel))) continue;
-            List<Transform> props;
-            try { props = PropsOf(c.Obj); }
-            catch (System.Exception e) { Plugin.LogOnce("props", e); continue; }
-            if (!begun) { GL.Begin(GL.LINES); begun = true; }
-            Vector3 shift = c.Pos - c.Obj.transform.position;
-            // the game's own cavitation effect (to-do 101, user 2026-11-10: "already rendered, just make it render above water too"):
-            // it lives on the underwater layer (18), so above the surface nobody sees it - its live particles are drawn here; the
-            // imitation below only for a unit with no such effect
             ParticleSystem ps = GameCavitation(c.Obj);
-            if (ps != null) { GameBubbles(ps, shift, cam, right, up, fwd, wppScale); continue; }
-            int seed = c.Obj.GetInstanceID();
-            if (props.Count == 0) Plume(Models.SternOf(c.Obj) + shift, DefaultPropRadius, c.Obj, seed, cam, right, up, fwd, wppScale);
-            for (int k = 0; k < props.Count; k++)
-                if (props[k] != null) Plume(props[k].position + shift, PropRadius(props[k]), c.Obj, seed + k * 7919, cam, right, up, fwd, wppScale);
+            if (ps == null) { _cavFallback.Add(i); continue; }
+            if (gameShows) continue;
+            Vector3 shift = c.Pos - c.Obj.transform.position;
+            bool drawn = true;
+            try
+            {
+                ParticleSystem[] systems = SystemsUnder(ps, ps.gameObject);
+                // no camera of the game sees them above water: keep them simulating, every frame (view off / on gives them their culling back)
+                if (systems != null) foreach (ParticleSystem s in systems) Runner.KeepSimulating(s);
+                if (systems == null || systems.Length == 0) drawn = false;
+                else foreach (ParticleSystem s in systems)
+                        if (s != null && s.particleCount > 0 && !GameParticlesAnyMedium(s, cam, shift)) drawn = false;
+            }
+            catch (System.Exception e) { Plugin.LogOnce("cavitation-game", e); drawn = false; }
+            if (!drawn) _cavFallback.Add(-1 - i);   // the game's particles, drawn as bubbles
         }
+        if (_cavFallback.Count == 0) return;
+        Runner.LinePass();   // GameParticles set the particle material's pass
+        bool begun = false;
+        Vector3 right = cam.transform.right, up = cam.transform.up, fwd = cam.transform.forward;
+        // (try / finally, 2026-11-10: an error in a plume used to leave GL.Begin open for everything drawn after it)
+        try
+        {
+            foreach (int code in _cavFallback)
+            {
+                Contact c = contacts[code >= 0 ? code : -1 - code];
+                if (!begun) { GL.Begin(GL.LINES); begun = true; }
+                Vector3 shift = c.Pos - c.Obj.transform.position;
+                if (code < 0) { GameBubbles(GameCavitation(c.Obj), shift, cam, right, up, fwd, wppScale); continue; }
+                List<Transform> props;
+                try { props = PropsOf(c.Obj); }
+                catch (System.Exception e) { Plugin.LogOnce("props", e); continue; }
+                int seed = c.Obj.GetInstanceID();
+                if (props.Count == 0) Plume(Models.SternOf(c.Obj) + shift, DefaultPropRadius, c.Obj, seed, cam, right, up, fwd, wppScale);
+                for (int k = 0; k < props.Count; k++)
+                    if (props[k] != null) Plume(props[k].position + shift, PropRadius(props[k]), c.Obj, seed + k * 7919, cam, right, up, fwd, wppScale);
+            }
         }
         finally { if (begun) GL.End(); }
     }
+
+    /// <summary>Contacts whose cavitation is drawn by Sensor View's own look this frame: index = the plume, -1 - index = the game's
+    /// particles as bubbles (its material could not be drawn).</summary>
+    private static readonly List<int> _cavFallback = new List<int>();
+
+    private static readonly HarmonyLib.AccessTools.FieldRef<CameraManager, Camera> _particleCamRef = Reflect.Field<CameraManager, Camera>("_particleCamera");
+
+    /// <summary>The game's particle camera (CameraManager._particleCamera: the underwater layer 18) is rendering.</summary>
+    private static bool GameParticleCameraOn()
+    {
+        if (_particleCamRef == null || !Singleton<CameraManager>.InstanceExists()) return false;
+        try { Camera pc = _particleCamRef(Singleton<CameraManager>.Instance); return pc != null && pc.enabled; }
+        catch (System.Exception e) { Plugin.LogOnce("particle-camera", e); return false; }
+    }
+
+    private static bool ShipOrSub(ObjectBase o) =>
+        o != null && (o._type == ObjectBase.ObjectType.Vessel || o._type == ObjectBase.ObjectType.Submarine);
 
     // ---- shock cones (to-do 111) ------------------------------------------------------------------------------------
 
@@ -1099,10 +1255,12 @@ internal static partial class Scene
             if (!_coneSystems.TryGetValue(root, out ParticleSystem[] systems))
             {
                 systems = root.GetComponentsInChildren<ParticleSystem>(true);
-                foreach (ParticleSystem s in systems) Runner.KeepSimulating(s);
                 if (_coneSystems.Count > 300) _coneSystems.Clear();
                 _coneSystems[root] = systems;
             }
+            // every frame, not only when first cached: view off hands the systems their own culling back (Runner.Restore) while the cache
+            // stays, so after view on they would stay culled - frozen / empty (to-do 124 C3); returns at once when already set
+            foreach (ParticleSystem s in systems) Runner.KeepSimulating(s);
             Vector3 shift = c.Pos - c.Obj.transform.position;
             try
             {
@@ -1273,11 +1431,17 @@ internal static partial class Scene
     /// </summary>
     private static void Plume(Vector3 at, float propRadius, ObjectBase unit, int seed, Camera cam, Vector3 right, Vector3 up, Vector3 fwd, float wppScale)
     {
-        float depth = Vector3.Dot(at - cam.transform.position, fwd);
+        DrawPropellerPlume(at, propRadius, unit.transform.forward, seed, cam.transform.position, right, up, fwd, wppScale);
+    }
+
+    private static void DrawPropellerPlume(Vector3 at, float propRadius, Vector3 heading, int seed,
+                                          Vector3 camPos, Vector3 right, Vector3 up, Vector3 fwd, float wppScale)
+    {
+        float depth = Vector3.Dot(at - camPos, fwd);
         if (depth <= 0.001f) return;
         float px = wppScale * depth;   // world units per pixel here
         if (propRadius < 1.5f * px) return;   // too small to see at this distance
-        Vector3 aft = -unit.transform.forward;
+        Vector3 aft = -heading;
         if (aft.sqrMagnitude < 1e-6f) aft = Vector3.back;
         aft.Normalize();
         Vector3 side = Vector3.Cross(Vector3.up, aft);
@@ -1290,6 +1454,7 @@ internal static partial class Scene
 
     internal static void ForgetUnits()
     {
+        _ownModel.Clear();
         _props.Clear();
         _sensorRadius.Clear();
         _roleCache.Clear();

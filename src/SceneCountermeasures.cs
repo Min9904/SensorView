@@ -22,15 +22,12 @@ internal static partial class Scene
     /// (cumulus, dipole dots, flare track) stay in the code for the menu's "?" pictures.</summary>
     internal static readonly bool ChaffAsIs = true;
 
-    /// <summary>Faster than this (m/s) a chaff-type object is a powered decoy (EnhancedDecoyMod's flying decoys are ChaffClouds).</summary>
-    private const float PoweredMps = 25f;
-
     internal static CmKind KindOfCm(ObjectBase o)
     {
         if (o._type == ObjectBase.ObjectType.Noisemaker) return CmKind.Noisemaker;
         if (o._type == ObjectBase.ObjectType.Decoy) return CmKind.SeaDecoy;
-        float mps = o.UnityVelocityVector.magnitude * (float)Runner.MetersPerUnit;
-        return mps > PoweredMps ? CmKind.PoweredDecoy : CmKind.Chaff;
+        // A countermeasure can use a missile payload. Chaff ammunition stays chaff through launch and bloom.
+        return o is WeaponBase w && w._ap?._type == Ammunition.Type.Missile ? CmKind.PoweredDecoy : CmKind.Chaff;
     }
 
     // ---- chaff life (E) ----
@@ -190,6 +187,7 @@ internal static partial class Scene
         if (_puffAt.Count > 0) foreach (GameObject g in new List<GameObject>(_puffAt.Keys)) _puffAt[g] += delta;
         foreach (var tr in _flareTracks.Values) for (int i = 0; i < tr.pts.Count; i++) tr.pts[i] += delta;
         if (_firstLoop.Count > 0) foreach (Torpedo t in new List<Torpedo>(_firstLoop.Keys)) _firstLoop[t] += delta;
+        ShiftScans(delta);
     }
 
     /// <summary>Aircraft bundle (chaff and flare in one game object): Looks.AirBundle with the track of where it has been.</summary>
@@ -246,12 +244,13 @@ internal static partial class Scene
         bool everything = Plugin.AllUnits;
         foreach (Contact c in contacts)
         {
-            if (!(c.Obj is WeaponBase w) || c.IsCountermeasure || c.Dead || c.IsBuoy || c.IsMine || c.LabelOnly) continue;
+            if (!(c.Obj is WeaponBase w) || w == null || c.IsCountermeasure || c.Dead || c.IsBuoy || c.IsMine || c.LabelOnly) continue;
             ObjectBase cm = CapturedBy(w);
             // (strict fair: not your weapon chasing another side's decoy either - the game does not say it was decoyed)
             if (cm == null || cm.IsDestroyed || !(everything || (c.Own && !Plugin.Strict) || _cmShown.Contains(cm))) continue;
             if (!LookSettings.DecoyCaptureLines.Of(Cats.Of(cm))) continue;   // the decoy's countermeasures section
-            Vector3 from = Models.NoseOf(w), to = cm.transform.position;
+            // another side's weapon in the fair modes: from where it is drawn (its symbol at the map's spot), not its real nose
+            Vector3 from = !everything && !c.Own ? c.Pos : Models.NoseOf(w), to = cm.transform.position;
             Dashed(from, to, Style.Spoofed, 0.9f, cam, wppScale, 1.2f, 1);
             Notes.Add((Vector3.Lerp(from, to, 0.5f), DecoyedText(w), Style.Spoofed));
         }

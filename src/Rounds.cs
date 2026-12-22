@@ -57,15 +57,17 @@ internal static class Rounds
                 Cat pc = Cats.Of(p);   // the guns group of the firing unit kind (options menu)
                 if (!Plugin.RoundsBy.On(pc)) continue;
                 bool insider = everything || p._taskforce == us;
-                if (!insider && !Runner.Visible(p._launchPlatform)) continue;
                 Vector3 cur = _currentPos(p);
+                // (fair modes: another side's rounds close to the camera too - the game's 3D view shows them there)
+                if (!insider && !Runner.Visible(p._launchPlatform) && !Runner.NearCamera(cur)) continue;
+                if (Runner.HideOurs && Runner.OursOrAlly(p._launchPlatform)) continue;   // strict, spectating an outsider
                 float size = SizeOf(p);
                 Color col = IsGuided(p) ? Style.GuidedShell : Style.Shell;
                 GameShell(p, cur, cur - _lastPos(p), IsGuided(p), camPos, fwd, right, wppScale);
                 // where the gun laid this round (one cross per gun): against the splashes this shows the spread; none for a
                 // fast-firing gun (anti-air autocannons, [Display] FastGunRpm and up): its stream shows where it fires
                 bool fast = p._vwp != null && p._vwp._fireRatePerMinute >= LookSettings.FastGunRpm.Of(pc);
-                if (insider && !fast && Plugin.RoutesBy.On(pc) && p._ws != null && _aimed.Add(p._ws))
+                if (insider && !fast && M.GunCross.Value && p._ws != null && _aimed.Add(p._ws))
                 {
                     GeoPosition g = p._projectileAimGeoPosition;
                     if (!double.IsNaN(g._latitude) && !(g._latitude == 0.0 && g._longitude == 0.0))
@@ -81,7 +83,8 @@ internal static class Rounds
         {
             ObjectBase unit = units[u];
             if (unit == null || unit._obp == null || unit._obp._ciwsWeapons.Count == 0) continue;
-            if (!everything && !Runner.Visible(unit)) continue;
+            if (!everything && !Runner.Visible(unit) && !Runner.NearCamera(unit.transform.position)) continue;
+            if (Runner.HideOurs && Runner.OursOrAlly(unit)) continue;   // strict, spectating an outsider
             if (!Plugin.RoundsBy.On(Cats.Mount(unit, Role.Gun))) continue;   // this unit kind's gun rounds (options menu)
             foreach (WeaponSystemCIWS ws in unit._obp._ciwsWeapons)
             {
@@ -125,6 +128,7 @@ internal static class Rounds
         _shellLooks.Clear();
         _aimed.Clear();
         _glows.Clear();
+        _previewGlows.Clear();
     }
 
     private static void GameParticles(CIWS ciws, Vector3 camPos, Vector3 fwd, Vector3 right, float wppScale)
@@ -168,22 +172,27 @@ internal static class Rounds
             ParticleSystem.Particle p = _particles[i];
             Vector3 pos = space != null ? space.TransformPoint(p.position) : p.position;
             Vector3 vel = space != null ? space.TransformVector(p.totalVelocity) : p.totalVelocity;
-            Color col = p.GetCurrentColor(ps);
-            if (col.a <= 0.01f) continue;
-            // brighter than the game's (seen against the dark sensor view): toward white and more opaque by CiwsTracerBrightness
-            float bright = Mathf.Max(0f, Plugin.CiwsTracerBrightness.Value);
-            if (bright != 1f)
-            {
-                float a = Mathf.Clamp01(col.a * bright);
-                col = Color.Lerp(col, Color.white, Mathf.Clamp01(0.25f * (bright - 1f)));
-                col.a = a;
-            }
             float size = p.GetCurrentSize(ps);
             float speed = vel.magnitude;
             float len = stretch ? lengthScale * size + velocityScale * speed : size;
-            float k = Mathf.Max(0.1f, Plugin.CiwsTracerScale.Value);   // drawn bigger than the game's to be seen at sensor-view distances
-            GameParticle(pos, speed > 1e-6f ? vel / speed : -right, len, size * k, k, col, camPos, fwd, right, wppScale);
+            QueueGameTracer(pos, speed > 1e-6f ? vel / speed : -right, len, size, p.GetCurrentColor(ps), camPos, fwd, right, wppScale);
         }
+    }
+
+    internal static void QueueGameTracer(Vector3 pos, Vector3 dir, float len, float size, Color col,
+                                        Vector3 camPos, Vector3 fwd, Vector3 right, float wppScale)
+    {
+        if (col.a <= 0.01f) return;
+        // Brighter than the game's: toward white and more opaque by CiwsTracerBrightness.
+        float bright = Mathf.Max(0f, Plugin.CiwsTracerBrightness.Value);
+        if (bright != 1f)
+        {
+            float a = Mathf.Clamp01(col.a * bright);
+            col = Color.Lerp(col, Color.white, Mathf.Clamp01(0.25f * (bright - 1f)));
+            col.a = a;
+        }
+        float k = Mathf.Max(0.1f, Plugin.CiwsTracerScale.Value);
+        GameParticle(pos, dir, len, size * k, k, col, camPos, fwd, right, wppScale);
     }
 
     /// <summary>
@@ -196,11 +205,11 @@ internal static class Rounds
     {
         float depth = Vector3.Dot(head - camPos, fwd);
         if (depth <= 0.001f) return;
-        if (Runner.OutOfView(head)) return;
+        if (!Scene._pvActive && Runner.OutOfView(head)) return;
         float px = wppScale * depth;
         Vector3 side = Vector3.Cross(fwd, dir);
         side = side.sqrMagnitude > 1e-8f ? side.normalized : right;
-        _glows.Add(new Glow { Pos = head, Dir = dir, Side = side, Len = Mathf.Max(len, 4f * px), Half = 0.5f * Mathf.Max(width, 1.5f * k * px), Col = col });
+        Glows.Add(new Glow { Pos = head, Dir = dir, Side = side, Len = Mathf.Max(len, 4f * px), Half = 0.5f * Mathf.Max(width, 1.5f * k * px), Col = col });
     }
 
     // ---- gun shells: the game's own tracer mesh ---------------------------------------------------------------------------------------
@@ -322,16 +331,21 @@ internal static class Rounds
     }
 
     private static readonly List<Glow> _glows = new List<Glow>();
+    private static readonly List<Glow> _previewGlows = new List<Glow>();
+    private static List<Glow> Glows => Scene._pvActive ? _previewGlows : _glows;
     private const int GlowSteps = 10;   // segments along a tracer
 
     /// <summary>Fills the tracers queued this frame (call outside GL.Begin with the line material set).</summary>
     internal static void DrawTracers()
     {
-        if (_glows.Count == 0) return;
+        List<Glow> glows = Glows;
+        if (glows.Count == 0) return;
         GL.Begin(GL.TRIANGLES);
-        foreach (Glow g in _glows) Looks.Tracer(GlTriangles, g.Pos, g.Dir, g.Side, g.Len, g.Half, g.Col, GlowSteps);
-        GL.End();
-        _glows.Clear();
+        try
+        {
+            foreach (Glow g in glows) Looks.Tracer(GlTriangles, g.Pos, g.Dir, g.Side, g.Len, g.Half, g.Col, GlowSteps);
+        }
+        finally { GL.End(); glows.Clear(); }
     }
 
     /// <summary>Triangles straight into an open GL.TRIANGLES pass (lines are not drawn there).</summary>
@@ -431,11 +445,11 @@ internal static class Rounds
     /// to the side at half strength makes it read about 1.5 px thick (1.5x the old 1 px x 10 px dash, 2026-10-26). (Each game "tracer"
     /// is a burst slice, so the head is kept small: a stream of them must read as dashes, not blobs.)
     /// </summary>
-    private static void Tracer(Vector3 head, Vector3 back, Color col, Vector3 camPos, Vector3 fwd, Vector3 right, float wppScale)
+    internal static void Tracer(Vector3 head, Vector3 back, Color col, Vector3 camPos, Vector3 fwd, Vector3 right, float wppScale)
     {
         float depth = Vector3.Dot(head - camPos, fwd);
         if (depth <= 0.001f) return;
-        if (Runner.OutOfView(head)) return;
+        if (!Scene._pvActive && Runner.OutOfView(head)) return;
         float px = wppScale * depth;
         float len = back.magnitude;
         Vector3 dir = len > 1e-6f ? back / len : -right;

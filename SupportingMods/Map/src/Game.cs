@@ -1,0 +1,110 @@
+using System;
+using System.Reflection;
+using HarmonyLib;
+using MapControl;
+using Noesis;
+using SeaPower;
+using SeapowerUI;
+using SeapowerUI.ViewModels;
+using UnityEngine;
+
+namespace SensorViewMap;
+
+/// <summary>The game's own map and order code, as the two maps use it.</summary>
+internal static class Game
+{
+    internal static MainGameViewModel Main => Globals._mainGameViewModel;
+    internal static SceneMapViewModel Map => Main != null ? Main.Map : null;
+
+    internal static bool Loading => Singleton<LoadScreen>.InstanceExists() && Singleton<LoadScreen>.Instance.cameraObject != null && Singleton<LoadScreen>.Instance.cameraObject.enabled;
+
+    /// <summary>A mission is running with its interface up. Not while its loading screen is up.</summary>
+    internal static bool Ready => !Loading && Main != null && Main.gameObject.activeInHierarchy && Map != null && MainGameView.Instance != null && Globals._playerTaskforce != null;
+
+    private static readonly PropertyInfo _view = AccessTools.Property(typeof(MapInstance), "View");
+
+    /// <summary>The game's map control (null while its window is closed): some order states ask it for the palette.</summary>
+    internal static MapBase View
+    {
+        get
+        {
+            MapInstance i = Map?.DisplayMap?.Instance;
+            return i != null && _view != null ? _view.GetValue(i) as MapBase : null;
+        }
+    }
+
+    /// <summary>The game's own map entry for an object: null when your side does not have it on the map.</summary>
+    internal static MapUnitViewModel EntryOf(ObjectBase o)
+    {
+        if (o == null || Map?.MapKnownUnits == null) return null;
+        foreach (MapUnitViewModel m in Map.MapKnownUnits.AllUnits)
+            if (m?.Unit != null && m.Unit.BaseObject == o) return m;
+        return null;
+    }
+
+    internal static IInteractionState State => Main?.StateManager?.CurrentState?.Value;
+
+    /// <summary>The game waits for a target or a place: attacking, a waypoint, a drawing tool ... (not the plain states).</summary>
+    internal static bool Aiming
+    {
+        get
+        {
+            string n = State?.GetType().Name;
+            return n != null && n != "DefaultInteractionState" && n != "UnitSelectedState";
+        }
+    }
+
+    /// <summary>Attacking and the like take the right button; the drawing tools take the left one.</summary>
+    internal static bool Drawing => Aiming && !State.GetType().Name.StartsWith("Attack", StringComparison.Ordinal) && !State.GetType().Name.StartsWith("AutoAttack", StringComparison.Ordinal);
+
+    /// <summary>
+    /// A mouse event on our map handed to the game's order code, as its own map does (InteractionStateBroker): first with the unit under
+    /// the mouse, then, if that state lets it through, with the sea at that place. So attacks, waypoints, formation orders and context
+    /// menus are the game's, with its rules and keys (Shift, Ctrl, Alt).
+    /// </summary>
+    internal static bool Mouse(RoutedEventArgs args, MapUnitViewModel unit, GeoPosition at)
+    {
+        IInteractionState s = State;
+        if (s == null || Map == null) return false;
+        MapBase view = View;
+        bool handled = false;
+        if (unit != null && s.MouseAction(unit, args, at, view, ref handled) == HitTestResultBehavior.Stop) return true;
+        handled = false;
+        s.MouseAction(Map.DisplayMap, args, at, view, ref handled);
+        return handled;
+    }
+
+    // ---- places ----
+
+    internal const float MetresPerUnit = 67.200066f;
+    internal const float UnitsPerNm = 1852f / MetresPerUnit;
+
+    internal static GeoPosition ToGeo(Vector3 world) => Utils.worldPositionFromUnityToLongLat(new Vector3(world.x, 0f, world.z), Globals._currentCenterTile);
+
+    internal static Vector3 ToWorld(GeoPosition g)
+    {
+        Vector3 v = Utils.longLatToLocalV3(g, Globals._currentCenterTile);
+        v.y = 0f;
+        return v;
+    }
+
+    /// <summary>
+    /// How the game's world lies on the globe at a place: world units in a metre of the Earth, and true north as a yaw. The world is a
+    /// Lambert projection laid out per mission, so neither is a constant: in "Strawberries Can Kill" a world mile is a third of a map mile
+    /// (measured 2026-12-22). From two places a little north and south.
+    /// </summary>
+    internal static void Lie(GeoPosition at, out float unitsPerMetre, out float north)
+    {
+        const double step = 0.05;   // degrees
+        GeoPosition a = at, b = at;
+        b._latitude = Math.Min(89.9, at._latitude + step);
+        a._latitude = Math.Max(-89.9, at._latitude - step);
+        Vector3 d = ToWorld(b) - ToWorld(a);
+        unitsPerMetre = d.magnitude / (float)((b._latitude - a._latitude) * 111319.49079327358);
+        north = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+        if (!(unitsPerMetre > 1e-6f)) { unitsPerMetre = 1f / MetresPerUnit; north = North(at); }
+    }
+
+    /// <summary>True north at a place, as a yaw in the world (the game's grid turns away from it with the longitude).</summary>
+    internal static float North(GeoPosition at) => Utils.TrueHeadingToUnityYaw(0f, at);
+}

@@ -32,11 +32,21 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 - Master switch — **[General] Enabled** — Plugin.cs (`Active` = enabled and ticked in the Mods menu).
 - Toggle with `]` — **[General] ToggleKey** — Runner.Toggle.
 - Toggle with `]`; Shift + `]` opens / closes the options menu — **[General] ToggleKey** — Runner.Toggle, OptionsMenu.Toggle.
+- Salvo symbols (2026-12-22, to-do 130): nearby missiles of one displayed type, side and course as one symbol with a count, per view
+  (main / top view) — **[Display] GroupSalvos, SalvoRadiusPixels** — SalvoGroups.cs.
+- Map: an addon since 2026-12-22 (SupportingMods/Map/README.md), on the camera views of API 9 — Views.cs. In 3D: waypoints at
+  their height or depth, the attack preview along the weapon's flight, models at true scale, every symbol and label always
+  (LabelField.cs; the main view with [Display] EveryLabel).
+- Contacts with a fix move every frame in Fair and Strict (2026-12-22) — **[Visibility] SteadyContacts** — Runner.Collect.
+- Land-site ground plates left out (2026-12-22, to-do 143) — **[Models] SkipLandGroundPlates** — Models.IsGroundPlate.
 - Main button, top right (2026-11-02: with a gear beside it, the old switch panel gone; 2026-11-03: plain six-tooth gear, fold
   arrow): button = view on / off, gear = options menu, arrow at the right end folds it all down to the arrow and back; drag the
   button (or the arrow) to move it — **[General] ShowButton, ButtonCollapsed, ButtonOffsetX/Y, PanelOpacity** — Runner.BuildControls,
   ButtonGL, GearGL, ArrowGL, UpdateMouse. Clicks on them never reach the 3D world; they ignore clicks on the game's own UI
   (Runner.GameUiUnderMouse).
+- **Options menu since 2026-12-22: the simple menu** (menu editor layout 201): Tactical view, Weapons & gear, Appearance, General, Mods, Developer cut; one row for all types, finer
+  settings behind a gear, black tint on what hybrid view rules out — **[Menu]**, **[Seekers]** — OptionsMenu.cs, SettingsCatalog.cs, MenuSettings.cs. Menu places named elsewhere in this
+  file (Etc, Ship tab, "?" pictures, syncs, presets) are the older menu's; the settings behind them still exist in the file.
 - Options menu (2026-11-02, TODO 57; plan SensorView/PLAN-options-menu.md; tabs regrouped 2026-11-03): a solid IMGUI window on top
   of the game's windows, sized with the screen height x **[General] MenuScale**, draggable (**MenuX / MenuY**), last tab kept
   (**MenuTabName**). **Units** (2026-11-05, Etc / Labels and symbols): Auto (metric with the Metric Units mod) / Imperial / Metric,
@@ -82,14 +92,14 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   weapon; CIWS = its unit's guns — Cats, PerCat, Plugin.BindPerType / MigrateLayout.
 - Full mode removed (2026-11-02, user: "the menu also means no more full mode"): its parts are switches — Routes of every weapon and
   Guidance lines of every unit (each weapon group: **RoutesForAll, LinksForAll**), Sea bed columns under every sub / torpedo
-  (**SeabedColumnsForAll**), **[Ship] WakesForAll, [Submarine] CavitationForAll**, **[Etc] KeepDestroyedUnits**; a Full mode that was on turned
+  (**SeabedColumnsForAll**), **[Submarine] CavitationForAll**, **[Etc] KeepDestroyedUnits**; a Full mode that was on turned
   them all on once. Plugin.Full now means all of them are on (QA log, extension API FullMode).
 - Fair mode with the game's Hide Unidentified In 3D on: hidden units (other side, unidentified) - no beams from their radars, links / cones end on their stand-in or not at all if untracked, no cavitation bubbles; untracked anti-air missiles and bare anti-ship models not drawn — — Runner.HideActive, HiddenUnit, Collected; Scene.LinkEnd.
 - Unidentified contacts named by track number (Vehicle.Id) — — Runner.UnidentifiedName, TrackText.
 - **Exceptions** (2026-10-26): per-thing switches in `SensorViewExceptions.ini` (`[Radar:Top_Dome]` / `[Weapon:<ammo file>]` /
   `[Unit:<unit ini>]`, `key = value`), read at mission start from our folder and every ticked mod folder (FileManager.Directories; first
   listed mod wins, mods over ours), code mods via the public `SensorViewApi.SetException / GetException` (wins over files). Keys: Radar
-  `TrackViaMissile` (beam from the radar to each missile in its weapon channels, `_associatedWeapons`; default Top_Dome) — installed file
+  `TrackViaMissile` (since 2026-12-21, to-do 129: the green dashed radio-command line from the radar to each missile in its weapon channels, `_associatedWeapons`, no solid beam; default Top_Dome) — installed file
   `SensorViewExceptions.ini` — Exceptions.cs; Scene.TracksItsMissiles, WeaponLinks (with the missile, so fair mode as the illuminator beam).
   `CommandLink` (2026-10-27: a guidance pod / command transmitter draws no beam on the target; on its own for every Mode=RadioCommand
   system on an aircraft, ships unchanged; `= true` / `= false` overrides, set by the mod that owns the system) — Scene.IsCommandLink, TargetBeam.
@@ -140,11 +150,22 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 
 - **Fair mode** (`PlayerTracks`): only own units and what your side's plotting table holds; **Everything**: every object —
   **[Visibility] Mode** (installed: `Everything`) — Runner.Collect.
+- **Map positions** (2026-12-17, Fair and Strict): other sides' tracks at the map's position only (solid with a precise fix, else
+  dashed), on the sea or at a fixed 5,000 ft in the air (no height on their labels) — Runner.MapPlace, MapAirFeet. Strict: estimated
+  tracks (bearing / ESM only, contact ellipse) get a thin yellow ring round the dashed symbol; lost tracks are not drawn —
+  Looks.UncertainRing, Contact.Ring. Test mission 24. Spectated identified track: model at its true position (symbol stays on
+  the map spot); Strict with the camera on an outsider: own / allied units, wakes, rounds, range rings hidden — Runner.HideOurs.
+  Precise symbols follow course and speed between updates and ease toward a new spot over one real second. When the game
+  moves the world origin, an unchanged geographic fix keeps its glide and trail aligned. Lost map contacts stay anchored
+  while fading, including buoys, mines and parachutists. A foreign buoy’s cable hangs under its plotted position.
+  The ten-second precision and range holds expire independently. An unavailable sensor reading cannot start a new hold.
+  Strict shows only allied models (Bare) and keeps the semi-active missile’s receive cone while hiding its target’s
+  illuminator beam. See Runner.SmoothMap, Runner.FreshSensors and Scene.SarhTargets.
 - **Strict fair** (`Strict`, 2026-12-17, to-do 120): no more than the game's map / 3D view show. Own units everything; identified
-  allies and neutrals the fair rules; every other contact only its name label at the map's position (no model, symbol, vector, beams,
-  trails, end X ...); own beams / cones / lasers / jammers end on that label; own labels and end marks without truth-only values
-  (time to impact, decoyed, jammed, why it missed). Menu row "Strict fair"; the game's Hide Unidentified In 3D switches it on / off
-  (**[Visibility] StrictReturn** holds the mode to go back to) — Runner.StrictOutsider, FollowHideOption, Contact.LabelOnly;
+  allies and neutrals the fair rules; every other contact only its map symbol (dashed while estimated) and name label at the map's position
+  (no model, vector, beams, trails, end X ...); own beams / cones / lasers / jammers end on that label; own labels and end marks without truth-only values
+  (time to impact, decoyed, jammed, why it missed). Menu: General > View "Mode" (Cheat / Fair / Strict fair); choosing Strict turns the game's Hide Unidentified In 3D on,
+  leaving it puts that option back (**[Visibility] StrictReturn** = on / off before Strict); the option never forces the mode — Runner.StrictOutsider, FollowHideOption, Contact.LabelOnly;
   LabelFields.StrictHidden; Scene.LinkEnd.
 - Horizon limit (a switch of "Show all units, enemy", listed only while that is on and reset to on when it is turned off; never in fair mode): a contact must be inside the camera's horizon plus its own (3 nm floor); no limit while the camera is under
   water; since 2026-10-26 only with Show all units on (fair mode draws your side's tracks wherever they are) — **[Visibility] HorizonLimit**
@@ -164,6 +185,13 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 - Soft beams (2026-11-09): radar target / CIWS / command beams and laser beams get a soft 3D glow (3 nested shells fading at
   their outlines) round the normal solid beam — **[Display] BeamGlowWidth / BeamGlowStrength** — **[Display] SoftBeams** (Etc / Cones and beams look) — Scene.Soft, Frustum. Laser designator = tube of **[Weapons]
   LaserRadiusM** 0.5 m real size + **LaserMinWidthPx** 3 (Air / bombs and rockets since 2026-11-24, shown in ft; 0 = thin line); laser seeker receive cone in the laser colour: a tube as wide as the seeker, from the seeker to the lit spot (2026-12-15).
+  2026-12-21: every beam and cone glows (user: "supposed to exist on all"; Frustum, by the section's SoftBeams), incl. a semi-active
+  missile's radar return (receive cone) and a searching seeker's sweep beam (to-do 132); a beam whose
+  glow is thin on screen gets fewer shells (3 to 10, Scene.GlowShellsFor).
+- Beam pass drawing (2026-12-21): the beams' and routes' fills go out as one mesh a frame (Scene.FlushFills; was one GL call per
+  corner), shapes wholly off screen build no geometry (Scene.OffScreen). Overlap cap (to-do 131): where beams and cones overlap, a
+  spot takes at most N filled layers, counted in the stencil buffer — **[Display] FillLayerCap** 4 (0 = off; menu Etc, after
+  Jamming) — glow shells and routes not counted; no stencil buffer = no cap.
 - Game lighting for models (2026-11-09): the game's own shader, lit by its sun and sky, with sun shadows, the game models' own normal /
   occlusion maps and a metallic slider — **[Models] ShadeGameLighting, ShadeGameSmoothness, ShadeGameMetallic, ShadeGameShadows,
   ShadeGameDetail** (Etc / Model shading) — Models.Submit / SubmitLit, Runner.OnPreCull.
@@ -189,7 +217,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   stays the camera's) — **[Sound] KeepSoundZoomedOut, SoundListenerDistanceM** (menu General / Sound) — SoundListener.cs.
 - **Full mode** (2026-10-26; replaces [Weapons] FullView): nothing held back to declutter - routes of every weapon (fair: every own
   weapon), every unit's datalink / radio-command / wire lines (fair: own munitions only, LinkShown), cavitation at any range, seabed
-  columns under every submarine and torpedo, every ship's wake (fair: own ships and ships drawn where they really are), destroyed units
+  columns under every submarine and torpedo, destroyed units
   stay until the game removes them — **[Display] FullMode** — Plugin.Full; Scene.Draw, FromLinkUnit; SceneUnits.DrawCavitation;
   Runner.CollectWake, GoneLongDead. Game 0.9.1 wake bubbles come from WakeBubbleRegistry (Runner.CollectRegistryWakes, 2026-12-15).
 - Kind filters — **[Filters] Air / Surface (ships) / Ground (land units, 2026-10-26) / Subsurface** — Runner.KindShown (also bearing fans).
@@ -205,6 +233,8 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 - Fair mode: a missile group is drawn whole when one member is tracked; untracked anti-ship missiles within 5 nm of the camera are drawn as a bare model; beams of a unit drawn at an estimated spot start from its stand-in (2026-10-24) — — Runner._seenGroups, ModelOnly, DrawnShift; Models.DrawOne; Scene.SensorBeam.
 - Other sides' surface tracks are drawn at sea level; land units keep their ground height (real spot: own height; estimated spot: Terrain.HeightAt) — — Runner.Add.
 - Bearing-only tracks (passive sonar / ESM with no fix) drawn as the game's bearing fan from the sensor — **[Visibility] BearingFans** — Runner.AddFan, Scene.DrawFans.
+  2026-12-21 (to-do 128): with a map estimate the track is also drawn there (dashed, yellow ring, its own label, always from the map's
+  estimate - never the true spot) and the fan has no label; a fan with no estimate (or a weapon's) keeps its label.
 - Tracks with a position drawn at the real position, every frame — — Runner.Collect.
 - Fresh sensor flags only: the game keeps a stale "detected by" set, so the view rebuilds it from tracks within their max age (about 4 s) — — Runner.FreshSensors.
 - Class names in fair mode: what your side classified it as (right class → the unit's short name, else the game's name for that class) — — Runner.ClassDisplayName.
@@ -389,16 +419,18 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   SceneCables.TowedCables, DrawTow, TowEnd, LayerSide, TowedPinging.
 - MAD: stadium mark at the towed bird and at tail-boom MADs (P-3C, S-3A, Il-38, Tu-142) while on, labelled — **[Display] TowedCables** — SceneCables.MadGlyph, FixedMad.
 - Fair mode: an enemy VDS is drawn (cable + `Active Sonar`) when its mothership is on your sonar and the VDS is pinging — — SceneCables.DetectedVds.
-- Cavitation: since 2026-11-10 (to-do 101) the game's own cavitation particles ([Particles] Cavitation, on the underwater layer so
-  unseen from above) drawn as camera-facing bubbles, own size / colour; the old plume (bubbles from each propeller) only for a unit
-  with no such effect. Only for the selected / spectated unit or within 10 nm of it, only when your side knows it cavitates — —
-  SceneUnits.DrawCavitation, GameCavitation, GameBubbles, Plume.
+- Cavitation: since 2026-12-21 (to-do 101 change) the game's own cavitation particles as the game draws them (its texture and
+  colours, on a plain shader because the game's own only works under water), above and below the water - only while the selected /
+  spectated unit is a ship or a submarine (also with CavitationForAll, which only lifts the 10 nm limit); not drawn while the game's
+  particle camera shows them itself (near / under the water). Bubble circles when the game's material cannot be drawn, the old plume
+  for a unit with no such effect. Only when your side knows it cavitates — — SceneUnits.DrawCavitation, GameCavitation,
+  GameFx.GameParticlesAnyMedium, GameBubbles, Plume.
 - Mach vapour cone (2026-11-10, to-do 111): the game's own [Particles] ShockCone particles (played at Mach 0.99-1.01) drawn in the
   full sensor view — **[Display] ShockCones** — SceneUnits.DrawShockCones, ConeSystem.
 - Seabed column: spectated sub / torpedo and the spectated unit's torpedoes (Full mode: every one), down to the sea bed, `n ft to seabed`, only within 300 ft of the bottom —
   **[Display] SeabedColumns** — Scene.Draw.
 - Wake-homing torpedo: the wake bubble it locks, its turn-delay run, and the target ship's wake band — **[Display] WakeBubbles**
-  (wake band only for ships a wake homer runs at; Full mode: every ship's) — Scene.WakeHomer, DrawWakes; Runner.CollectWake, FindWakeTargets, PingPong.
+  (wake band only for ships a wake homer runs at; "Wakes of every ship" removed 2026-12-22) — Scene.WakeHomer, DrawWakes; Runner.CollectWake, FindWakeTargets, PingPong.
 
 
 ## 7. Weapons and torpedoes

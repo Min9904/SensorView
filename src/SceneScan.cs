@@ -227,6 +227,7 @@ internal static partial class Scene
         Vector3 start;   // where the next loop begins
         if (!done)
         {
+            _legEnds.Remove(t);   // circling again: the next run gets its own end
             Vector3 h = HeadingDir(t.EstimatedTargetHeading + angle);
             Vector3 c0 = SteadyCentre(t, pos + new Vector3(h.z, 0f, -h.x) * (r * sgn), r);
             _centres.Add(c0);
@@ -240,9 +241,27 @@ internal static partial class Scene
         {
             _circles.Remove(t);   // between loops: the next loop gets its own centre
             float leg = Mathf.Max(0f, fwd - doneFor * v);
-            start = pos + dir * leg;
+            // the run goes the way the torpedo points: the loops' heading plus what is left of the last turn (PerformCircleSearch)
+            Vector3 runDir = t.transform.forward;
+            runDir.y = 0f;
+            if (runDir.sqrMagnitude > 1e-6f) dir = runDir.normalized;
+            // where this straight run ends, worked out once per run (to-do 108: worked out from the torpedo every frame, the run's end and
+            // every loop still to come moved with each speed / heading difference); kept while the same run lasts
+            double doneAt = GameTime.missionElapsedTime - doneFor;
+            // (laid again when the torpedo has drifted off the held run by more than SnakeReanchor, or the run's end is behind it)
+            Vector3 fresh = pos + dir * leg;
+            if (_legEnds.TryGetValue(t, out var held) && System.Math.Abs(held.doneAt - doneAt) < 0.5
+                && new Vector2(held.end.x - fresh.x, held.end.z - fresh.z).magnitude < SnakeReanchor
+                && Vector3.Dot(new Vector3(held.end.x - pos.x, 0f, held.end.z - pos.z), dir) >= 0f) start = held.end;
+            else
+            {
+                start = fresh;
+                if (_legEnds.Count > 100) PruneLegs();
+                _legEnds[t] = (doneAt, start);
+            }
+            start.y = pos.y;
             Line(pos, start, col, 0.5f, 0.5f);
-            budget -= leg;
+            budget -= new Vector2(start.x - pos.x, start.z - pos.z).magnitude;
         }
         start.y = pos.y;
         for (int k = 0; k < 40 && budget > 0f; k++)
@@ -269,6 +288,16 @@ internal static partial class Scene
     }
 
     private static readonly List<Vector3> _centres = new List<Vector3>();
+    /// <summary>A circle-search torpedo between loops: when the straight run began (game time) and where it ends (CircleScan).</summary>
+    private static readonly Dictionary<Torpedo, (double doneAt, Vector3 end)> _legEnds = new Dictionary<Torpedo, (double, Vector3)>();
+
+    private static void PruneLegs()
+    {
+        var gone = new List<Torpedo>();
+        foreach (var kv in _legEnds) if (kv.Key == null || kv.Key.IsDestroyed) gone.Add(kv.Key);
+        foreach (Torpedo t in gone) _legEnds.Remove(t);
+        if (_legEnds.Count > 100) _legEnds.Clear();
+    }
 
     /// <summary>
     /// The circle-search track from now to the end of the run in _scanPath (from the game's loop rules), and the centre of each loop
@@ -408,5 +437,17 @@ internal static partial class Scene
         _firstLoop.Clear();
         _snakes.Clear();
         _circles.Clear();
+        _legEnds.Clear();
+    }
+
+    /// <summary>The game moved the world by delta (Relocation): held loop centres, snake origins and run ends move with it.</summary>
+    internal static void ShiftScans(Vector3 delta)
+    {
+        if (_circles.Count > 0)
+            foreach (Torpedo t in new List<Torpedo>(_circles.Keys)) { var c = _circles[t]; c.centre += delta; _circles[t] = c; }
+        if (_snakes.Count > 0)
+            foreach (Torpedo t in new List<Torpedo>(_snakes.Keys)) { var k = _snakes[t]; k.origin += delta; _snakes[t] = k; }
+        if (_legEnds.Count > 0)
+            foreach (Torpedo t in new List<Torpedo>(_legEnds.Keys)) { var e = _legEnds[t]; e.end += delta; _legEnds[t] = e; }
     }
 }

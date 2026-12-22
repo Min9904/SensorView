@@ -50,7 +50,7 @@ internal static partial class Scene
             _demos[id] = new Demo { Title = title, Labels = labels, Draw = draw };
             foreach (string l in labels) _demoByLabel[l] = id;
         }
-        D("fair", "Fair mode: where tracks are drawn", DemoFair, "Show all units, enemy", "Horizon limit", "Hide unidentified in 3D (game option)",
+        D("fair", "Fair mode: where tracks are drawn", DemoFair, "Mode", "Horizon limit", "Hide unidentified in 3D (game option)",
           "Map contacts (dashed symbols)", "Lost track fades over (s)", "Precise below (nm)", "Freeze position above (nm)", "Bearing-only fans",
           "Models for identified tracks", "Error ellipses (fair mode)");
         D("drawdist", "Draw distance", DemoDrawDistance, "Draw distance (nm, 0 = no limit)");
@@ -67,13 +67,20 @@ internal static partial class Scene
           "Symbol outline opacity");
         D("seeker", "Seeker cones", DemoSeeker, "Seeker cone opacity", "Cone end width", "Seeker start along the model", "Seeker start from the nose shape",
           "Oblique seeker cone cut", "Rounded cone ends", "Close-in field of view fill", "Semi-active receive cone opacity");
-        D("beams", "Radar and laser beams", DemoBeams, "Radar beams, guidance lines and cones", "Glow round radar and laser beams", "Beam glow width (x beam)",
+        D("beams", "Radar and laser beams", DemoBeams, "Radar beams, guidance lines and cones", "Glow round beams and cones", "Beam glow width (x beam)",
           "Beam glow strength", "Illuminator beams start at the dish", "Illuminator dish aim tolerance (deg)", "CIWS radar beams", "Laser designators",
           "Laser beam radius (ft)", "Laser beam minimum width (px)");
         D("rings", "Range and radar rings", DemoRings, "Range rings (selected unit)", "Radar rings", "Radar rings for", "Surface search rings",
           "Air search rings", "Air ring target altitude (ft)");
         D("pings", "Sonar pings", DemoPings, "Sonar pings");
-        D("wakes", "Wakes", DemoWakes, "Wakes", "Wakes of every ship");
+        D("wakes", "Wakes", DemoWakes, "Wakes");
+        D("drop-lines", "Drop lines", DemoDropLines, "Drop lines", "Drop line to the surface");
+        D("seabed", "Sea bed columns", DemoSeabed, "Sea bed column under the followed sub", "Sea bed columns under every sub",
+          "Sea bed column under the followed torpedo", "Sea bed columns under every torpedo");
+        D("cavitation", "Cavitation", DemoCavitation, "Cavitation of every unit");
+        D("ciws", "CIWS tracers", DemoCiws, "CIWS as the game's tracers", "CIWS tracer brightness", "CIWS tracer width");
+        D("trails", "Trails", DemoTrails, "Trails", "Unit trail length (game s)", "Trail length (game s)");
+        D("front-surface", "Front surface only", DemoFrontSurface, "Front surface only");
         D("fires", "Fires", DemoFires, "Fires");
         D("buoys", "Sonobuoys", DemoBuoys, "Sonobuoys");
         // (Routes rows: the submarine torpedo tab has its own picture, "torpedoroute"; the others keep their text - no picture drew a route)
@@ -99,11 +106,14 @@ internal static partial class Scene
     private static readonly string[][] _families =
     {
         new[] { "Laser designators", "Laser beam radius (ft)", "Laser beam minimum width (px)" },
-        new[] { "Glow round radar and laser beams", "Beam glow width (x beam)", "Beam glow strength" },
+        new[] { "Glow round beams and cones", "Beam glow width (x beam)", "Beam glow strength" },
         new[] { "Illuminator beams start at the dish", "Illuminator dish aim tolerance (deg)" },
         new[] { "Seeker start along the model", "Seeker start from the nose shape" },
         new[] { "Air search rings", "Air ring target altitude (ft)" },
         new[] { "Precise below (nm)", "Freeze position above (nm)", "Error ellipses (fair mode)", "Map contacts (dashed symbols)" },
+        new[] { "Sea bed column under the followed sub", "Sea bed columns under every sub" },
+        new[] { "Sea bed column under the followed torpedo", "Sea bed columns under every torpedo" },
+        new[] { "CIWS as the game's tracers", "CIWS tracer brightness", "CIWS tracer width" },
     };
 
     // a row's master switch: shown above it beside the picture
@@ -111,12 +121,14 @@ internal static partial class Scene
     {
         ["Chaff: every puff"] = "Countermeasures", ["Line from a decoyed weapon to the decoy"] = "Countermeasures",
         ["Towed decoy wash (bubble cone)"] = "Countermeasures", ["Labels on countermeasures"] = "Countermeasures",
-        ["Glow round radar and laser beams"] = "Radar beams, guidance lines and cones", ["Beam glow width (x beam)"] = "Radar beams, guidance lines and cones",
+        ["Glow round beams and cones"] = "Radar beams, guidance lines and cones", ["Beam glow width (x beam)"] = "Radar beams, guidance lines and cones",
         ["Beam glow strength"] = "Radar beams, guidance lines and cones", ["Illuminator beams start at the dish"] = "Radar beams, guidance lines and cones",
         ["Illuminator dish aim tolerance (deg)"] = "Radar beams, guidance lines and cones", ["CIWS radar beams"] = "Radar beams, guidance lines and cones",
         ["Radar rings for"] = "Radar rings", ["Surface search rings"] = "Radar rings", ["Air search rings"] = "Radar rings",
         ["Air ring target altitude (ft)"] = "Radar rings", ["Lost track fades over (s)"] = "Map contacts (dashed symbols)",
         ["Semi-active receive cone opacity"] = "Seeker cone opacity",
+        ["CIWS as the game's tracers"] = "Gun rounds (and CIWS)", ["CIWS tracer brightness"] = "Gun rounds (and CIWS)",
+        ["CIWS tracer width"] = "Gun rounds (and CIWS)",
     };
 
     /// <summary>
@@ -129,6 +141,11 @@ internal static partial class Scene
         BuildDemos();
         if (!_demos.TryGetValue(topic.Substring(5), out Demo d)) return new string[0];
         string id = topic.Substring(5);
+        if (id == "trails")
+        {
+            if (Foc("Unit trail length (game s)")) return new[] { DemoFocus };
+            return new[] { "Trails", Preview.HasSection ? "Trail length (game s)" : "Unit trail length (game s)" };
+        }
         if (id == "terrain" || id == "sizes" || id == "sound" || id == "destroyed" || id == "wakes" || Array.IndexOf(d.Labels, DemoFocus) < 0) return d.Labels;
         var rows = new List<string>();
         if (_masters.TryGetValue(DemoFocus, out string master)) rows.Add(master);
@@ -251,15 +268,15 @@ internal static partial class Scene
     private static float SymH(Vector3 at) => Sz(Plugin.IconPixels.Value, PvWpp(at));
 
     /// <summary>The sea grid lines the live grid draws (Style.Grid), plain: the live DrawGrid needs the game's camera.</summary>
-    private static void DemoGrid(float half, int cells, float alpha = 0.55f)
+    private static void DemoGrid(float half, int cells, float alpha = 0.55f, float y = 0f)
     {
         GL.Begin(GL.LINES);
         float step = half * 2f / cells;
         for (int i = 0; i <= cells; i++)
         {
             float x = -half + i * step;
-            Line(new Vector3(x, 0f, -half), new Vector3(x, 0f, half), Style.Grid, alpha, alpha);
-            Line(new Vector3(-half, 0f, x), new Vector3(half, 0f, x), Style.Grid, alpha, alpha);
+            Line(new Vector3(x, y, -half), new Vector3(x, y, half), Style.Grid, alpha, alpha);
+            Line(new Vector3(-half, y, x), new Vector3(half, y, x), Style.Grid, alpha, alpha);
         }
         GL.End();
     }
@@ -393,7 +410,7 @@ internal static partial class Scene
                 t.Pos = est;
                 if (map) { t.Place = 3; t.Dim = Runner.LostDim(Mathf.Repeat(DmT, 5f) / 5f * Mathf.Max(1f, Plugin.LostFadeSeconds.Value)); }
             }
-            else if (map)
+            else if (map && !ell)
             {
                 // MapPlace: identified (or a precise fix) at the true position, else the map's estimate, dashed (Place 3)
                 if (!ident) { t.Pos = est; t.Place = 3; }
@@ -707,9 +724,7 @@ internal static partial class Scene
         // the cone's start: on the model's centre line, the setting's share of the way from tail to nose; its end width: the
         // setting x the model's middle size (a weapon's body or fin span), halved
         Vector3 start = m.MultiplyPoint3x4(new Vector3(b.center.x, b.center.y, Mathf.Lerp(b.min.z, b.max.z, Mathf.Clamp01(LookSettings.SeekerFramePosition.Now))));
-        float[] size = { b.size.x, b.size.y, b.size.z };
-        Array.Sort(size);
-        float r0 = 0.5f * Mathf.Max(0f, LookSettings.MunitionConeWidth.Now) * size[1] * scale;
+        float r0 = MunitionEndRadius(missile.Ok ? Models.MiddleSize(b.size) : 0f, ap) * scale;
         Vector3 aim = shipAt + Vector3.up * DmMt(8f);
         float capture = Mathf.Max(ship.Ok ? ship.Length * 0.5f : DmMt(85f), 0.04f);     // CaptureRadius: the whole target
         GL.Begin(GL.LINES);
@@ -755,7 +770,6 @@ internal static partial class Scene
             float rSpot = Mathf.Max(lr, px * Mathf.Max(0.001f, Vector3.Dot(spot - _dCam, _dFwd)));
             GL.Begin(GL.LINES);
             _tris.Clear();
-            Soft();
             Frustum(air, rFrom, spot, rSpot, Style.Laser, 0.85f * 0.5f, default, 0, true);
             GL.End();
             FlushTriangles();
@@ -772,7 +786,7 @@ internal static partial class Scene
         float radius;
         if (onCiws) { target = Vector3.Lerp(gun, msl, 0.5f); radius = DmMt(36f); }
         else if (Foc("Illuminator beams start at the dish", "Illuminator dish aim tolerance (deg)")) { target = dish; radius = DmMt(13f); }
-        else if (Foc("Glow round radar and laser beams", "Beam glow width (x beam)", "Beam glow strength")) { target = Vector3.Lerp(from, msl, 0.3f); radius = DmMt(30f); }
+        else if (Foc("Glow round beams and cones", "Beam glow width (x beam)", "Beam glow strength")) { target = Vector3.Lerp(from, msl, 0.3f); radius = DmMt(30f); }
         else { target = Vector3.Lerp(mount, msl, 0.5f); radius = DmMt(95f); }
         DemoCam(p, mat, target, radius);
         DemoGrid(DmMt(400f), 10, 0.35f);
@@ -781,8 +795,8 @@ internal static partial class Scene
         EndModels();
         GL.Begin(GL.LINES);
         _tris.Clear();
-        if (onCiws) { if (ciws) { Soft(); Link(gun, DmMt(0.6f), false, msl, capR, true, RadarColor, LookSettings.ConeOpacity.Now); } }
-        else if (radar) { Soft(); Link(from, DmMt(1.2f), false, msl, capR, true, RadarColor, LookSettings.ConeOpacity.Now); }
+        if (onCiws) { if (ciws) Link(gun, DmMt(0.6f), false, msl, capR, true, RadarColor, LookSettings.ConeOpacity.Now); }
+        else if (radar) Link(from, DmMt(1.2f), false, msl, capR, true, RadarColor, LookSettings.ConeOpacity.Now);
         GL.End();
         FlushTriangles();
     }
@@ -872,14 +886,169 @@ internal static partial class Scene
         Put(torpedo, torp, head, Fit(torpedo, r, 0.12f), Style.Hostile);
         EndModels();
         if (!DmB("Wakes", true)) return;
-        _wake.Clear();
-        _wake.Add(new Runner.WakePoint { Pos = new Vector3(0f, 0f, -ship.Length * 0.5f), Life = 1f });
-        for (int k = 1; k <= 14; k++)
-            _wake.Add(new Runner.WakePoint { Pos = new Vector3(DmMt(Mathf.Sin(k * 0.5f) * 8f), 0f, -ship.Length * 0.5f - DmMt(55f) * k), Life = 1f - k / 15f });
         GL.Begin(GL.LINES);
-        DrawWake(_wake, Vector3.forward, DmMt(16f), false, 0f);
+        DrawDemoWake(Vector3.zero, ship.Length);
         GL.End();
         FlushTriangles();
+    }
+
+    private static void DrawDemoWake(Vector3 pos, float length)
+    {
+        _wake.Clear();
+        Vector3 stern = pos - Vector3.forward * (length * 0.5f);
+        _wake.Add(new Runner.WakePoint { Pos = stern, Life = 1f });
+        for (int k = 1; k <= 14; k++)
+            _wake.Add(new Runner.WakePoint { Pos = stern + new Vector3(DmMt(Mathf.Sin(k * 0.5f) * 8f), 0f, -DmMt(55f) * k), Life = 1f - k / 15f });
+        DrawWake(_wake, Vector3.forward, DmMt(16f), false, 0f);
+    }
+
+    private static Cat DemoCategory(PreviewSetup p)
+    {
+        MenuItem row = DemoRow(DemoFocus);
+        if (row != null && SettingsCatalog.SectionCat.TryGetValue(row.GroupKey, out Cat cat)) return cat;
+        return p.HasSection ? p.Section : new Cat(Kind.Ship, Role.Unit);
+    }
+
+    private static PvModels.Set DemoSubject(Cat cat)
+    {
+        if (cat.R == Role.Asw) return Unit(MunitionFolder, TorpedoMk48);
+        if (cat.R == Role.Bomb) return Unit(MunitionFolder, "wp_fab-250");
+        if (cat.R == Role.Sam) return Unit(MunitionFolder, cat.K == Kind.Air ? "usn_aim-7e" : "usn_rim-66a");
+        if (cat.R != Role.Unit) return Unit(MunitionFolder, MissileHarpoon);
+        switch (cat.K)
+        {
+            case Kind.Air: return Unit(AircraftFolder, JetF14);
+            case Kind.Sub: return Unit(VesselFolder, SubLosAngeles);
+            case Kind.Other: return Unit("/land_units", "usa_mbt_m60");
+            case Kind.Misc: return Unit(VesselFolder, "all_life_raft");
+            default: return Unit(VesselFolder, ShipTico);
+        }
+    }
+
+    private static void DemoDropLines(PreviewSetup p, Material mat)
+    {
+        Cat cat = DemoCategory(p);
+        bool underwater = Foc("Drop line to the surface") || cat.R == Role.Asw;
+        float r = DmMt(underwater ? 140f : 90f);
+        Vector3 pos = Vector3.up * (r * (underwater ? -0.85f : 0.85f));
+        DemoCam(p, mat, pos * 0.5f, r);
+        DemoGrid(r * 1.3f, 10);
+        PvModels.Set subject = DemoSubject(cat);
+        Put(subject, pos, Vector3.forward, Fit(subject, r, 0.45f), Style.Own);
+        EndModels();
+        if (!DmB(DemoFocus, true)) return;
+        GL.Begin(GL.LINES);
+        DrawSurfaceDropLine(pos, _dR, SymH(pos), Style.Own, 1f);
+        GL.End();
+    }
+
+    private static void DemoSeabed(PreviewSetup p, Material mat)
+    {
+        bool sub = Foc("Sea bed column under the followed sub", "Sea bed columns under every sub");
+        string followed = sub ? "Sea bed column under the followed sub" : "Sea bed column under the followed torpedo";
+        string every = sub ? "Sea bed columns under every sub" : "Sea bed columns under every torpedo";
+        float r = DmMt(145f), bed = DmMt(-130f);
+        Vector3 first = new Vector3(DmMt(-55f), DmMt(-75f), 0f);
+        Vector3 second = new Vector3(DmMt(55f), DmMt(-95f), DmMt(20f));
+        DemoCam(p, mat, Vector3.up * (bed * 0.65f), r);
+        DemoGrid(r * 1.4f, 10, 0.28f, bed);
+        PvModels.Set subject = sub ? Unit(VesselFolder, SubLosAngeles) : Unit(MunitionFolder, TorpedoMk48);
+        float scale = Fit(subject, r, 0.35f);
+        Put(subject, first, Vector3.forward, scale, Style.Own);
+        Put(subject, second, Vector3.forward, scale, Style.Own);
+        EndModels();
+        if (!DmB(followed, true)) return;
+        int noteStart = Notes.Count;
+        GL.Begin(GL.LINES);
+        DrawSeabedColumn(first, bed, _dR, SymH(first), Style.Own, 1f);
+        if (DmB(every, false)) DrawSeabedColumn(second, bed, _dR, SymH(second), Style.Own, 1f);
+        GL.End();
+        for (int i = noteStart; i < Notes.Count; i++)
+            PreviewLabel(p, Notes[i].pos, Notes[i].text, new Vector2(4f, 5f));
+    }
+
+    // Two sterns in close-up, with the separation compressed so both plumes fit in the picture.
+    private static void DemoCavitation(PreviewSetup p, Material mat)
+    {
+        PvModels.Set sub = Unit(VesselFolder, SubLosAngeles);
+        Vector3 first = new Vector3(DmMt(-19f), DmMt(-26f), 0f);
+        Vector3 second = new Vector3(DmMt(19f), DmMt(-26f), DmMt(7f));
+        DemoCam(p, mat, (first + second) * 0.5f - Vector3.forward * DmMt(5f), DmMt(32f));
+        Vector3 fromStern = Vector3.forward * -sub.Bounds.min.z;
+        Put(sub, first + fromStern, Vector3.forward, 1f, Style.Own);
+        Put(sub, second + fromStern, Vector3.forward, 1f, Style.Own);
+        EndModels();
+        GL.Begin(GL.LINES);
+        DrawPropellerPlume(first, DefaultPropRadius, Vector3.forward, 83, _dCam, _dR, _dU, _dFwd, _dWppScale);
+        if (DmB("Cavitation of every unit", false))
+            DrawPropellerPlume(second, DefaultPropRadius, Vector3.forward, 101, _dCam, _dR, _dU, _dFwd, _dWppScale);
+        GL.End();
+        PreviewLabel(p, first, "Followed", new Vector2(-24f, 12f));
+        PreviewLabel(p, second, "Outside 10 nm", new Vector2(6f, 12f));
+    }
+
+    private static void DemoCiws(PreviewSetup p, Material mat)
+    {
+        float r = DmMt(110f);
+        Vector3 muzzle = new Vector3(0f, DmMt(14f), 0f);
+        Vector3 dir = new Vector3(0.2f, 0.23f, 1f).normalized;
+        DemoCam(p, mat, muzzle + dir * (r * 0.43f), r);
+        Put(Unit(VesselFolder, ShipTico), Vector3.zero, Vector3.forward, 1f, Style.Own);
+        EndModels();
+        if (!DmB("Gun rounds (and CIWS)", true)) return;
+        bool game = DmB("CIWS as the game's tracers", true);
+        if (!game) GL.Begin(GL.LINES);
+        for (int i = 0; i < 8; i++)
+        {
+            float t = Mathf.Repeat(DmT * 0.72f + i / 8f, 1f);
+            Vector3 pos = muzzle + dir * (r * 1.2f * t);
+            if (game)
+                Rounds.QueueGameTracer(pos, dir, r * 0.070f, DmMt(0.35f), new Color(1f, 0.65f, 0.25f, 0.4f), _dCam, _dFwd, _dR, _dWppScale);
+            else
+                Rounds.Tracer(pos, dir * (r * 0.070f), Style.Ciws, _dCam, _dFwd, _dR, _dWppScale);
+        }
+        if (game) Rounds.DrawTracers();
+        else GL.End();
+    }
+
+    private static void DemoTrails(PreviewSetup p, Material mat)
+    {
+        Cat cat = DemoCategory(p);
+        bool weapon = cat.R != Role.Unit;
+        float keep = weapon ? Mathf.Max(5f, LookSettings.WeaponTrailSeconds.Of(cat)) : Mathf.Max(10f, Plugin.TrailSeconds.Value);
+        float history = weapon ? 600f : 1800f;
+        PvModels.Set subject = DemoSubject(cat);
+        float r = Mathf.Max(subject.Length * 2f, DmMt(weapon ? 200f : 90f));
+        Vector3 current = new Vector3(r * 0.55f, r * 0.05f, r * 0.2f);
+        DemoCam(p, mat, Vector3.zero, r);
+        DemoGrid(r * 1.5f, 12, 0.35f);
+        Vector3 heading = new Vector3(1f, 0f, 0.55f);
+        Put(subject, current, heading, Fit(subject, r, 0.2f), Style.Own);
+        EndModels();
+        if (!DmB("Trails", true)) return;
+        var points = new List<Vector3>(120);
+        var times = new List<double>(120);
+        for (int i = 120; i > 0; i--)
+        {
+            float u = i / 120f;
+            points.Add(current - new Vector3(r * 1.4f * u, 0f, r * 0.26f * Mathf.Sin(u * Mathf.PI)));
+            times.Add(history * (1f - u));
+        }
+        GL.Begin(GL.LINES);
+        Looks.Trail(Gl, points, times, current, history, keep, Style.Own, 0.5f);
+        GL.End();
+    }
+
+    private static void DemoFrontSurface(PreviewSetup p, Material mat)
+    {
+        Cat cat = DemoCategory(p);
+        if (DemoRow(DemoFocus)?.Entry == Plugin.FrontOnlyBy[new Cat(Kind.Misc, Role.Unit)])
+            cat = new Cat(Kind.Misc, Role.Unit);
+        PvModels.Set subject = DemoSubject(cat);
+        if (!subject.Ok) return;
+        DemoCam(p, mat, subject.Bounds.center, subject.Bounds.size.magnitude * 0.65f);
+        Models.DrawSurfacePreview(subject.Parts, Matrix4x4.identity, DmB("Front surface only", true), Style.Own,
+                                  Plugin.ModelOpacityBy.Get(cat), Plugin.ModelGlowBy.Get(cat));
     }
 
     /// <summary>

@@ -45,6 +45,13 @@ internal static class GpuShade
             "Rebuild: SensorView/shaders/README.md with the game's Unity version (" + Application.unityVersion + ").", true);
     }
 
+    /// <summary>"6000.0" of "6000.0.85f2".</summary>
+    private static string Line(string version)
+    {
+        string[] p = version.Split('.');
+        return p.Length > 1 ? p[0] + "." + p[1] : version;
+    }
+
     private static void Load()
     {
         _tried = true;
@@ -58,7 +65,8 @@ internal static class GpuShade
             if (!string.IsNullOrEmpty(built) && built != Application.unityVersion)
             {
                 Plugin.Log.LogWarning($"Model shading: {BundleFile} was built with Unity {built}, the game runs {Application.unityVersion}");
-                Rebuild($"It was built with Unity {built}; the game now runs Unity {Application.unityVersion}.");
+                // (a patch of the same Unity line, 6000.0.84 -> 6000.0.85, has loaded fine: only a new line is worth the red mark)
+                if (Line(built) != Line(Application.unityVersion)) Rebuild($"It was built with Unity {built}; the game now runs Unity {Application.unityVersion}.");
             }
             _bundle = AssetBundle.LoadFromFile(path);
             if (_bundle == null)
@@ -110,6 +118,14 @@ internal static class GpuShade
         _mat.SetVector(LightDirId, l.normalized);
         _mat.SetVector(P1Id, new Vector4(Plugin.ShadeSoftness.Value, Plugin.ShadeDark.Value, Plugin.ShadeGlow.Value, Plugin.ShadeGlowWhite.Value));
         _mat.SetVector(P2Id, new Vector4(Plugin.ShadeSheen.Value, Mathf.Lerp(64f, 2f, Plugin.ShadeSheenSize.Value), Plugin.ShadeRim.Value, Mathf.Lerp(8f, 1f, Plugin.ShadeRimWidth.Value)));
+        if (Views.Map)
+        {
+            // pieces on a map are a few dozen pixels long: an even light from over the viewer's left shoulder, no dark sides, no rim
+            l = -camForward * 0.8f - camRight * 0.35f + camUp * 0.5f;
+            _mat.SetVector(LightDirId, l.normalized);
+            _mat.SetVector(P1Id, new Vector4(0.8f, 0.5f, 0.15f, 0.3f));
+            _mat.SetVector(P2Id, new Vector4(0f, 64f, 0f, 2f));
+        }
         _mat.SetVector(P3Id, new Vector4(Plugin.ShadeContrast.Value, Plugin.ShadeSaturation.Value, Mathf.Clamp01(opacity), 0f));
         _mat.SetPass(0);
     }

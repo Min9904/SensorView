@@ -62,7 +62,7 @@ internal static class Explosions
         // the slot (options menu): the weapon's, else the shell's, else (a CIWS round on a ship, a magazine) the firing unit's guns
         Cat cat = weapon != null ? Cats.Of(weapon) : shell != null ? Cats.Of(shell)
                 : platform != null ? Cats.Mount(platform, Role.Gun) : new Cat(Kind.Other, Role.Ssm);
-        if (!Runner.On || !Plugin.ExplosionsBy.On(cat) || radius <= 0f || NotAMunition(weapon)) return;
+        if (!Runner.Drawing || !Plugin.ExplosionsBy.On(cat) || radius <= 0f || NotAMunition(weapon)) return;
         // fair play: the weapon is yours or tracked, or (shells) the gun that fired it is yours or tracked
         if (Plugin.Fair)
         {
@@ -71,7 +71,7 @@ internal static class Explosions
                 ? Runner.Visible(weapon) || Runner.Visible(weapon._launchPlatform)
                 : shell != null ? shell._taskforce == us || Runner.Visible(shell._launchPlatform)
                 : platform != null && (platform._taskforce == us || Runner.Visible(platform));   // CIWS hits: the mount's ship
-            if (!seen) return;
+            if (!seen && !Runner.NearCamera(pos)) return;   // (close to the camera: the game's 3D view shows it too)
         }
         if (Runner.OutOfView(pos)) return;
         _blasts.Add(new Blast
@@ -97,6 +97,9 @@ internal static class Explosions
     internal static void PollAirHits()
     {
         if (_pollFrame == Time.frameCount || !Plugin.ExplosionsBy.AnyRole(Role.Gun) || !Singleton<ObjectsManager>.InstanceExists()) return;
+        // not polled for a while (view off, explosions off, another mode): hits taken meanwhile are old news - take the counts as they
+        // are now, no flash for them (to-do 124 C7: view on gave one flash per unit for every hit while it was off)
+        bool resync = _pollFrame < 0 || Time.frameCount - _pollFrame > 5;
         _pollFrame = Time.frameCount;
         List<ObjectBase> all = Singleton<ObjectsManager>.Instance._listOfAllObjects;
         for (int i = 0; i < all.Count; i++)
@@ -111,6 +114,7 @@ internal static class Explosions
             }
             if (hits == seen) continue;
             _hitsSeen[o] = hits;
+            if (resync) continue;
             if (hits > seen && !o.IsDestroyed) AddHit(o.transform.position, HitFlash * Mathf.Min(3f, Mathf.Sqrt(hits - seen)), o, 7f);
         }
         if (_hitsSeen.Count > 2000 || Time.frameCount % 900 == 0)
@@ -126,8 +130,8 @@ internal static class Explosions
     /// <summary>Where the game ends a CIWS / gun round with its own effect: a grey puff in the air, a small splash on the sea.</summary>
     internal static void AddRoundEnd(Vector3 pos, bool sea, ObjectBase platform)
     {
-        if (!Runner.On || platform == null || !Plugin.ExplosionsBy.On(Cats.Mount(platform, Role.Gun))) return;   // CIWS rounds: guns
-        if (Plugin.Fair && platform._taskforce != Globals._playerTaskforce && !Runner.Visible(platform)) return;
+        if (!Runner.Drawing || platform == null || !Plugin.ExplosionsBy.On(Cats.Mount(platform, Role.Gun))) return;   // CIWS rounds: guns
+        if (Plugin.Fair && platform._taskforce != Globals._playerTaskforce && !Runner.Visible(platform) && !Runner.NearCamera(pos)) return;
         if (Runner.OutOfView(pos)) return;
         if (sea && !Plugin.SplashesBy.On(Cats.Mount(platform, Role.Gun))) return;
         _blasts.Add(new Blast { Pos = sea ? new Vector3(pos.x, 0f, pos.z) : pos, Radius = sea ? RoundSplash : PuffRadius, Start = Time.unscaledTime,
@@ -139,14 +143,14 @@ internal static class Explosions
     /// <summary>A CIWS shooting down an air target or a weapon: a bigger burst where it was.</summary>
     internal static void AddKill(ObjectBase target)
     {
-        if (target == null || !Runner.On || !Plugin.ExplosionsBy.AnyRole(Role.Gun)) return;   // a CIWS kill: guns (shooter not known here)
+        if (target == null || !Runner.Drawing || !Plugin.ExplosionsBy.AnyRole(Role.Gun)) return;   // a CIWS kill: guns (shooter not known here)
         AddHit(target.transform.position, KillBurst, target, 12f);
     }
 
     private static void AddHit(Vector3 pos, float radius, ObjectBase target, float minPx)
     {
-        if (!Runner.On) return;
-        if (Plugin.Fair && target._taskforce != Globals._playerTaskforce && !Runner.Visible(target)) return;
+        if (!Runner.Drawing) return;
+        if (Plugin.Fair && target._taskforce != Globals._playerTaskforce && !Runner.Visible(target) && !Runner.NearCamera(pos)) return;
         if (Runner.OutOfView(pos)) return;
         _blasts.Add(new Blast { Pos = pos, Radius = radius, Start = Time.unscaledTime, MinPx = minPx });
         if (_blasts.Count > 200) _blasts.RemoveAt(0);

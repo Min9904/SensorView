@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Sensor View addon (a separate mod): the map, on Sensor View's camera view API (9). -->
+  <PropertyGroup>
+    <AssemblyName>SensorViewMap</AssemblyName>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>11.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GameRoot Condition="'$(GameRoot)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildThisFileDirectory), 'Sea Power.exe'))/</GameRoot>
+    <Managed>$(GameRoot)Sea Power_Data/Managed/</Managed>
+    <AnchorChainDir Condition="'$(AnchorChainDir)' == ''">$(GameRoot)../../workshop/content/1286220/3380210757/</AnchorChainDir>
+    <!-- no Anchor Chain subscribed: build against the Anchor Chain library Keel (Workshop 3835527459) ships -->
+    <AnchorChainDll Condition="'$(AnchorChainDll)' == ''">$(AnchorChainDir)AnchorChain.dll</AnchorChainDll>
+    <AnchorChainDll Condition="!Exists('$(AnchorChainDll)')">$(GameRoot)../../workshop/content/1286220/3835527459/lib/AnchorChain.keel.bin</AnchorChainDll>
+    <OutDir>$(MSBuildThisFileDirectory)../build/</OutDir>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="SensorView"><HintPath>$(GameRoot)SensorView/build/SensorView.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="AnchorChain"><HintPath>$(AnchorChainDll)</HintPath><Private>false</Private></Reference>
+    <Reference Include="BepInEx"><HintPath>$(GameRoot)BepInEx/core/BepInEx.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(GameRoot)BepInEx/core/0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Seapower-Scripts"><HintPath>$(Managed)Seapower-Scripts.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UniRx"><HintPath>$(Managed)UniRx.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(Managed)UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine"><HintPath>$(Managed)UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Noesis.NoesisGUI"><HintPath>$(Managed)Noesis.NoesisGUI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assets"><HintPath>$(Managed)Assets.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(Managed)UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(Managed)UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.ScreenCaptureModule"><HintPath>$(Managed)UnityEngine.ScreenCaptureModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.Burst"><HintPath>$(Managed)Unity.Burst.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.Collections"><HintPath>$(Managed)Unity.Collections.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.Mathematics"><HintPath>$(Managed)Unity.Mathematics.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ParadoxNotion"><HintPath>$(Managed)ParadoxNotion.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="_info.ini" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

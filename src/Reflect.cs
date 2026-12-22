@@ -88,6 +88,7 @@ internal static class Reflect
             yield return Game("The game's own fires on ships (GameFx)", fireEffect, "_fireEffectPS");
             yield return Game("The game's own fires on ships (GameFx)", fireEffect, "IsPlaying");
         }
+        yield return Game("Cavitation: not twice under the water", typeof(CameraManager), "_particleCamera");
         yield return Game("Gun rounds", typeof(Projectile), "_currentPos");
         yield return Game("Gun rounds", typeof(Projectile), "_lastPos");
         yield return Game("CIWS rounds", typeof(CIWS), "_tracerPositions");

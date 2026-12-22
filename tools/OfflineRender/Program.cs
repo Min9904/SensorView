@@ -217,6 +217,7 @@ internal static class Program
         ["cavitation"] = Cavitation,
         ["tracers"] = Tracers,
         ["tows"] = Tows,
+        ["strict-symbols"] = StrictSymbols,
     };
 
     static readonly float[] Times = { 0.4f, 1.5f, 3f, 6f };
@@ -587,6 +588,58 @@ internal static class Program
                 Vector3 needle = f == 2 ? new Vector3(Mathf.Cos(col), Mathf.Sin(col * 0.7f), 0) : Vector3.zero;
                 Looks.NtdsSymbol(r, p, r.Right, r.Up, h, c, cols[row], lines, letter, f == 1, needle, f == 2 && (col + row) % 3 == 0);
             }
+    }
+
+    /// <summary>
+    /// Strict fair symbols (user 2026-12-17): frame 1 a sheet - rows Enemy fixed, Enemy estimated (dashed + ring), Unknown fixed, Unknown
+    /// estimated; columns Surface, Submarine, Air, Helicopter, Missile, Torpedo. Frame 2 the same at 8 px. Frames 3-4 a sea scene from
+    /// the side and from above: estimated tracks at the map spot, ships / subs on the sea, air at a fixed 2,000 ft; fixed tracks where
+    /// they really are (sub 300 ft down, jet 12,000 ft) without a ring. No labels (the renderer has no text).
+    /// </summary>
+    static void StrictSymbols(IView r, int f, float t)
+    {
+        if (f < 2)
+        {
+            r.Camera(f, new Vector3(0, 0, -10), Vector3.zero, 40f);
+            string[] types = { "Surface", "Submarine", "Air", "Helicopter", "Missile", "Torpedo" };
+            string[] postures = { "Enemy", "Enemy", "Unknown", "Unknown" };
+            Color[] cols = { CHostile, CHostile, CUnknown, CUnknown };
+            float px = f == 1 ? 8f : Icon;
+            for (int row = 0; row < 4; row++)
+                for (int col = 0; col < types.Length; col++)
+                {
+                    Vector3 p = new Vector3(-3.9f + col * 1.56f, 2.6f - row * 1.75f, 0);
+                    float h = r.Px(p, px * 1.2f);
+                    char letter = types[col] == "Missile" ? 'M' : types[col] == "Torpedo" ? 'T' : 'o';
+                    bool est = row % 2 == 1;
+                    Looks.NtdsSymbol(r, p, r.Right, r.Up, h, Looks.A(cols[row], SymbolLineOpacity), cols[row],
+                                     Ntds.Get(postures[row] + "." + types[col]), letter, est, Vector3.zero, false);
+                    if (est) Looks.UncertainRing(r, p, r.Right, r.Up, h, Looks.UncertainRingColor);
+                }
+            return;
+        }
+        Vector3[] cams = { U(-4200, 1500, -5200), U(0, 15000, -300) };
+        r.Camera(f, cams[f - 2], U(0, 300, 0), 45f);
+        SeaGrid(r, Vector3.zero, 60f, 6f);
+        Vector3 R = r.Right, Up = r.Up;
+        float H(Vector3 p) => r.Px(p, Icon * 1.2f);
+        void Sym(Vector3 p, string key, char letter, Color c, bool est)
+        {
+            Looks.NtdsSymbol(r, p, R, Up, H(p), Looks.A(c, SymbolLineOpacity), c, Ntds.Get(key), letter, est, Vector3.zero, false);
+            if (est) Looks.UncertainRing(r, p, R, Up, H(p), Looks.UncertainRingColor);
+        }
+        float airFt = 2000f;
+        Vector3 Air(float x, float z) => U(x, airFt * 0.3048f, z);
+        Ship(r, U(0, 0, 0), 130f, COwn);
+        Sym(U(0, 0, 0), "Allied.Surface", 'o', COwn, false);
+        Sym(U(2600, 0, 1800), "Enemy.Surface", 'o', CHostile, true);         // ESM only: map spot, on the sea
+        Sym(U(3200, 0, 2300), "Unknown.Surface", 'o', CUnknown, true);       // contact ellipse
+        Sym(U(-1800, 0, 2600), "Enemy.Submarine", 'o', CHostile, true);      // passive sonar estimate: on the sea, not at depth
+        Sym(U(-2600, -91, 900), "Enemy.Submarine", 'o', CHostile, false);    // fixed (active sonar): real depth 300 ft
+        Sym(Air(1500, 3200), "Enemy.Air", 'o', CHostile, true);              // ESM only: fixed 2,000 ft
+        Sym(Air(-500, 3600), "Unknown.Helicopter", 'o', CUnknown, true);
+        Sym(U(-3000, 3658, 3000), "Enemy.Air", 'o', CHostile, false);        // radar fix: real 12,000 ft
+        Sym(U(2000, 15, -1400), "Enemy.Missile", 'M', CHostile, false);      // radar fix, sea skimmer
     }
 
     /// <summary>

@@ -27,6 +27,8 @@ internal struct Contact
     internal ObjectBase Obj;
     /// <summary>Label lines in Runner.Lines (one stat per line); colour alpha 0 = the contact's colour.</summary>
     internal int LineStart, LineCount;
+    /// <summary>The one-line label (Layout "short"), only while a view shows every label.</summary>
+    internal int ShortStart, ShortCount;
     /// <summary>Cavitating, and your side knows it (bubble rings at the propellers).</summary>
     internal bool Cavitating;
     /// <summary>Everything mode or own unit: all of its state may be shown; else only what Heard says your side detects.</summary>
@@ -44,6 +46,8 @@ internal struct Contact
     internal float EllA, EllB, EllHeading;
     /// <summary>Made-up contacts only (the menu's "?" pictures, no game object): the NTDS type ("Submarine", "Missile" ...) and letter.</summary>
     internal string MapTypeHint;
+    /// <summary>Its name as the label would write it, also when it has no label (Bare): a map writes it (Views).</summary>
+    internal string Name;
     internal char MapLetter;
     /// <summary>
     /// Fair mode, a missile your side does not track, drawn because it is aimed (commanded or locked) at the unit you follow: its model
@@ -57,6 +61,11 @@ internal struct Contact
     /// map's position and nothing else - no model, symbol, needle, vector, drop line, trail, beams, cones, routes or end X (to-do 120).
     /// </summary>
     internal bool LabelOnly;
+    /// <summary>Fair and Strict, a track whose position is estimated (bearing / ESM only, or a contact ellipse): a thin yellow ring
+    /// round its symbol (Looks.UncertainRing, user 2026-12-17).</summary>
+    internal bool Ring;
+    /// <summary>A track whose drawn spot hops (a visual-only fix): no trail.</summary>
+    internal bool NoTrail;
 }
 
 /// <summary>Where a fair-mode track is drawn and how sure that is (see Contact.Place).</summary>
@@ -98,6 +107,11 @@ internal sealed class Runner : MonoBehaviour
     private static float _gameEffectNext;
 
     private static readonly List<Contact> _contacts = new List<Contact>();
+    /// <summary>The contacts for addons' cameras (Views): also those too far from the main camera for the main view.</summary>
+    private static readonly List<Contact> _viewContacts = new List<Contact>();
+    private static readonly Predicate<Contact> _beyondMain = c => BeyondMain(c.Pos) || HideOurs && !c.IsWeapon && !c.IsCountermeasure && OursOrAlly(c.Obj);
+    /// <summary>The main view or an addon's camera is drawing: things that happen now are worth noting.</summary>
+    internal static bool Drawing => On || Views.Any;
     private static Vector3 _ringCenter;
     private static bool _haveRingCenter;
     private static Material _material;
@@ -150,7 +164,8 @@ internal sealed class Runner : MonoBehaviour
                 _dragging = false;
                 _pressOurs = _clickArmed = _clickPending = false;
                 _terrainLoadedOnce = false;
-                if (_inMissionBefore) { On = false; Restore(); _contacts.Clear(); Markers.Clear(); _seenWeapons.Clear(); Wakes.Clear(); Models.Forget(); Explosions.Forget(); Rounds.Forget(); Trails.Forget(); Modules.Forget(); WireBays.Forget(); _deadSince.Clear(); _held.Clear(); Scene.ForgetUnits(); Scene.ForgetPuffs(true); Scene.ForgetIlluminators();  Cats.Forget(); Arrays.Forget(); MeshReader.Forget(); Scene.ForgetCiws(); Scene.ForgetScans(); Terrain.Forget(); ForgetGameEffects(); _etas.Clear(); HomeOnJam.Forget(); _noLinkSince.Clear(); DrawLog.Forget(); _flights.Clear(); _lastErp.Clear(); _lastNoise.Clear(); _placeMemory.Clear(); _lostSince.Clear(); Extensions.MissionEnd(); }
+                SalvoGroups.Main.Clear();
+                if (_inMissionBefore) { On = false; Restore(); TopView.Release(); Views.Forget(); _contacts.Clear(); _viewContacts.Clear(); Markers.Clear(); _seenWeapons.Clear(); Wakes.Clear(); Models.Forget(); Explosions.Forget(); Rounds.Forget(); Trails.Forget(); Modules.Forget(); WireBays.Forget(); _deadSince.Clear(); _held.Clear(); Scene.ForgetUnits(); Scene.ForgetPuffs(true); Scene.ForgetIlluminators();  Cats.Forget(); Arrays.Forget(); MeshReader.Forget(); Scene.ForgetCiws(); Scene.ForgetScans(); Terrain.Forget(); ForgetGameEffects(); _etas.Clear(); HomeOnJam.Forget(); _noLinkSince.Clear(); DrawLog.Forget(); _flights.Clear(); _lastErp.Clear(); _lastNoise.Clear(); _placeMemory.Clear(); _lostSince.Clear(); _lostAt.Clear(); _glides.Clear(); _preciseUntil.Clear(); _rangedUntil.Clear(); _nextFixCleanup = 0; Extensions.MissionEnd(); }
                 _inMissionBefore = false;
                 return;
             }
@@ -169,7 +184,7 @@ internal sealed class Runner : MonoBehaviour
                 Problems.MissionStart();   // one short note under the main button when anything is off (to-do 78)
             }
             Relocation.Ensure();   // joins the game's world-move event of each mission (bug list 2026-11-12 #1)
-            try { FollowHideOption(); }   // the game's Hide Unidentified In 3D switches strict fair on and off (to-do 120)
+            try { FollowHideOption(); }   // strict fair turns the game's Hide Unidentified In 3D on, and back when left (to-do 120)
             catch (Exception e) { Plugin.LogOnce("strict-follow", e); }
             if (Plugin.DebugCommands.Value) PollDebugCommands();   // only when asked for (bug list 2026-11-12 #34: ran in every game)
             if (!Plugin.Active)
@@ -180,12 +195,25 @@ internal sealed class Runner : MonoBehaviour
             {
                 // Shift + the key: the options menu; the key alone: the view
                 if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) OptionsMenu.Toggle();
-                else Toggle();
+                else if (Plugin.TopViewEnabled.Value && Input.GetKey(KeyCode.LeftAlt)) Plugin.TopViewWindow.Value = !Plugin.TopViewWindow.Value;   // the old top view (TopView.cs)
+                else if (!Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl)) Toggle();   // (Ctrl + the key is left to addons)
+            }
+            else if (M.HybridKey.Value != KeyCode.None && Input.GetKeyDown(M.HybridKey.Value) && !OptionsMenu.Typing)
+            {
+                Plugin.HybridView.Value = !Plugin.HybridView.Value;
+                OptionsMenu.MarkDirty();
             }
             else if (Plugin.PresetKey.Value != KeyCode.None && Input.GetKeyDown(Plugin.PresetKey.Value) && !OptionsMenu.Typing)
                 Flash(OptionsMenu.CyclePreset());
+            TopView.Tick();
+            if (!On) SalvoGroups.Main.Clear();
             if (!On && _applied) Restore();
             if (!On && !_applied) _camera = null;
+            // an addon's camera view alone kept game particles simulating (cavitation, cones ...): their own culling back once it closes
+            if (!On && !_applied && !Views.Any && _simCulling.Count > 0)
+            {
+                try { RestoreSimulating(); } catch (Exception e) { Plugin.LogOnce("restore-culling", e); }
+            }
             if (Plugin.Active) UpdateMouse();
             else SetOverUi(false);
         }
@@ -233,8 +261,18 @@ internal sealed class Runner : MonoBehaviour
     /// <summary>The options menu (IMGUI: on top of the game's windows, unlike the TextGL HUD).</summary>
     private void OnGUI()
     {
+        if (!_inMissionBefore || !Plugin.Active) { if (OptionsMenu.Open) OptionsMenu.Close(); return; }
+        GUI.depth = -10000;   // (see below: before the game's interface)
+        GUI.matrix = Matrix4x4.identity;
+        // the old top view window (to-do 116), under the options menu
+        try { TopView.OnGUI(); }
+        catch (Exception e) { Plugin.LogOnce("topview-gui", e); }
         if (!OptionsMenu.Open) return;
-        if (!_inMissionBefore || !Plugin.Active) { OptionsMenu.Close(); return; }
+        // to-do 87 (menu buttons dead while paused): the game's interface (NoesisView.OnGUI) runs at GUI.depth = -camera depth, so it
+        // got every mouse event first and Used it whenever one of its elements was under the pointer (NoesisView.ProcessEvent) - our
+        // buttons then saw a used event. Lowest depth = first to get input (and drawn on top): the menu takes its own clicks first,
+        // and a click it takes is no longer passed on to the game's interface under it
+        GUI.depth = -10000;
         OptionsMenu.Draw();
     }
 
@@ -250,8 +288,26 @@ internal sealed class Runner : MonoBehaviour
                 try { if (On && InMission()) ClickPick(); }
                 catch (Exception e) { Plugin.LogOnce("click-pick", e); }
             }
-            if (On && InMission()) { Collect(); Radome.Service(); Perf.Collected(_collectWatch.Elapsed.TotalMilliseconds); }
-            else if (_contacts.Count > 0) _contacts.Clear();
+            // (also with the view off while an addon's camera shows the contacts: Views)
+            bool views = Views.Any;
+            if ((On || views) && InMission())
+            {
+                Collect();
+                Radome.Service();
+                // an addon's camera shows every contact; the main view leaves out what is beyond its own horizon / draw distance (Collect
+                // kept those only for the others)
+                _viewContacts.Clear();
+                if (views)
+                {
+                    _viewContacts.AddRange(_contacts);
+                    _contacts.RemoveAll(_beyondMain);
+                }
+                try { Trails.Note(views ? _viewContacts : _contacts); }
+                catch (Exception e) { Plugin.LogOnce("trails-note", e); }
+                Perf.Collected(_collectWatch.Elapsed.TotalMilliseconds);
+            }
+            else if (_contacts.Count > 0 || _viewContacts.Count > 0) { _contacts.Clear(); _viewContacts.Clear(); }
+            if (InMission()) Views.Collected();
         }
         catch (Exception e)
         {
@@ -532,6 +588,7 @@ internal sealed class Runner : MonoBehaviour
     {
         _contacts.Clear();
         Lines.Clear();
+        DropLooserMode();
         Imprecise.Clear();
         Bare.Clear();
         LabelOnly.Clear();
@@ -562,15 +619,31 @@ internal sealed class Runner : MonoBehaviour
         // what the camera follows (RenderPosition.SelectedObject - can be a weapon), else the selected unit
         Spectated = Singleton<RenderPosition>.InstanceExists() ? Singleton<RenderPosition>.Instance.getSelectedObject() : null;
         if (Spectated == null || Spectated.IsDestroyed && !(Spectated is WeaponBase)) Spectated = active;
+        // strict fair, the camera on an outsider (enemy / unidentified): it sits at that unit's true spot, so your own and allied
+        // units around it would give the spot away - they are not drawn meanwhile (user 2026-12-17)
+        ObjectBase camTarget = Singleton<RenderPosition>.InstanceExists() ? Singleton<RenderPosition>.Instance.getSelectedObject() : null;
+        HideOurs = Plugin.Strict && camTarget != null && StrictOutsider(camTarget);
         FindWakeTargets(us);
-        if (active != null)
+        if (active != null && !HideOurs)   // (rings round your unit would show where it is too)
         {
             _ringCenter = active.transform.position;
             _haveRingCenter = true;
         }
         double now = GameTime.missionElapsedTime;
         float dt = _lastCollectTime < 0.0 ? 0f : Mathf.Clamp((float)(now - _lastCollectTime), 0f, 5f);
+        if (now < _lastCollectTime)   // a save reload can rewind the clock without a mission exit
+        {
+            _preciseUntil.Clear();
+            _rangedUntil.Clear();
+            _nextFixCleanup = 0;
+        }
         _lastCollectTime = now;
+        if (now >= _nextFixCleanup)
+        {
+            PruneFixes(_preciseUntil, now);
+            PruneFixes(_rangedUntil, now);
+            _nextFixCleanup = now + 1.0;
+        }
 
         if (Plugin.Visibility.Value == Plugin.VisibilityMode.Everything)
         {
@@ -608,7 +681,7 @@ internal sealed class Runner : MonoBehaviour
                 if (obj == null) continue;
                 if (obj.IsDestroyed && (obj is WeaponBase || !Plugin.ShowDestroyed.Value)) continue;
                 bool own = obj._taskforce == us;
-                Vector3 pos;
+                Vector3 pos, speed = v.UnityVelocityVector;
                 bool live, estimated = false;
                 SensorSystem.SensorTypeSet heardNow = AllSensors;
                 TrackPlace place = default;
@@ -621,39 +694,92 @@ internal sealed class Runner : MonoBehaviour
                 {
                     // only a bearing (passive sonar / ESM without a fix): the game's map shows a bearing fan, so do we
                     var fan = v.BearingFan;
-                    if (fan != null)
+                    bool outsider = StrictOutsider(obj);
+                    // KnownUnityPosition projects this estimate. Keep its geographic source for relocation.
+                    var estimate = v.PositionEstimate;
+                    // to-do 128 (user 2026-12-20: the plotted contact moves, its label stays put - "the label should follow the contact's
+                    // estimate"): the fan's own label sat 35 % along the wedge while the game's map moved the estimate. With an estimate
+                    // the track is also drawn there (dashed, yellow ring, its own label) and the fan carries no label; only a bearing
+                    // with no estimate at all is a fan with its label, as before
+                    // (a weapon on a bearing only stays a fan: its estimate is no position to draw it, mark its end or start its route)
+                    int fanAt = -1;
+                    if (fan != null && !outsider)
                     {
-                        if (StrictOutsider(obj)) continue;   // strict fair: no position, so no label - and nothing else is drawn
-                        AddFan(v, fan, us);
-                        continue;
+                        fanAt = AddFan(v, fan, us, label: !estimate.HasValue || obj is WeaponBase);
+                        if (!estimate.HasValue || obj is WeaponBase) continue;
                     }
-                    if (!v.KnownUnityPosition.HasValue) continue;
+                    // (strict fair: a bearing-only outsider is its dashed symbol in the yellow ring at the map's estimate, when the map
+                    // has one - no fan, user 2026-12-17)
+                    if (!estimate.HasValue) continue;
                     // where it is drawn depends on how well the position is known (Placement): precise = where it really is, every
                     // frame; else the game's estimate with its error ellipse, or held still when the ellipse is too large to mean anything
-                    heardNow = FreshSensors(v, out bool precise);
-                    pos = Plugin.ContactEllipses.Value ? Placement(v, obj, precise, out place) : obj.transform.position;
+                    heardNow = FreshSensors(v, out bool precise, out bool freshRanged);
+                    // a bearing only (fan): never a fix, and no held fix either - the old fix's spot and glide would stand in for the
+                    // estimate (to-do 128)
+                    if (fan != null) { precise = freshRanged = false; _preciseUntil.Remove(obj); _rangedUntil.Remove(obj); }
+                    // a fix stays a fix for PreciseHoldSeconds: between radar sweeps / visual looks the track would flip to the
+                    // estimate and back - the symbol twitched (user 2026-12-17: "E and V makes the target twitch")
+                    if (precise) _preciseUntil[obj] = now + PreciseHoldSeconds;
+                    else if (_preciseUntil.TryGetValue(obj, out double until) && now < until && v.DetectedPosition.HasValue) precise = true;
+                    else _preciseUntil.Remove(obj);
+                    // (a ranged fix - radar - is held the same way, for the trail rule below)
+                    if (freshRanged) _rangedUntil[obj] = now + PreciseHoldSeconds;
+                    bool ranged = freshRanged || (_rangedUntil.TryGetValue(obj, out double rUntil) && now < rUntil);
+                    // a bearing only (fan): the map's estimate whatever the settings - Placement (contact ellipses) found no ellipse once
+                    // the game made the fan and took the true spot, as did MapContacts off (to-do 128, Codex review 2026-12-21)
+                    if (fan != null) pos = MapPlace(estimate.Value.Item1, obj, false, !v.IsDormant.Value, out place);
+                    else pos = Plugin.ContactEllipses.Value ? Placement(v, obj, precise, out place) : obj.transform.position;
                     // lost = the game's own "contact faded" (dormant); a passive / motion-analysis solution without a fresh fix is
                     // still held, only estimated
                     live = !v.IsDormant.Value;
                     estimated = live && !v.HasLiveTrack;
-                    if (Plugin.MapContacts.Value && !Plugin.ContactEllipses.Value)
+                    if (Plugin.MapContacts.Value && !Plugin.ContactEllipses.Value && fan == null)
                     {
-                        pos = MapPlace(v, obj, precise, live, out place);
+                        // Between sweeps a held fix uses the last detection. SmoothMap supplies the motion.
+                        GeoPosition fix = live && precise && v.DetectedPosition.HasValue
+                            ? v.DetectedPosition.Value.Item1 : estimate.Value.Item1;
+                        pos = MapPlace(fix, obj, precise, live, out place);
                         if (place.Dim >= 1f) continue;   // a lost track that has faded out
+                        // a contact with a fix is drawn where it is, every frame, not from one of the map's ticks to the next (user 2026-12-22:
+                        // "treat everything as constant rather than per tick of map's, except for non fixed location (esm, and stuff) units");
+                        // an estimate still jumps to each new one the game makes - its jitter shows the guess (user 2026-12-17)
+                        if (live && precise)
+                        {
+                            if (Plugin.SteadyContacts.Value) { pos = obj.transform.position; speed = obj.UnityVelocityVector; speed.y = 0f; }
+                            else pos = SmoothMap(obj, pos, v.UnityVelocityVector, fix);
+                        }
                     }
+                    if (fan != null) { precise = false; place.State = 3; }
+                    if (fan != null && place.Dim >= 1f) { if (fanAt >= 0) FanLabelBack(fanAt, v, fan); continue; }   // a lost track faded out
+                    // the map gives no height (user 2026-12-17, fair and strict): ships, land and submarines on the sea, anything in the
+                    // air at a fixed 5,000 ft; no altitude / depth on the label (_addMapHeight)
+                    // (sonobuoys and parachuting crew are Bombs to the game: on the sea)
+                    bool inAir = DomainOf(obj._type) == 1 && !(obj is Bomb mb && mb._ap != null
+                                 && (mb._ap._subType == Ammunition.Type.Sonobuoy || mb._ap._subType == Ammunition.Type.Paratrooper));
+                    pos.y = inAir ? MapAirFeet * 0.3048f / (float)MetersPerUnit : 0f;
+                    _addMapHeight = true;
+                    // an estimated position (bearing / ESM only, or with a contact ellipse) gets the yellow ring - Fair and Strict
+                    // (user 2026-12-17)
+                    _addRing = !precise;
+                    // a visual-only fix: solid and gliding, but its map spot still hops - no trail (user screenshot, Alvand)
+                    _addNoTrail = precise && !ranged;
+                    // strict fair: an ally is its model only - no label, symbol, vector, drop line, trail or end X (Contact.Bare;
+                    // user 2026-12-17)
+                    _addBare = Plugin.Strict && OursOrAlly(obj);
                 }
                 bool identified = own || v.Identified.Value;
                 string name = null;
                 if (identified && !own && v.Class.HasValue) name = ClassDisplayName(obj, v.Class.Value.Value);
                 int before = _contacts.Count;
-                Add(obj, pos, live, identified, own, own ? RelationsState.Friendly : v.CurrentRelationship(), v.UnityVelocityVector, active, dt, name, estimated,
+                Add(obj, pos, live, identified, own, own ? RelationsState.Friendly : v.CurrentRelationship(), speed, active, dt, name, estimated,
                     heardNow, place);
-                if (place.State != 0)
-                {
-                    Imprecise.Add(obj);
-                    // where its stand-in is drawn, so beams from its radars start there too (Scene.SensorBeam)
-                    if (!own && _contacts.Count > before) DrawnShift[obj] = _contacts[_contacts.Count - 1].Pos - obj.transform.position;
-                }
+                // a bearing track the view did not take (draw distance, filters): its fan keeps its own label after all
+                if (!own && _contacts.Count == before && v.BearingFan != null && _lastFanAt >= 0 && _lastFanObj == obj) FanLabelBack(_lastFanAt, v, v.BearingFan);
+                _lastFanAt = -1; _lastFanObj = null;
+                _addMapHeight = _addRing = _addBare = _addNoTrail = false;
+                if (place.State != 0) Imprecise.Add(obj);
+                // where its stand-in is drawn (the map's spot), so beams from its radars start there too (Scene.SensorBeam)
+                if (!own && _contacts.Count > before) DrawnShift[obj] = _contacts[_contacts.Count - 1].Pos - obj.transform.position;
             }
             // weapons going for one of your aircraft: the crew sees them coming even when the side has no track on them
             // (not in strict fair: only tracked weapons, as the game's map shows them)
@@ -674,8 +800,16 @@ internal sealed class Runner : MonoBehaviour
                         // a missile your side does not see, aimed at the unit you follow: model and guidance only (Contact.Bare,
                         // user 2026-12-07: missiles only, only those at the spectated unit)
                         _addBare = w is Missile && AtSpectated(w);
-                        Add(w, w.transform.position, true, named, false, us.RelationshipTo(w._taskforce), w.UnityVelocityVector, active, dt);
-                        _addBare = false;
+                        // the map's fixed heights as for tracks (user 2026-12-17: a missile whose track came and went flipped between
+                        // 5,000 ft and its real height, its trail zigzagging); the bare one keeps its real place (model + seeker)
+                        Vector3 wpos = w.transform.position;
+                        if (!_addBare)
+                        {
+                            wpos.y = DomainOf(w._type) == 1 && wpos.y > 0.02f ? MapAirFeet * 0.3048f / (float)MetersPerUnit : 0f;
+                            _addMapHeight = true;
+                        }
+                        Add(w, wpos, true, named, false, us.RelationshipTo(w._taskforce), w.UnityVelocityVector, active, dt);
+                        _addBare = _addMapHeight = false;
                         continue;
                     }
                     // an anti-ship / land-attack missile nobody tracks, close to the camera: its model only - no symbol, label, cones or end X
@@ -774,6 +908,15 @@ internal sealed class Runner : MonoBehaviour
     /// <summary>A plain label (countermeasures, survivors, sonobuoys, mines): the values already in LF, laid out by its type's layout.</summary>
     /// <summary>Set around an Add: the contact is Bare (model and guidance only, no label lines).</summary>
     private static bool _addBare;
+    /// <summary>Set around an Add of another side's track: its height is the map's fixed one (MapAirFeet / sea level), not a measured
+    /// one - no altitude or depth on its label.</summary>
+    private static bool _addMapHeight;
+    /// <summary>Set around an Add: strict fair, an estimated position - the yellow ring round its symbol (Contact.Ring).</summary>
+    private static bool _addRing;
+    /// <summary>Set around an Add: no trail for this contact (Contact.NoTrail).</summary>
+    private static bool _addNoTrail;
+    /// <summary>The map gives no height: another side's track in the air is drawn this high (user 2026-12-17).</summary>
+    internal const float MapAirFeet = 5000f;
     /// <summary>This frame's Bare weapons (Contact.Bare): Scene draws no datalink line and no radio-command beam to them.</summary>
     internal static readonly HashSet<ObjectBase> Bare = new HashSet<ObjectBase>();
 
@@ -876,7 +1019,7 @@ internal sealed class Runner : MonoBehaviour
                 LF.Set("name", who);
                 AddPlain(new Contact
                 {
-                    Pos = pos, Vel = vel, Color = Style.Survivors, Live = live, Obj = obj, Own = own, Identified = true, IsSurvivor = true,
+                    Pos = pos, Vel = vel, Color = Style.Survivors, Live = live, Obj = obj, Own = own, Identified = true, IsSurvivor = true, Dim = place.Dim,
                     Rel = own ? RelationsState.Friendly : rel,
                     Domain = pos.y > 0.02f ? 1 : 0, Line1 = who,
                 }, "paratrooper");
@@ -902,6 +1045,8 @@ internal sealed class Runner : MonoBehaviour
                 phone = s.SensorPosition;
                 hasPhone = true;
             }
+            // A foreign buoy's cable must hang from the plotted symbol, even on an offset estimate.
+            if (!own && !Plugin.AllUnits) { phone.x = pos.x; phone.z = pos.z; }
             bool falling = pos.y > 0.3f;
             string bname = buoy.ClassNameShort;
             // range (passive and active on one line, nm) and the time left (HH:MM) of your own buoys, or any in Everything mode
@@ -926,7 +1071,7 @@ internal sealed class Runner : MonoBehaviour
             LF.Set("life", lifeLine);
             AddPlain(new Contact
             {
-                Pos = pos, Color = own ? Style.Own : Style.Buoy, Live = live, IsBuoy = true, Obj = obj, Own = own,
+                Pos = pos, Color = own ? Style.Own : Style.Buoy, Live = live, IsBuoy = true, Dim = place.Dim, Obj = obj, Own = own,
                 Domain = falling ? 1 : 0, Identified = identified, HasAux = hasPhone && !falling && phone.y < pos.y - 0.01f, Aux = phone,
                 Line1 = buoyName,
             }, "sonobuoy");
@@ -934,6 +1079,9 @@ internal sealed class Runner : MonoBehaviour
         }
         bool selected = obj == active;
         if (own && !isWeapon && !Plugin.ShowOwnUnits.Value && !selected) return;
+        // strict fair, spectating an outsider: no own or allied unit (their weapons stay)
+        // (an addon's map is not centred on the outsider: it keeps them, the main view drops them after Collect)
+        if (HideOurs && !Views.Any && !isWeapon && (own || Globals._playerTaskforce.RelationshipTo(obj._taskforce) == RelationsState.Friendly)) return;
         if (obj._obp != null && obj._obp._unitRoles.Contains(ObjectBaseParameters.UnitRoles.SeaMine))
         {
             if (!Plugin.ShowMines.Value || obj.IsDestroyed || OutOfView(pos)) return;
@@ -942,7 +1090,7 @@ internal sealed class Runner : MonoBehaviour
             if (pos.y < -0.01f) Height(2, pos, false);
             AddPlain(new Contact
             {
-                Pos = pos, Color = Style.Mine, Live = live, IsMine = true, Obj = obj, Own = own, Identified = identified,
+                Pos = pos, Color = Style.Mine, Live = live, IsMine = true, Dim = place.Dim, Obj = obj, Own = own, Identified = identified,
                 Domain = pos.y < -0.02f ? 2 : 0, Line1 = S.Mine.T,
             }, "mine");
             return;
@@ -955,7 +1103,8 @@ internal sealed class Runner : MonoBehaviour
         // under the hill): its own height where it is drawn at its real spot, else the ground height at the estimated spot
         if (!own && domain == 0)
         {
-            if (!(obj is LandUnit)) pos.y = 0f;
+            // (fair modes: ground units too - the map gives no height, user 2026-12-17)
+            if (!(obj is LandUnit) || Plugin.Fair) pos.y = 0f;
             else
             {
                 Vector3 real = obj.transform.position;
@@ -968,8 +1117,6 @@ internal sealed class Runner : MonoBehaviour
             }
         }
         else if (!own && domain == 2 && pos.y > 0f) pos.y = 0f;
-        // strict fair: the map gives no depth - an outsider under water is labelled on the surface above its track
-        if (labelOnly && domain == 2) pos.y = 0f;
         bool dead = obj.IsDestroyed;
         if (dead && !isWeapon && GoneLongDead(obj)) return;
 
@@ -1016,7 +1163,11 @@ internal sealed class Runner : MonoBehaviour
             line1 = ini.IndexOf("single", StringComparison.OrdinalIgnoreCase) >= 0 ? S.DownedPilot.T : S.Survivors.T;
         }
         bool insider = own || Plugin.Visibility.Value == Plugin.VisibilityMode.Everything;
-        bool states = isWeapon && Plugin.WeaponStatesBy.On(Cats.Of(obj));
+        // how much the label says (Unit labels / Weapon labels); Full without its statistics is the name
+        M.LabelMode detail = isWeapon ? M.WeaponLabels.Value : M.UnitLabels.Value;
+        bool namesOnly = detail == M.LabelMode.NamesOnly || (detail == M.LabelMode.Full && (isWeapon ? !M.FlightData.Value && !M.WeaponStatus.Value : !M.UnitStatus.Value));
+        bool full = detail != M.LabelMode.Compact;   // (labels off here: an addon's camera may still show them)
+        bool data = isWeapon && (!full || M.FlightData.Value), states = isWeapon && (!full || M.WeaponStatus.Value);
 
         // relative speed (RTS), see relRef below
         // relative to the munition you follow when it is one (a missile, torpedo ...), else to the selected unit
@@ -1029,9 +1180,13 @@ internal sealed class Runner : MonoBehaviour
         // ---- the label's values by name (LabelFields); the layout (Layout.cs, user 2026-11-03) decides what shows where ----
         LF.Begin(obj, insider);
         LF.Set("name", raft ? line1 : plainName);
-        LF.Set("speed", $"{knots:F0}");
-        LF.Set("speed_kmh", $"{knots * 1.852f:F0}");
-        if (hasRel && !raft)
+        bool rooted = obj is LandUnit && knots < 0.5f;   // (a site that stands still: "0 kts" and your own speed again as RTS say nothing)
+        if (!rooted && (!isWeapon || data))   // ("Weapon data in labels" off: no speed either)
+        {
+            LF.Set("speed", $"{knots:F0}");
+            LF.Set("speed_kmh", $"{knots * 1.852f:F0}");
+        }
+        if (hasRel && !raft && !rooted)
         {
             float relKts = relVel.magnitude * MetersPerUnit * 1.9438445f;
             int relKn = Mathf.RoundToInt(relKts);
@@ -1044,7 +1199,7 @@ internal sealed class Runner : MonoBehaviour
         LF.Flag("destroyed", dead, S.Destroyed);
         if (states && PhaseText(weapon) is string phase) LF.Set("phase", phase);
 
-        if (isWeapon && Plugin.WeaponDataBy.On(Cats.Of(obj)))
+        if (data)
         {
             if (!_flights.TryGetValue(obj, out FlightLog log))
             {
@@ -1072,7 +1227,7 @@ internal sealed class Runner : MonoBehaviour
             // which part failed, and the game's only cause for it (FailText) - the label used to say only "X name" while in flight
             LF.Set("failure", FailText(weapon).Trim());
         }
-        else if (!isWeapon && !raft && Plugin.UnitStats.Value)
+        else if (!isWeapon && !raft && full)
         {
             type = obj.IsAirUnit ? (obj is Helicopter ? "helicopter" : "aircraft") : obj is Submarine ? "submarine" : obj is Vessel ? "ship" : obj is LandUnit ? "ground" : "unit";
             // one stat per line: name, speed, noise, depth / altitude, then what your side detects it doing, in orange
@@ -1126,7 +1281,7 @@ internal sealed class Runner : MonoBehaviour
             bool snorkel = masted != null && masted.isSnorkelMastOut() && (knows || onSonar || seenAbove);
             LF.Set("noise", noise, cavitating || pinging || snorkel ? Style.Alert : default);
             LF.Flag("visible", visible, S.Visible, Style.Alert);
-            if (domain == 2)
+            if (domain == 2 && !_addMapHeight)   // (not at the map's made-up sea level: it would read "surfaced")
             {
                 float depthFt = -pos.y * MetersPerUnit * 3.28084f;
                 // a submarine (not a whale) on the surface: the game's own state, else within 5 ft of the surface - in red
@@ -1148,13 +1303,13 @@ internal sealed class Runner : MonoBehaviour
             // ExtendedGuidance: a missile seeker has this unit in its Doppler notch (your missile, or Show all units on)
             LF.Flag("notching", !dead && Truth.NotchingNow(obj), S.Notching, Style.Alert);
         }
-        else if (weapon is Torpedo torp && Plugin.UnitStats.Value)
+        else if (weapon is Torpedo torp && full)
         {
             type = "torpedo";
             TorpedoFields(torp, pos, vel, insider, dead);
         }
         // guided missiles, bombs and rockets (unguided munitions keep just their name)
-        else if (weapon != null && Plugin.UnitStats.Value && (!Scene.IsDumb(weapon) || Scene.IsInertialMissile(weapon)) && !Explosions.NotAMunition(weapon)
+        else if (weapon != null && full && (!Scene.IsDumb(weapon) || Scene.IsInertialMissile(weapon)) && !Explosions.NotAMunition(weapon)
                  && (weapon is Missile || ((weapon is Bomb || weapon is UnguidedRocket) && weapon._ap != null
                                            && weapon._ap._guidanceType != AmmunitionParameters.GuidanceType.None)))
         {
@@ -1196,6 +1351,11 @@ internal sealed class Runner : MonoBehaviour
             for (int k = start; k < Lines.Count; k++) Lines[k] = (k == start ? S.FailedMark.F(Lines[k].text) : Lines[k].text, Style.Warning);
         }
 
+        if (namesOnly && Lines.Count > start)
+        {
+            Lines.RemoveRange(start, Lines.Count - start);
+            if (!string.IsNullOrEmpty(line1)) Lines.Add("name", failed ? (S.FailedMark.F(line1), Style.Warning) : (line1, default(Color)));
+        }
         bool bare = _addBare;
         if (bare && Lines.Count > start) Lines.RemoveRange(start, Lines.Count - start);   // no label at all
         if (bare) Bare.Add(obj);
@@ -1209,12 +1369,19 @@ internal sealed class Runner : MonoBehaviour
             // whatever of yours ends on it ends where its label is (Scene.LinkEnd)
             DrawnShift[obj] = pos - obj.transform.position;
         }
+        int whole = Lines.Count - start;
+        if (whole > 0 && !labelOnly && (Views.Every || Plugin.EveryLabel.Value))
+        {
+            Layouts.Named(isWeapon ? "shortweapon" : "short")?.Render(LF, Lines);
+            for (int k = start + whole; k < Lines.Count && failed; k++) Lines[k] = (Lines[k].text, Style.Warning);
+        }
         _contacts.Add(new Contact
         {
-            Pos = pos, Vel = vel, Color = color, Domain = domain, Own = own, Live = live, Identified = identified, Bare = bare, LabelOnly = labelOnly,
-            Selected = selected, IsWeapon = isWeapon, Line1 = bare ? null : line1, Obj = obj, Dead = dead, IsSurvivor = raft,
+            ShortStart = start + whole, ShortCount = Lines.Count - start - whole,
+            Pos = pos, Vel = vel, Color = color, Domain = domain, Own = own, Live = live, Identified = identified, Bare = bare, LabelOnly = labelOnly, Ring = _addRing, NoTrail = _addNoTrail,
+            Selected = selected, IsWeapon = isWeapon, Line1 = bare ? null : line1, Name = line1, Obj = obj, Dead = dead, IsSurvivor = raft,
             Rel = own ? RelationsState.Friendly : rel,
-            LineStart = start, LineCount = Lines.Count - start, Cavitating = cavitating, Knows = knows, Heard = heard,
+            LineStart = start, LineCount = whole, Cavitating = cavitating, Knows = knows, Heard = heard,
             RelVel = relVel, HasRel = hasRel, Layout = layout,
             Place = place.State, Dim = place.Dim, EllA = place.A, EllB = place.B, EllHeading = place.Heading,
         });
@@ -1231,6 +1398,7 @@ internal sealed class Runner : MonoBehaviour
     /// <summary>Altitude (domain 1, never below 0 when clampAir) or depth (domain 2) fields, in feet and metres.</summary>
     private static void Height(int domain, Vector3 pos, bool clampAir)
     {
+        if (_addMapHeight) return;   // a made-up height (the map's fixed one): nothing to tell
         float m = pos.y * MetersPerUnit;
         if (domain == 1)
         {
@@ -1298,7 +1466,7 @@ internal sealed class Runner : MonoBehaviour
                 string eta = EtaText(_lastEtaSeconds);
                 if (eta != null) LF.Set("impact", EtaReliable(m, _lastEtaSeconds) ? eta : S.EtaUnsure.T);
             }
-            if (Plugin.WeaponStatesBy.On(Cats.Of(m)))
+            if (M.WeaponStatus.Value)
             {
                 LF.Flag("seekeron", m._seeker != null && m._seeker.isActive() && m._ap._guidanceType != AmmunitionParameters.GuidanceType.None, S.SeekerOn);
                 // with ExtendedGuidance: its own state (SARH track, ARH coast / notch (4s), Chaff track ...) - it decides the guidance
@@ -1509,15 +1677,16 @@ internal sealed class Runner : MonoBehaviour
     /// the unit, so it keeps an old ESM or sonar contact after it ended. precise = a fresh range and bearing from a sensor other than
     /// passive sonar, sonar intercept or ESM (the game's own test for "no error ellipse needed").
     /// </summary>
-    private static SensorSystem.SensorTypeSet FreshSensors(Vehicle v, out bool precise)
+    private static SensorSystem.SensorTypeSet FreshSensors(Vehicle v, out bool precise, out bool ranged)
     {
-        precise = true;
+        // Aggregate sensor names are safe to display on failure, but cannot establish a fresh fix.
+        precise = ranged = false;
         try
         {
             var world = Unity.Entities.World.DefaultGameObjectInjectionWorld;
             if (world == null) return v.DetectingSensors;
             Unity.Entities.EntityManager em = world.EntityManager;
-            precise = false;
+            bool preciseFix = false, rangedFix = false;
             if (v.Entity == Unity.Entities.Entity.Null || !em.Exists(v.Entity) || !em.HasBuffer<TrackBufferElement>(v.Entity)) return 0;
             SensorSystem.SensorTypeSet set = 0;
             float now = (float)GameTime.missionSessionTime;
@@ -1528,16 +1697,21 @@ internal sealed class Runner : MonoBehaviour
                 TrackComponent tc = em.GetComponentData<TrackComponent>(track);
                 if (now - tc.Epoch.ToLive() > tc.MaxAge) continue;
                 set |= SensorSystem.SensorSetForSensor(tc.SensorType);
+                // seen with the eye: as good as a fix, though the track carries no range (user 2026-12-17: "V should be precise")
+                if (tc.SensorType == SensorSystem.SensorType.Visual) preciseFix = true;
+                else if (tc.SensorType != SensorSystem.SensorType.PassiveSonar && tc.SensorType != SensorSystem.SensorType.ActiveIntercept
+                         && tc.SensorType != SensorSystem.SensorType.ESM && em.HasComponent<TrackRangeInMeters>(track)) rangedFix = true;
                 if (tc.SensorType != SensorSystem.SensorType.PassiveSonar && tc.SensorType != SensorSystem.SensorType.ActiveIntercept
                     && tc.SensorType != SensorSystem.SensorType.ESM && em.HasComponent<TrackBearing>(track) && em.HasComponent<TrackRangeInMeters>(track))
-                    precise = true;
+                    preciseFix = true;
             }
+            precise = preciseFix;
+            ranged = rangedFix;
             return set;
         }
         catch (Exception e)
         {
             Plugin.LogOnce("fresh-sensors", e);
-            precise = true;
             return v.DetectingSensors;
         }
     }
@@ -2041,6 +2215,7 @@ internal sealed class Runner : MonoBehaviour
             ObjectBase ship = bubble._launchPlatform;
             if (fair && ship._taskforce != us && table.VehicleForObject(ship) == null) continue;
             if (StrictOutsider(ship)) continue;   // strict fair: an enemy's wake is the game's own, not ours
+            if (HideOurs && (ship._taskforce == us || us.RelationshipTo(ship._taskforce) == RelationsState.Friendly)) continue;
             CollectWake(bubble);
         }
     }
@@ -2050,13 +2225,7 @@ internal sealed class Runner : MonoBehaviour
         if (!Plugin.ShowWakeBubbles.Value || bubble._isPermamentTailWakeBubble) return;
         ObjectBase ship = bubble._launchPlatform;
         if (ship == null || ship.IsDestroyed) return;
-        if (!_wakeTargets.Contains(ship))
-        {
-            // Full mode: every ship's wake; in fair mode only of ships drawn where they really are (a wake at the true spot would give away
-            // a track drawn from an estimate)
-            if (!Plugin.AllWakes.Value) return;   // (was Full mode) every ship's wake
-            if (!Plugin.AllUnits && ship._taskforce != Globals._playerTaskforce && Imprecise.Contains(ship)) return;
-        }
+        if (!_wakeTargets.Contains(ship)) return;   // only the wakes a wake-homing torpedo goes for ("Wakes of every ship" removed, user 2026-12-22)
         if (!Wakes.TryGetValue(ship, out List<WakePoint> list))
         {
             list = new List<WakePoint>();
@@ -2126,12 +2295,35 @@ internal sealed class Runner : MonoBehaviour
         catch (Exception e) { Plugin.LogOnce("grid-yaw", e); return trueHeadingDeg; }
     }
 
-    private static void AddFan(Vehicle v, BearingFanViewModel fan, Taskforce us)
+    /// <summary>The fan AddFan added last without its label (index into Fans), for FanLabelBack.</summary>
+    private static int _lastFanAt = -1;
+    private static ObjectBase _lastFanObj;
+
+    /// <summary>Gives fan i its label back (its track was not drawn after all).</summary>
+    private static void FanLabelBack(int i, Vehicle v, BearingFanViewModel fan)
     {
-        if (!Plugin.ShowBearingFans.Value || fan.Range <= 0f) return;
+        if (i < 0 || i >= Fans.Count) return;
+        Fan f = Fans[i];
+        f.Label = FanText(v, fan);
+        Fans[i] = f;
+    }
+
+    private static string FanText(Vehicle v, BearingFanViewModel fan)
+    {
+        int domain = DomainOf(v.Object._type);
+        string name = v.Identified.Value && v.Class.HasValue ? v.Class.Value.Value : TrackText(v.Id, domain);
+        return S.NoteFan.F(name, Mathf.Repeat(fan.Heading, 360f));
+    }
+
+    /// <summary>A bearing fan; its index in Fans, or -1 when none was added. label false: the track is drawn at its estimate with
+    /// its own label (to-do 128).</summary>
+    private static int AddFan(Vehicle v, BearingFanViewModel fan, Taskforce us, bool label = true)
+    {
+        _lastFanAt = -1; _lastFanObj = null;
+        if (!Plugin.ShowBearingFans.Value || fan.Range <= 0f) return -1;
         ObjectBase obj = v.Object;
         int domain = DomainOf(obj._type);
-        if (!KindShown(obj, domain) || !SideShown(v.CurrentRelationship())) return;
+        if (!KindShown(obj, domain) || !SideShown(v.CurrentRelationship())) return -1;
         Color color;
         switch (v.CurrentRelationship())
         {
@@ -2142,12 +2334,13 @@ internal sealed class Runner : MonoBehaviour
         }
         Vector3 origin = Utils.longLatToLocalV3(fan.Center, Globals._currentCenterTile);
         origin.y = 0f;
-        string name = v.Identified.Value && v.Class.HasValue ? v.Class.Value.Value : TrackText(v.Id, domain);
         Fans.Add(new Fan
         {
             Origin = origin, HeadingDeg = GridYaw(fan.Heading, fan.Center), WidthDeg = Mathf.Max(fan.Width, 0.5f), Range = fan.Range, Color = color,
-            Label = S.NoteFan.F(name, Mathf.Repeat(fan.Heading, 360f)),
+            Label = label ? FanText(v, fan) : null,
         });
+        if (!label) { _lastFanAt = Fans.Count - 1; _lastFanObj = obj; }
+        return Fans.Count - 1;
     }
 
     /// <summary>The name of what a weapon hit, as far as the player may know it in fair mode.</summary>
@@ -2255,23 +2448,116 @@ internal sealed class Runner : MonoBehaviour
     }
 
     private static readonly Dictionary<ObjectBase, double> _lostSince = new Dictionary<ObjectBase, double>();
+    /// <summary>Game time until which a track that had a fix still counts as precise.</summary>
+    private static readonly Dictionary<ObjectBase, double> _preciseUntil = new Dictionary<ObjectBase, double>();
+    private const double PreciseHoldSeconds = 10.0;
+    private static readonly Dictionary<ObjectBase, double> _rangedUntil = new Dictionary<ObjectBase, double>();
+    private static double _nextFixCleanup;
+    private static readonly List<ObjectBase> _expiredFixes = new List<ObjectBase>();
+
+    // Tracks can leave the plotting table before their holds expire. Sweep both clocks independently.
+    private static void PruneFixes(Dictionary<ObjectBase, double> holds, double now)
+    {
+        foreach (var kv in holds)
+            if (kv.Value <= now || kv.Key == null) _expiredFixes.Add(kv.Key);
+        foreach (ObjectBase obj in _expiredFixes) holds.Remove(obj);
+        _expiredFixes.Clear();
+    }
+
+    /// <summary>Where each lost track was when it was lost: it is drawn there until it fades out.</summary>
+    private static readonly Dictionary<ObjectBase, Vector3> _lostAt = new Dictionary<ObjectBase, Vector3>();
+
+    private sealed class MapGlide
+    {
+        internal Vector3 Map, Shown, Offset;
+        internal double Latitude, Longitude;
+        internal bool Rebased;
+        internal double At;          // game time the map spot was last seen to change
+        internal float GlideStart, LastReal;
+        internal float LastCarry;    // game seconds of extrapolation already included in Shown
+        internal int Frame;
+    }
+
+    private static readonly Dictionary<ObjectBase, MapGlide> _glides = new Dictionary<ObjectBase, MapGlide>();
+    /// <summary>Longest the map spot is carried on along the track's course without a new update (game seconds).</summary>
+    private const double GlideMaxSeconds = 30.0;
+    /// <summary>Real seconds a new map spot takes to take over from the carried-on one.</summary>
+    private const float GlideSeconds = 1f;
+
+    /// <summary>
+    /// The map's spot moves only when the game updates the track (a radar sweep, a plot tick) - drawn as it is, a contact jumps
+    /// (user 2026-12-17: "choppy"). Between updates it is carried on along the track's own course and speed (the map's velocity,
+    /// nothing the map does not show), and a new spot is glided to over GlideSeconds instead of jumped to. Only x / z; the height is
+    /// set after (map heights).
+    /// </summary>
+    private static Vector3 SmoothMap(ObjectBase obj, Vector3 map, Vector3 vel, GeoPosition fix)
+    {
+        double now = GameTime.missionElapsedTime;
+        float real = Time.unscaledTime;
+        vel.y = 0f;
+        if (!_glides.TryGetValue(obj, out MapGlide g) || Time.frameCount - g.Frame > 30)
+        {
+            g = new MapGlide { Map = map, Shown = map, At = now, GlideStart = -10f, LastReal = real };
+            _glides[obj] = g;
+            if (_glides.Count > 600) PruneGlides();
+        }
+        // The game projects the same fix again after moving the origin. The camera delta can
+        // differ from that projection enough to restart the glide and pull the trail backward.
+        if (g.Rebased && g.Latitude == fix._latitude && g.Longitude == fix._longitude)
+            g.Map = map;
+        g.Rebased = false;
+        g.Latitude = fix._latitude;
+        g.Longitude = fix._longitude;
+        float carry = (float)System.Math.Min(System.Math.Max(now - g.At, 0.0), GlideMaxSeconds);
+        if ((new Vector2(map.x - g.Map.x, map.z - g.Map.z)).sqrMagnitude > 1e-8f)
+        {
+            // Advance one step along the course and ease only the correction. Starting at the
+            // previous draw lets even consecutive updates make progress with zero reported speed.
+            bool consecutive = Time.frameCount == g.Frame + 1;
+            g.Offset = g.Shown - map;
+            if (consecutive) g.Offset += vel * Mathf.Max(0f, carry - g.LastCarry);
+            g.Offset.y = 0f;
+            g.Map = map;
+            g.At = now;
+            g.GlideStart = consecutive ? g.LastReal : real;
+            carry = 0f;
+        }
+        float left = Mathf.Clamp01(1f - (real - g.GlideStart) / GlideSeconds);
+        left *= left;   // ease out with nonzero initial speed when fixes arrive every frame
+        g.LastCarry = carry;
+        g.LastReal = real;
+        Vector3 shown = g.Map + vel * carry + g.Offset * left;
+        shown.y = map.y;
+        g.Shown = shown;
+        g.Frame = Time.frameCount;
+        return shown;
+    }
+
+    private static void PruneGlides()
+    {
+        var gone = new List<ObjectBase>();
+        foreach (var kv in _glides) if (kv.Key == null || kv.Key.IsDestroyed || Time.frameCount - kv.Value.Frame > 600) gone.Add(kv.Key);
+        foreach (ObjectBase k in gone) _glides.Remove(k);
+    }
     private static readonly List<ObjectBase> _lostGone = new List<ObjectBase>();
 
     /// <summary>
-    /// MapContacts: identified, or held on a precise fix (radar / visual range and bearing) -> the true position (the game's own 3D
-    /// view shows identified units' models there too). Otherwise the map's position for the track (Vehicle.Position = the centre of
+    /// MapContacts: always the map's position (user 2026-12-17); held on a precise fix (radar / visual range and bearing) -> drawn
+    /// solid (State 0). Otherwise the map's position for the track (Vehicle.Position = the centre of
     /// its position estimate, what the minimap draws; it moves on the plot tick) with a dashed symbol. Lost (dormant) -> the map's
     /// last position, dashed, fading out over LostFadeSeconds.
     /// </summary>
-    private static Vector3 MapPlace(Vehicle v, ObjectBase obj, bool precise, bool live, out TrackPlace place)
+    private static Vector3 MapPlace(GeoPosition fix, ObjectBase obj, bool precise, bool live, out TrackPlace place)
     {
         place = default;
         Vector3 truth = obj.transform.position;
-        Vector3 map = v.KnownUnityPosition ?? truth;
+        Vector3 map = Utils.longLatToLocalV3(fix, Globals._currentCenterTile);
         if (!live)
         {
             double now = GameTime.missionElapsedTime;
-            if (!_lostSince.TryGetValue(obj, out double t0)) { t0 = now; _lostSince[obj] = t0; }
+            if (!_lostSince.TryGetValue(obj, out double t0)) { t0 = now; _lostSince[obj] = t0; _lostAt[obj] = map; }
+            // held still where it was lost (the map's extrapolation would carry it on; user 2026-12-17: "must be fixed, no moving")
+            if (_lostAt.TryGetValue(obj, out Vector3 held)) map = held;
             place.State = 3;
             place.Dim = LostDim((float)(now - t0));
             PlaceMapLost++;
@@ -2279,19 +2565,22 @@ internal sealed class Runner : MonoBehaviour
             return map;
         }
         _lostSince.Remove(obj);
+        _lostAt.Remove(obj);
         if (_lostSince.Count > 500)
         {
             // (only the ones that are gone: clearing all of it restarted every lost track's fade, 2026-11-10)
             _lostGone.Clear();
             foreach (var kv in _lostSince) if (kv.Key == null || kv.Key.IsDestroyed) _lostGone.Add(kv.Key);
-            foreach (ObjectBase k in _lostGone) _lostSince.Remove(k);
-            if (_lostSince.Count > 2000) _lostSince.Clear();
+            foreach (ObjectBase k in _lostGone) { _lostSince.Remove(k); _lostAt.Remove(k); }
+            if (_lostSince.Count > 2000) { _lostSince.Clear(); _lostAt.Clear(); }
         }
-        if (precise || v.Identified.Value)
+        // position is the map's only (user 2026-12-17, fair and strict): a precise fix is drawn solid there, anything else dashed -
+        // identified or not (identified used to mean the true position)
+        if (precise)
         {
             PlaceMapTrue++;
-            if (QA.Active) PlaceLog.Add($"{obj.ClassNameShort}:true ({(precise ? "fix" : "identified")})");
-            return truth;
+            if (QA.Active) PlaceLog.Add($"{obj.ClassNameShort}:map (fix) off {Vector3.Distance(new Vector3(map.x, 0f, map.z), new Vector3(truth.x, 0f, truth.z)) / UnitsPerNm:F2}nm");
+            return map;
         }
         place.State = 3;
         PlaceMapEstimated++;
@@ -2345,35 +2634,49 @@ internal sealed class Runner : MonoBehaviour
         return r != RelationsState.Friendly && r != RelationsState.Neutral;
     }
 
+    /// <summary>Strict fair with the camera on an outsider: own and allied units are not drawn this frame (Collect).</summary>
+    internal static bool HideOurs;
+
+    /// <summary>Your own or an allied (the game's real side) object.</summary>
+    internal static bool OursOrAlly(ObjectBase o)
+    {
+        Taskforce us = Globals._playerTaskforce;
+        return o != null && us != null && (o._taskforce == us || us.RelationshipTo(o._taskforce) == RelationsState.Friendly);
+    }
+
     /// <summary>This frame's strict-fair label-only contacts (Contact.LabelOnly).</summary>
     internal static readonly HashSet<ObjectBase> LabelOnly = new HashSet<ObjectBase>();
 
-    private static bool? _lastHideOption;
+    private static Plugin.VisibilityMode? _lastMode;
 
     /// <summary>
-    /// The game's Hide Unidentified In 3D turned on (or found on at start): Sensor View goes to Strict fair and remembers the mode it
-    /// was in; turned off: back to that mode (Fair when none). Only on a change, so the menu can still pick another mode meanwhile.
+    /// Strict fair selected (menu, preset, cfg): the game's Hide Unidentified In 3D is switched on, and whether it was on before is kept in
+    /// [Visibility] StrictReturn; Strict left: the option goes back to that. Only on a change of mode, so the option is never forced -
+    /// it can be turned off by hand while in Strict (user 2026-12-17). The first look counts as a change only when nothing is kept yet.
     /// </summary>
     internal static void FollowHideOption()
     {
         if (!Singleton<OptionsManager>.InstanceExists()) return;
-        bool on = HideOption;
-        if (_lastHideOption == on) return;
-        bool first = _lastHideOption == null;
-        _lastHideOption = on;
-        if (on && !Plugin.Strict)
+        Plugin.VisibilityMode mode = Plugin.Visibility.Value;
+        if (_lastMode == mode) return;
+        bool first = _lastMode == null;
+        Plugin.VisibilityMode? before = _lastMode;
+        _lastMode = mode;
+        string kept = Plugin.StrictReturn.Value;
+        if (mode == Plugin.VisibilityMode.Strict)
         {
-            Plugin.StrictReturn.Value = Plugin.Visibility.Value.ToString();
-            Plugin.Visibility.Value = Plugin.VisibilityMode.Strict;
-            Plugin.Log.LogInfo("Hide Unidentified In 3D is on: strict fair mode");
+            if (first && (kept == "on" || kept == "off")) return;   // Strict carried over from last time: the option is as it was left
+            Plugin.StrictReturn.Value = HideOption ? "on" : "off";
+            if (!HideOption) SetHideOption(true);
+            Plugin.Log.LogInfo("Strict fair: Hide Unidentified In 3D on (was " + Plugin.StrictReturn.Value + ")");
         }
-        else if (!on && !first && Plugin.Strict)
+        else if (before == Plugin.VisibilityMode.Strict || first && (kept == "on" || kept == "off"))
         {
-            Plugin.VisibilityMode back = Plugin.VisibilityMode.PlayerTracks;
-            if (System.Enum.TryParse(Plugin.StrictReturn.Value, out Plugin.VisibilityMode saved) && saved != Plugin.VisibilityMode.Strict) back = saved;
-            Plugin.Visibility.Value = back;
+            // (first look outside Strict with a value kept: Strict was left while no mission ran)
+            if (kept == "off" && HideOption) SetHideOption(false);
+            else if (kept == "on" && !HideOption) SetHideOption(true);
             Plugin.StrictReturn.Value = "";
-            Plugin.Log.LogInfo("Hide Unidentified In 3D is off: back to " + back);
+            Plugin.Log.LogInfo("Strict fair off: Hide Unidentified In 3D back " + (kept == "on" ? "on" : "off"));
         }
     }
 
@@ -2420,6 +2723,17 @@ internal sealed class Runner : MonoBehaviour
     /// <summary>Fair mode: untracked anti-ship / land-attack missiles near the camera, drawn as a model only (Models.Draw).</summary>
     internal static readonly List<(ObjectBase obj, Color col)> ModelOnly = new List<(ObjectBase, Color)>();
     private const float NearbyModelUnits = 5f * UnitsPerNm;
+
+    /// <summary>
+    /// Strict fair, within NearbyModelUnits (5 nm) of the camera: close enough that the game's own 3D view shows it too (another
+    /// side's gun rounds and blasts are drawn there whoever fired, user 2026-12-17). Always false outside Strict.
+    /// </summary>
+    internal static bool NearCamera(Vector3 p)
+    {
+        if (!Plugin.Strict) return false;
+        Camera c = _camera != null ? _camera : CameraManager.Main;
+        return c != null && (p - c.transform.position).sqrMagnitude <= NearbyModelUnits * NearbyModelUnits;
+    }
 
     private static Color RelationColor(RelationsState rel)
     {
@@ -2480,13 +2794,42 @@ internal sealed class Runner : MonoBehaviour
 
     internal static readonly List<Marker> Markers = new List<Marker>();
 
-    /// <summary>The game moved the world by delta (Relocation): end markers and the weapons' last seen places move with it.</summary>
+    private static Plugin.VisibilityMode? _drawnMode;
+
+    /// <summary>A stricter Balance mode was picked: end X, last-seen weapons and other sides' trails noted under the old one go (they
+    /// hold true positions the new mode does not show).</summary>
+    private static void DropLooserMode()
+    {
+        Plugin.VisibilityMode mode = Plugin.Visibility.Value;
+        if (_drawnMode.HasValue && mode > _drawnMode.Value)
+        {
+            Markers.Clear();
+            _seenWeapons.Clear();
+            Trails.ForgetOthers();
+        }
+        _drawnMode = mode;
+    }
+
+    /// <summary>Move saved world positions with the game when it changes the origin.</summary>
     internal static void Shift(Vector3 delta)
     {
+        SalvoGroups.Main.Shift(delta);
+        Views.Shift(delta);
         for (int i = 0; i < Markers.Count; i++) { Marker m = Markers[i]; m.Pos += delta; Markers[i] = m; }
         foreach (LastSeen s in _seenWeapons.Values) { s.Pos += delta; s.TargetPos += delta; }
         foreach (FlightLog f in _flights.Values) f.Last += delta;                   // bug list 2026-11-12 #2: no distance jump
         foreach (PlaceMemory m in _placeMemory.Values) if (m.HasLast) m.Last += delta;
+        foreach (MapGlide g in _glides.Values)
+        {
+            g.Map += delta;
+            g.Shown += delta;   // Offset is relative
+            g.Rebased = true;
+        }
+        // Snapshot keys before replacing struct values. Unity invalidates a dictionary enumerator on writes.
+        _lostGone.Clear();
+        _lostGone.AddRange(_lostAt.Keys);
+        foreach (ObjectBase obj in _lostGone) _lostAt[obj] += delta;
+        _lostGone.Clear();
     }
 
     private sealed class LastSeen
@@ -2779,7 +3122,10 @@ internal sealed class Runner : MonoBehaviour
     /// Not drawn: beyond the camera's horizon (Horizon limit, Show all units only) or beyond the draw distance ([Visibility]
     /// DrawDistanceNm, both modes; 0 = no limit), counted from the camera.
     /// </summary>
-    internal static bool OutOfView(Vector3 pos)
+    internal static bool OutOfView(Vector3 pos) => !Views.Any && BeyondMain(pos);   // (an addon's camera may look anywhere)
+
+    /// <summary>Beyond the main camera's horizon (when that limit is on) or the draw distance.</summary>
+    private static bool BeyondMain(Vector3 pos)
     {
         if (Plugin.Horizon && !WithinHorizon(pos)) return true;
         return _camera != null && BeyondDrawDistance(pos, _camera.transform.position);
@@ -2840,6 +3186,20 @@ internal sealed class Runner : MonoBehaviour
     internal static int ContactCount => _contacts.Count;
     /// <summary>This frame's contacts, for the extension API (SensorViewInfo / SensorViewCanvas).</summary>
     internal static List<Contact> Contacts => _contacts;
+    /// <summary>
+    /// One of your units, or anything your side has detected (as the view shows it, at the place it shows it), is on this patch of the world or
+    /// within a patch's width of it (x / z). For terrain the game loaded for a unit: Terrain.UpdateConnected.
+    /// </summary>
+    internal static bool ContactNear(Rect patch)
+    {
+        float m = Mathf.Max(patch.width, patch.height);
+        var r = new Rect(patch.x - m, patch.y - m, patch.width + 2f * m, patch.height + 2f * m);
+        List<Contact> list = _viewContacts.Count > 0 ? _viewContacts : _contacts;
+        foreach (Contact c in list)
+            if (!c.IsWeapon && !c.IsCountermeasure && !(c.Bare && !OursOrAlly(c.Obj)) && r.Contains(new Vector2(c.Pos.x, c.Pos.z))) return true;
+        return false;
+    }
+
     /// <summary>Counts Collect runs: the extension API's per-frame caches key on it.</summary>
     internal static int CollectFrame;
     /// <summary>The game's selected unit at the last Collect.</summary>
@@ -2856,6 +3216,7 @@ internal sealed class Runner : MonoBehaviour
     private static void OnPostRender(Camera cam)
     {
         if (cam == null) return;
+        if (Views.Now != null) { if (cam == Views.Now.Camera) DrawView(Views.Now, cam); return; }
         bool drawWorld = On && cam == _camera;
         bool overlay = _inMissionBefore && Plugin.Active && (drawWorld || (!On && cam == CameraManager.Main));
         if (!overlay) return;
@@ -2868,8 +3229,8 @@ internal sealed class Runner : MonoBehaviour
             if (drawWorld)
             {
                 DebugState.BeginFrame();
-                DrawWorld(cam);
-                BuildLabels(cam);
+                DrawWorld(cam, SalvoGroups.Main, _contacts);
+                BuildLabels(cam, SalvoGroups.Main, _contacts);
             }
             BuildControls();
             if (drawWorld)
@@ -2890,7 +3251,187 @@ internal sealed class Runner : MonoBehaviour
         Perf.Drew(_drawWatch.Elapsed.TotalMilliseconds);
     }
 
-    private static void DrawWorld(Camera cam)
+    /// <summary>
+    /// What a map may be centred on: what the camera follows, else the selected unit. Fair and Strict: only your own units (and your own
+    /// weapons) - another side's track would centre the picture on its true spot (Codex review 2026-12-21), so it falls back to your
+    /// selected unit, else to your first unit; null: nothing to show.
+    /// </summary>
+    internal static ObjectBase SafeFocus()
+    {
+        ObjectBase active = Singleton<ObjectsManager>.InstanceExists() ? Singleton<ObjectsManager>.Instance.getActiveObject() : null;
+        if (Plugin.AllUnits) return Spectated ?? active;
+        Taskforce us = Globals._playerTaskforce;
+        if (Spectated != null && Spectated._taskforce == us && !Spectated.IsDestroyed) return Spectated;
+        if (active != null && active._taskforce == us && !active.IsDestroyed) return active;
+        List<Contact> list = _viewContacts.Count > 0 ? _viewContacts : _contacts;
+        for (int i = 0; i < list.Count; i++)
+            if (list[i].Own && list[i].Obj != null && !list[i].IsWeapon && !list[i].Dead) return list[i].Obj;
+        return null;
+    }
+
+    /// <summary>An addon's camera (Views, API 9): the world and its labels as in the main view, less what the view switches off.</summary>
+    private static void DrawView(SensorViewCameraView view, Camera cam)
+    {
+        if (!_inMissionBefore || !Plugin.Active) return;
+        List<Contact> contacts = _viewContacts;
+        try
+        {
+            if (_material == null) _material = MakeMaterial();
+            if (_material == null) return;
+            if (Views.Flat) contacts = LayFlat();
+            TextGL.Begin(cam);
+            if (view.BeforeWorld != null)
+            {
+                Hook(view.BeforeWorld, cam);
+                GL.Clear(true, false, Color.black);
+            }
+            DrawWorld(cam, view.Salvos, contacts);
+            // where everything is in this picture, for clicks on it (the picture may be older than the contacts when clicked)
+            view.Drawn.Clear();
+            foreach (Contact c in contacts)
+            {
+                if (c.Obj == null || c.Dead || c.Bare || c.IsCountermeasure || c.IsSurvivor) continue;
+                Vector3 sp = cam.WorldToScreenPoint(c.Pos);
+                if (view.Salvos.TryGet(c.Obj, out SalvoGroups.Plot p)) { if (p.Count == 0) continue; sp = p.Screen; }
+                if (sp.z > 0f) view.Drawn.Add((c.Obj, sp, c.Pos));
+            }
+            Hook(view.AfterWorld, cam);
+            if (view.Labels != SensorViewLabels.None) BuildLabels(cam, view.Salvos, contacts);
+            TextGL.Flush(_material);
+            Opaque();
+        }
+        catch (Exception e) { Plugin.LogOnce("camera-view-draw", e); }
+        finally { RaiseAgain(); }
+    }
+
+    private static Material _alphaMat;
+
+    /// <summary>Blending wrote see-through spots into the picture's alpha: whoever shows the texture would see its background there.</summary>
+    private static void Opaque()
+    {
+        if (_alphaMat == null)
+        {
+            Shader ui = Shader.Find("UI/Default");
+            if (ui == null) return;
+            _alphaMat = new Material(ui) { hideFlags = HideFlags.HideAndDontSave };
+            _alphaMat.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
+            _alphaMat.SetInt("_ColorMask", (int)UnityEngine.Rendering.ColorWriteMask.Alpha);
+        }
+        GL.PushMatrix();
+        GL.LoadOrtho();
+        try
+        {
+            if (!_alphaMat.SetPass(0)) return;
+            GL.Begin(GL.QUADS);
+            GL.Color(Color.white);
+            GL.Vertex3(0f, 0f, 0f); GL.Vertex3(0f, 1f, 0f); GL.Vertex3(1f, 1f, 0f); GL.Vertex3(1f, 0f, 0f);
+            GL.End();
+        }
+        finally { GL.PopMatrix(); }
+    }
+
+    private static readonly List<Contact> _flat = new List<Contact>();
+    private static readonly List<(ObjectBase obj, bool had, Vector3 shift)> _lowered = new List<(ObjectBase, bool, Vector3)>();
+
+    /// <summary>
+    /// The contacts for a map (SensorViewCameraView.FlatContacts): another side's at the height the game's map prints, else on the sea; those drawn at their true place
+    /// for the crew alone (Contact.Bare) left out. DrawnShift goes along, so beams and cones start and end there; RaiseAgain puts it back.
+    /// </summary>
+    private static List<Contact> LayFlat()
+    {
+        _flat.Clear();
+        _lowered.Clear();
+        foreach (Contact c in _viewContacts)
+        {
+            Contact d = c;
+            if (c.Bare)
+            {
+                // strict fair draws yours and your allies' as bare models (the 3D view has them anyway): a map needs their names and symbols. Any
+                // other bare one is a missile only its target's crew would see
+                if (!OursOrAlly(c.Obj)) continue;
+                d.Bare = false;
+                d.Line1 = c.Name;
+            }
+            if (c.Own || c.Obj == null) { _flat.Add(d); continue; }
+            // (a height once measured goes on with the contact while it has a fix, as its place does)
+            d.Pos.y = !Views.KnownHeight(c.Obj, out float known) ? 0f : Plugin.SteadyContacts.Value && c.Live && !c.Ring && !c.LabelOnly ? Mathf.Max(0f, c.Obj.transform.position.y) : known;
+            d.Vel.y = 0f;
+            bool had = DrawnShift.TryGetValue(c.Obj, out Vector3 was);
+            _lowered.Add((c.Obj, had, was));
+            DrawnShift[c.Obj] = d.Pos - c.Obj.transform.position;
+            _flat.Add(d);
+        }
+        return _flat;
+    }
+
+    private static void RaiseAgain()
+    {
+        foreach (var (obj, had, shift) in _lowered)
+            if (had) DrawnShift[obj] = shift; else DrawnShift.Remove(obj);
+        _lowered.Clear();
+    }
+
+    private static void Hook(Action<Camera> draw, Camera cam)
+    {
+        if (draw == null) return;
+        _material.SetPass(0);
+        GL.PushMatrix();
+        try { draw(cam); }
+        catch (Exception e) { Plugin.LogOnce("camera-view-hook", e); }
+        finally { GL.PopMatrix(); }
+    }
+
+    /// <summary>A short click on the old top view (TopView.cs): the nearest symbol within 18 px is selected, by the same rule as ClickPick (only
+    /// contacts drawn where they are). px: from the picture's bottom left.</summary>
+    internal static void PickOnMap(SensorViewCameraView view, Vector2 px)
+    {
+        if (view == null || !Singleton<RenderPosition>.InstanceExists()) return;
+        ObjectBase pick = null;
+        float best = 18f * 18f;
+        foreach (Contact c in _viewContacts)
+        {
+            if (c.Obj == null || c.Obj.IsDestroyed || c.Dead || c.Bare || c.IsCountermeasure || c.IsBuoy || c.IsMine || c.IsSurvivor || c.LabelOnly) continue;
+            if (!(Plugin.AllUnits || c.Own || c.Place == 0)) continue;
+            foreach (var d in view.Drawn)
+            {
+                if (!ReferenceEquals(d.obj, c.Obj)) continue;
+                float d2 = (d.px - px).sqrMagnitude;
+                if (d2 < best) { best = d2; pick = c.Obj; }
+                break;
+            }
+        }
+        if (pick != null) Singleton<RenderPosition>.Instance.switchToObject(pick, performSmoothMove: false);
+    }
+
+    private static ObjectBase PickContact(Camera cam, Vector2 screen, float radius, SalvoGroups salvos, out bool group)
+    {
+        float best = radius * radius;
+        ObjectBase pick = null;
+        group = false;
+        bool samePicture = salvos.Matches(cam);
+        for (int i = 0; i < _contacts.Count; i++)
+        {
+            Contact c = _contacts[i];
+            if (c.Obj == null || c.Dead || c.Bare || c.IsCountermeasure || c.IsBuoy || c.IsMine || c.IsSurvivor) continue;
+            if (!(Plugin.AllUnits || c.Own || c.Place == 0)) continue;
+            // Respect current contact eligibility and use the symbol position from the picture the player clicked.
+            SalvoGroups.Plot p = default;
+            bool hasPlot = samePicture && salvos.TryGet(c.Obj, out p);
+            if (hasPlot && (p.Count == 0 || c.Obj.IsDestroyed)) continue;
+            Vector3 sp = hasPlot ? p.Screen : cam.WorldToScreenPoint(c.Pos);
+            if (sp.z <= 0f) continue;
+            float d = ((Vector2)sp - screen).sqrMagnitude;
+            if (d < best || (d == best && pick != null && (c.Selected || c.Obj == Spectated)))
+            {
+                best = d;
+                pick = c.Obj;
+                group = p.Count > 1;
+            }
+        }
+        return pick;
+    }
+
+    private static void DrawWorld(Camera cam, SalvoGroups salvos, List<Contact> contacts)
     {
         GL.PushMatrix();
         bool lines = false;
@@ -2899,7 +3440,8 @@ internal sealed class Runner : MonoBehaviour
         {
             // hybrid view: the game draws the world (terrain, grid, models) itself, so only the overlay passes run here; clear the
             // drawn-model set so symbols are not hidden under models the game drew
-            if (Plugin.HybridView.Value)
+            SensorViewCameraView view = Views.Now;
+            if (view == null && Plugin.HybridView.Value)   // (an addon's camera sees nothing of the game's world: never hybrid)
             {
                 Models.Drawn.Clear();
                 // our own world layers on top of the game's picture, each by its own setting (to-do 104); the game's depth is cleared
@@ -2915,30 +3457,35 @@ internal sealed class Runner : MonoBehaviour
                 }
                 else Scene.DrawGridPass(cam, _ringCenter, _haveRingCenter, spacingOnly: true);   // nothing drawn: the sonar layer's size
                 if (terrain) GL.Clear(true, false, Color.black);
-                if (mOn) Models.Draw(cam, _contacts);
+                if (mOn) Models.Draw(cam, contacts);
             }
             else
             {
                 // terrain first (depth-tested), then the sea grid tested against it so land hides the grid under it, then the depth is
                 // cleared so everything else draws over the terrain as before
-                bool terrain = Terrain.Draw(cam);
+                bool terrain = view?.Ground != null ? view.Ground.Draw() : (view == null || view.Terrain) && Terrain.Draw(cam);
                 if (_depthMaterial == null) _depthMaterial = MakeMaterial(depthTest: true);
                 if (_depthMaterial != null) _depthMaterial.SetPass(0);
-                Scene.DrawGridPass(cam, _ringCenter, _haveRingCenter);
+                Scene.DrawGridPass(cam, _ringCenter, _haveRingCenter, spacingOnly: view != null && !view.Grid);
                 if (terrain) GL.Clear(true, false, Color.black);
-                Models.Draw(cam, _contacts);
+                if (view == null || view.Models) Models.Draw(cam, contacts);
+                else Models.Drawn.Clear();
             }
-            Explosions.DrawSolids(cam);
+            bool effects = view == null || view.Effects;
+            if (effects) Explosions.DrawSolids(cam);
             _material.SetPass(0);
-            Scene.Draw(cam, _contacts, _ringCenter, _haveRingCenter);
+            Scene.Draw(cam, contacts, _ringCenter, _haveRingCenter, salvos);
             _material.SetPass(0);
-            GL.Begin(GL.LINES);
-            lines = true;
-            Rounds.Draw(cam);
-            Explosions.DrawSplashes(cam);
-            GL.End();
-            lines = false;
-            Rounds.DrawTracers();
+            if (effects)
+            {
+                GL.Begin(GL.LINES);
+                lines = true;
+                Rounds.Draw(cam);
+                Explosions.DrawSplashes(cam);
+                GL.End();
+                lines = false;
+                Rounds.DrawTracers();
+            }
         }
         finally
         {
@@ -2976,10 +3523,11 @@ internal sealed class Runner : MonoBehaviour
     /// Labels are queued here from Camera.onPostRender and drawn by TextGL into the 3D image, so the game's interface (drawn
     /// afterwards by its own UI camera) covers them instead of the other way round.
     /// </summary>
-    private static void BuildLabels(Camera cam)
+    private static void BuildLabels(Camera cam, SalvoGroups salvos, List<Contact> contacts)
     {
-        if (Plugin.LabelsBy.Any) DrawLabels(cam);
+        if (Plugin.LabelsBy.Any || Views.Map) DrawLabels(cam, salvos, contacts);
         else _placed.Clear();
+        if (Views.Now != null && Views.Now.Labels != SensorViewLabels.Full) return;   // names only: no ring, layer or note texts
         Scene.DrawRadarRingLabels(cam);
         if (Scene.LayerLabel.HasValue)
         {
@@ -3124,7 +3672,7 @@ internal sealed class Runner : MonoBehaviour
         _hits.Add(new HitRect { R = r, Act = act });
     }
 
-    private static void ToggleFold() { Plugin.ButtonCollapsed.Value = !Plugin.ButtonCollapsed.Value; OptionsMenu.MarkDirty(); }
+    private static void ToggleFold() { M.MainButton.Value = Plugin.ButtonCollapsed.Value ? M.ButtonMode.Shown : M.ButtonMode.Folded; OptionsMenu.MarkDirty(); }
 
     /// <summary>The fold arrow: points to the edge (fold away) when open, back out when folded; drag it to move the button.</summary>
     private static void ArrowGL(Rect r, bool folded, Action act)
@@ -3219,8 +3767,8 @@ internal sealed class Runner : MonoBehaviour
         }
         bool pressed = Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1) || Input.GetMouseButtonDown(2);
         if (!Input.GetMouseButton(0) && !Input.GetMouseButton(1) && !Input.GetMouseButton(2)) _pressOurs = false;
-        // over the options menu: the mouse is ours, the menu (IMGUI) handles it
-        if (OptionsMenu.ContainsMouse())
+        // over the options menu: the mouse is ours, IMGUI handles it (no symbol pick, no world click)
+        if (OptionsMenu.ContainsMouse() || TopView.ContainsMouse())
         {
             if (pressed) _pressOurs = true;
             _clickArmed = false;
@@ -3240,7 +3788,9 @@ internal sealed class Runner : MonoBehaviour
         {
             if (Input.GetMouseButtonDown(0))
             {
-                _clickArmed = true;
+                // a click that carries an order (attack, identify, a waypoint / patrol zone being placed, a map tool: the game's
+                // interaction state is not the plain one) is not a pick: no ClickPick for it (to-do 124 C1)
+                _clickArmed = !OrderPending();
                 _clickAt = Time.realtimeSinceStartup;
                 _clickPos = m;
                 _clickSelBefore = Singleton<RenderPosition>.InstanceExists() ? Singleton<RenderPosition>.Instance.getSelectedObject() : null;
@@ -3275,7 +3825,7 @@ internal sealed class Runner : MonoBehaviour
     internal static bool MouseOurs()
     {
         if (!_inMissionBefore || !Plugin.Active) return false;
-        if (_dragging || _pressOurs || OptionsMenu.ContainsMouse()) return true;
+        if (_dragging || _pressOurs || OptionsMenu.ContainsMouse() || TopView.ContainsMouse()) return true;
         if (_mouseOverGameUi) return false;
         Vector3 m = Input.mousePosition;
         var mc = new Vector2(m.x * _hitW / Mathf.Max(1, Screen.width), _hitH - m.y * _hitH / Mathf.Max(1, Screen.height));
@@ -3290,6 +3840,24 @@ internal sealed class Runner : MonoBehaviour
     /// in the game, the nearest drawn symbol within 18 px of the click is selected instead. Only contacts drawn at their true
     /// position (show-everything mode, own units, precise tracks), so a click never reveals more than the view shows.
     /// </summary>
+    /// <summary>
+    /// The game waits for a click to place an order: its interaction state (MainGameViewModel.StateManager) is anything but the
+    /// plain one (DefaultInteractionState / UnitSelectedState) - attacking, identifying, a waypoint or patrol zone being placed, a map
+    /// tool. (Not MouseControlState's action: the game sets it but never reads it, and EngageWith stays set after the order.)
+    /// </summary>
+    private static bool OrderPending()
+    {
+        try
+        {
+            SeapowerUI.ViewModels.MainGameViewModel vm = Globals._mainGameViewModel;   // (the game sets and clears it per mission)
+            object state = vm != null ? vm.StateManager?.CurrentState?.Value : null;
+            if (state == null) return false;
+            string n = state.GetType().Name;
+            return n != "DefaultInteractionState" && n != "UnitSelectedState";
+        }
+        catch (System.Exception e) { Plugin.LogOnce("order-pending", e); return false; }
+    }
+
     private static void ClickPick()
     {
         Camera cam = _camera != null ? _camera : CameraManager.Main;
@@ -3297,21 +3865,10 @@ internal sealed class Runner : MonoBehaviour
         if (Singleton<CameraManager>.InstanceExists() && Singleton<CameraManager>.Instance.IsOpticalViewActive) return;
         RenderPosition rp = Singleton<RenderPosition>.Instance;
         ObjectBase now = rp.getSelectedObject();
-        if (!ReferenceEquals(now, _clickSelBefore)) return;   // the game's own pick took the click
-        Vector3 click = SeapowerUI.Pip3DView.RemapMouse(_clickPos);
-        float best = 18f * Screen.height / 1080f;
-        best *= best;
-        ObjectBase pick = null;
-        for (int i = 0; i < _contacts.Count; i++)
-        {
-            Contact c = _contacts[i];
-            if (c.Obj == null || c.Dead || c.IsCountermeasure || c.IsBuoy || c.IsMine || c.IsSurvivor) continue;
-            if (!(Plugin.AllUnits || c.Own || c.Place == 0)) continue;
-            Vector3 sp = cam.WorldToScreenPoint(c.Pos);
-            if (sp.z <= 0f) continue;
-            float d = (sp.x - click.x) * (sp.x - click.x) + (sp.y - click.y) * (sp.y - click.y);
-            if (d < best) { best = d; pick = c.Obj; }
-        }
+        Vector2 click = SeapowerUI.Pip3DView.RemapMouse(_clickPos);
+        ObjectBase pick = PickContact(cam, click, 18f * Screen.height / 1080f, SalvoGroups.Main, out bool group);
+        // In hybrid view the game's pick can hit a model under the group symbol. The visible group gets the click.
+        if (!group && !ReferenceEquals(now, _clickSelBefore)) return;
         if (pick == null || ReferenceEquals(pick, now)) return;
         rp.switchToObject(pick, performSmoothMove: false);
     }
@@ -3331,6 +3888,7 @@ internal sealed class Runner : MonoBehaviour
     {
         internal float X, Y, W, H, Priority;
         internal int Start, Count;   // lines in _labelLines
+        internal ObjectBase SalvoLeader;
         internal Color Col;
         internal float IconAngle;    // screen angle of the relative-motion pointer (radians, y up); NaN = no pointer
         internal float Step;         // pixels from row to row (the layout's LineSpacing)
@@ -3342,7 +3900,8 @@ internal sealed class Runner : MonoBehaviour
     private const float LineStep = 13f;
     private static readonly LabelLines _scratch = new LabelLines();
 
-    private static void Candidate(float x, float y, float priority, Color col, int start, Layout layout, float iconAngle = float.NaN)
+    private static void Candidate(float x, float y, float priority, Color col, int start, Layout layout,
+                                  float iconAngle = float.NaN, ObjectBase salvoLeader = null)
     {
         float step = layout != null ? layout.LineSpacing : LineStep;
         if (layout != null) { x += layout.OffsetX; y += layout.OffsetY; }
@@ -3363,7 +3922,7 @@ internal sealed class Runner : MonoBehaviour
         _candidates.Add(new LabelCandidate
         {
             X = x, Y = y, W = w, H = 14f + (rows - 1) * step, Priority = priority, Start = start, Count = count, Col = col,
-            IconAngle = iconAngle, Step = step,
+            IconAngle = iconAngle, Step = step, SalvoLeader = salvoLeader,
         });
     }
 
@@ -3372,12 +3931,15 @@ internal sealed class Runner : MonoBehaviour
     /// already placed is left out (its symbol stays). Order: the spectated unit, own units and weapons heading for the spectated unit,
     /// end markers, then everything else nearest first. Each label is a stack of lines, one stat per line, each with its own colour.
     /// </summary>
-    private static void DrawLabels(Camera cam)
+    private static void DrawLabels(Camera cam, SalvoGroups salvos, List<Contact> contacts)
     {
         _candidates.Clear();
         _labelLines.Clear();
         ObjectBase spec = Spectated;
-        for (int i = 0; i < Markers.Count; i++)
+        SensorViewCameraView view = Views.Now;
+        if (view != null ? view.EveryLabel : Plugin.EveryLabel.Value) { EveryLabel(cam, view, salvos, contacts); return; }
+        bool names = view != null && view.Labels == SensorViewLabels.Names;
+        for (int i = 0; i < Markers.Count && !names; i++)
         {
             Marker m = Markers[i];
             Vector3 mp = cam.WorldToScreenPoint(m.Pos);
@@ -3399,6 +3961,7 @@ internal sealed class Runner : MonoBehaviour
         }
         foreach (var tl in Scene.TowLabels)
         {
+            if (names) break;
             // (only drawn tows add labels: each kind is checked where it is drawn, Scene.DrawTow / FixedMad)
             Vector3 tp = cam.WorldToScreenPoint(tl.pos);
             if (tp.z <= 0f) continue;
@@ -3413,12 +3976,14 @@ internal sealed class Runner : MonoBehaviour
             Candidate(tp.x + Scene.SymbolPixelsAt(cam, tp.z) * 0.6f + 4f, TextGL.Height - tp.y - 8f, 1500f + tp.z, tl.col, st, tw);
         }
         bool labels = Features.Ours(Feature.Labels);
-        for (int i = 0; i < _contacts.Count && labels; i++)
+        for (int i = 0; i < contacts.Count && labels; i++)
         {
-            Contact c = _contacts[i];
-            if (string.IsNullOrEmpty(c.Line1) || c.LineCount <= 0) continue;
-            if (!Plugin.LabelsBy.On(Cats.Of(c.Obj))) continue;   // the type's own Labels switch (options menu)
-            Vector3 sp = cam.WorldToScreenPoint(c.Pos);
+            Contact c = contacts[i];
+            if (string.IsNullOrEmpty(c.Line1) || c.LineCount <= 0 && !names) continue;
+            if (!names && !Plugin.LabelsBy.On(Cats.Of(c.Obj))) continue;   // the type's own Labels switch (options menu)
+            bool hasPlot = salvos.TryGet(c.Obj, out SalvoGroups.Plot p);
+            if (hasPlot && p.Count == 0) continue;
+            Vector3 sp = hasPlot ? p.Screen : cam.WorldToScreenPoint(c.Pos);
             if (sp.z <= 0f) continue;
             Color col = c.Color;
             if (!c.Live || c.Place == 2) col.a = 0.55f;
@@ -3428,9 +3993,28 @@ internal sealed class Runner : MonoBehaviour
             else if (c.Selected) priority = 1f;
             else if (c.Own || (c.Obj is WeaponBase w && spec != null && w.CurrentIntendedTargetObject == spec)) priority = 1000f + sp.z;
             int st = _labelLines.Count;
-            for (int k = 0; k < c.LineCount; k++) _labelLines.Add(Lines[c.LineStart + k]);
+            float beside = Scene.SymbolPixelsAt(cam, sp.z);
+            if (Views.Map && Models.Drawn.Contains(c.Obj))
+                beside = Views.Miniature(c.Obj) > 0f ? Views.Miniature(c.Obj) * 0.5f   // (else clear of the brackets round a model at true size)
+                       : Mathf.Max(beside, Models.RadiusOf(c.Obj) * 1.1f * cam.pixelHeight / (2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * sp.z));
+            if (names && !(c.LineCount > 0 && view.Detailed != null && view.Detailed(c.Obj)))
+            {
+                // a map's short label: the name; single weapons, buoys and decoys none (their symbols say enough), a salvo its count
+                if (p.Count > 1) _labelLines.Add((p.CountedLine, default));
+                else if (c.IsWeapon || c.IsCountermeasure || c.IsBuoy || c.IsMine) continue;
+                else _labelLines.Add((c.Line1, default));
+                Candidate(sp.x + beside + 4f, TextGL.Height - sp.y - 8f, priority, col, st, null, salvoLeader: p.Count > 1 ? c.Obj : null);
+                continue;
+            }
+            for (int k = c.LineStart; k < c.LineStart + c.LineCount; k++)
+            {
+                var line = Lines[k];
+                if (p.Count > 1 && k == p.LabelLine) line.text = p.CountedLine;
+                _labelLines.Add(line);
+            }
             // (the heading needle is drawn with the symbol, Scene.Symbol)
-            Candidate(sp.x + Scene.SymbolPixelsAt(cam, sp.z) + 4f, TextGL.Height - sp.y - 8f, priority, col, st, c.Layout);
+            Candidate(sp.x + beside + 4f, TextGL.Height - sp.y - 8f, priority, col, st, c.Layout,
+                salvoLeader: p.Count > 1 ? c.Obj : null);
         }
         _candidates.Sort((a, b) => a.Priority.CompareTo(b.Priority));
         _placed.Clear();
@@ -3443,26 +4027,206 @@ internal sealed class Runner : MonoBehaviour
                     if (p.Overlaps(r)) { overlaps = true; break; }
             if (overlaps) continue;
             _placed.Add(r);
-            int row = -1;
-            float x = l.X;
-            for (int k = 0; k < l.Count; k++)
-            {
-                var line = _labelLines[l.Start + k];
-                Color lc = line.col.a > 0f ? new Color(line.col.r, line.col.g, line.col.b, line.col.a * l.Col.a) : l.Col;
-                string text = line.text;
-                bool inline = text.Length > 0 && text[0] == Inline && row >= 0;
-                if (text.Length > 0 && text[0] == Inline) text = text.Substring(1);
-                if (!inline) { row++; x = l.X; }
-                if (text.Length > 0 && text[0] == Icon)
-                {
-                    TextGL.Pointer(x + 5f, l.Y + row * l.Step + 7f, 4.5f, l.IconAngle, lc);
-                    x += IconWidth;
-                    continue;
-                }
-                Shadowed(new Rect(x, l.Y + row * l.Step, l.W, 16f), text, lc);
-                x += TextGL.Measure(Title(text));
-            }
+            if (l.SalvoLeader != null) salvos.PlaceLabel(l.SalvoLeader);
+            Rows(l.Start, l.Count, l.X, l.Y, l.Step, l.Col, l.IconAngle);
         }
+    }
+
+    /// <summary>Writes lines of _labelLines, one below the other (those marked Inline go on in the row).</summary>
+    private static void Rows(int start, int count, float left, float top, float step, Color col, float iconAngle = float.NaN)
+    {
+        int row = -1;
+        float x = left;
+        for (int k = 0; k < count; k++)
+        {
+            var line = _labelLines[start + k];
+            Color lc = line.col.a > 0f ? new Color(line.col.r, line.col.g, line.col.b, line.col.a * col.a) : col;
+            string text = line.text;
+            bool inline = text.Length > 0 && text[0] == Inline && row >= 0;
+            if (text.Length > 0 && text[0] == Inline) text = text.Substring(1);
+            if (!inline) { row++; x = left; }
+            if (text.Length > 0 && text[0] == Icon)
+            {
+                TextGL.Pointer(x + 5f, top + row * step + 7f, 4.5f, iconAngle, lc);
+                x += IconWidth;
+                continue;
+            }
+            Shadowed(new Rect(x, top + row * step, 0f, 16f), text, lc);
+            x += TextGL.Measure(Title(text));
+        }
+    }
+
+    // ---- every label (LabelField) ----
+
+    private struct EveryItem
+    {
+        internal object Key;
+        internal string Name, Group;
+        internal Vector2 At;
+        internal float Beside, Priority, Step;
+        internal Color Col;
+        internal bool Now, Fixed;                    // Fixed: one text whatever the room (end marks, towed gear)
+        internal int Short, ShortCount, Full, FullCount;   // in _labelLines
+        internal ObjectBase SalvoLeader;
+    }
+
+    private static readonly List<EveryItem> _every = new List<EveryItem>();
+    private static readonly List<LabelField.Want> _wants = new List<LabelField.Want>();
+    private static readonly LabelField _mainField = new LabelField();
+    private static float _mainSolveAt;
+
+    /// <summary>The room lines take.</summary>
+    private static Vector2 Extent(int start, int count, float step)
+    {
+        float w = 0f, row = 0f;
+        int rows = 0;
+        for (int i = start; i < start + count; i++)
+        {
+            string text = _labelLines[i].text;
+            bool inline = text.Length > 0 && text[0] == Inline;
+            if (inline) text = text.Substring(1);
+            float tw = text.Length > 0 && text[0] == Icon ? IconWidth : TextGL.Measure(Title(text));
+            if (inline && rows > 0) row += tw;
+            else { row = tw; rows++; }
+            w = Mathf.Max(w, row);
+        }
+        return rows == 0 ? default : new Vector2(w + 2f, 14f + (rows - 1) * step);
+    }
+
+    /// <summary>
+    /// Labels for every contact in the picture, none left out (user 2026-12-22): what they say and where they stand by LabelField, worked out five times a
+    /// second (at once for somebody new); in between they go along with their symbols.
+    /// </summary>
+    private static void EveryLabel(Camera cam, SensorViewCameraView view, SalvoGroups salvos, List<Contact> contacts)
+    {
+        LabelField field = view != null ? view.Field : _mainField;
+        ObjectBase spec = Spectated;
+        _every.Clear();
+        _placed.Clear();
+        float width = TextGL.Width, height = TextGL.Height;
+        bool labels = Features.Ours(Feature.Labels);
+        for (int i = 0; i < contacts.Count && labels; i++)
+        {
+            Contact c = contacts[i];
+            if (c.Obj == null || string.IsNullOrEmpty(c.Line1) || !Plugin.LabelsBy.On(Cats.Of(c.Obj))) continue;   // (the type's own Labels switch)
+            bool hasPlot = salvos.TryGet(c.Obj, out SalvoGroups.Plot p);
+            if (hasPlot && p.Count == 0) continue;   // (one symbol and one label stand for the salvo)
+            Vector3 sp = hasPlot ? p.Screen : cam.WorldToScreenPoint(c.Pos);
+            if (sp.z <= 0f || sp.x < 0f || sp.y < 0f || sp.x > width || sp.y > height) continue;
+            Color col = c.Color;
+            if (!c.Live || c.Place == 2) col.a = 0.55f;
+            col.a *= 1f - c.Dim;
+            if (col.a < 0.02f) continue;
+            float beside = Scene.SymbolPixelsAt(cam, sp.z);
+            if (Views.Map && Models.Drawn.Contains(c.Obj))
+                beside = Mathf.Max(beside, Views.Miniature(c.Obj) > 0f ? Views.Miniature(c.Obj) * 0.5f
+                       : Models.RadiusOf(c.Obj) * 1.1f * cam.pixelHeight / (2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * sp.z));
+            bool now = c.Selected || c.Obj == spec || view?.Detailed != null && view.Detailed(c.Obj);
+            var it = new EveryItem
+            {
+                Key = c.Obj, Name = p.Count > 1 ? p.CountedLine : c.Line1, Group = p.Count > 1 || !(c.Obj is Missile || c.Obj is Torpedo) ? null : (c.Own ? "own " : c.Rel + " ") + c.Line1, At = new Vector2(sp.x, height - sp.y), Beside = beside, Col = col,
+                Now = now, Step = c.Layout != null ? c.Layout.LineSpacing : LineStep, SalvoLeader = p.Count > 1 ? c.Obj : null,
+                // who matters most is placed first: it stands nearest to its symbol and says most
+                Priority = (c.Selected || c.Obj == spec ? 0f : now ? 1f : c.Obj is WeaponBase w && spec != null && w.CurrentIntendedTargetObject == spec ? 500f : c.Own ? 1000f : c.Dead ? 4000f
+                    : c.IsCountermeasure || c.IsBuoy || c.IsMine || c.IsSurvivor ? 3000f : c.IsWeapon ? 2500f : c.Obj is LandUnit ? 2600f : c.Domain == 1 ? 2000f : 2100f) + (c.Obj.GetInstanceID() & 1023) * 0.0005f,
+            };
+            it.Short = _labelLines.Count;
+            if (p.Count <= 1) for (int k = c.ShortStart; k < c.ShortStart + c.ShortCount; k++) _labelLines.Add(Lines[k]);
+            it.ShortCount = _labelLines.Count - it.Short;
+            it.Full = _labelLines.Count;
+            for (int k = c.LineStart; k < c.LineStart + c.LineCount; k++)
+            {
+                var line = Lines[k];
+                if (p.Count > 1 && k == p.LabelLine) line.text = p.CountedLine;
+                _labelLines.Add(line);
+            }
+            it.FullCount = _labelLines.Count - it.Full;
+            _every.Add(it);
+        }
+        for (int i = 0; i < Markers.Count; i++)
+        {
+            Marker m = Markers[i];
+            Vector3 mp = cam.WorldToScreenPoint(m.Pos);
+            if (mp.z <= 0f || mp.x < 0f || mp.y < 0f || mp.x > width || mp.y > height) continue;
+            Color mc = m.Color;
+            mc.a = Mathf.Max(0.2f, Mathf.Clamp01((m.Until - Time.unscaledTime) / Mathf.Max(1f, m.Life)));
+            LF.Begin(null, true);
+            if (m.Count > 1) LF.Set("count", m.Count.ToString(CultureInfo.InvariantCulture));
+            LF.Set("name", m.Name);
+            LF.Set("reason", m.Why);
+            Layout ml = Layouts.For("marker", null);
+            _scratch.Clear();
+            ml?.Render(LF, _scratch);
+            if (_scratch.Count > 0) Extensions.Label(null, true, true, false, _scratch, 0, marker: true);
+            Fixed((m.Name, m.Until), new Vector2(mp.x, height - mp.y), Scene.SymbolPixelsAt(cam, mp.z), 3500f + i * 0.001f, mc, ml);
+        }
+        for (int i = 0; i < Scene.TowLabels.Count; i++)
+        {
+            var tl = Scene.TowLabels[i];
+            Vector3 tp = cam.WorldToScreenPoint(tl.pos);
+            if (tp.z <= 0f || tp.x < 0f || tp.y < 0f || tp.x > width || tp.y > height) continue;
+            LF.Begin(null, true);
+            LF.Set("name", tl.text);
+            LF.Set("activesonar", tl.text2, Style.Alert);
+            Layout tw = Layouts.For("towed", null);
+            _scratch.Clear();
+            tw?.Render(LF, _scratch);
+            Fixed((tl.text, (float)i), new Vector2(tp.x, height - tp.y), Scene.SymbolPixelsAt(cam, tp.z) * 0.6f, 2800f + i * 0.001f, tl.col, tw);
+        }
+
+        float time = Time.unscaledTime;
+        bool solve = time >= (view != null ? view.SolveAt : _mainSolveAt);
+        for (int i = 0; i < _every.Count && !solve; i++) solve = !field.TryGet(_every[i].Key, out _);
+        if (solve)
+        {
+            _wants.Clear();
+            foreach (EveryItem it in _every)
+            {
+                Vector2 name = it.Fixed ? Extent(it.Full, it.FullCount, it.Step) : new Vector2(TextGL.Measure(Title(it.Name)) + 2f, 14f);
+                Vector2 one = it.ShortCount > 0 ? Extent(it.Short, it.ShortCount, it.Step) : default;
+                if (one.x < name.x + 4f) one = default;   // (nothing to add to the name)
+                _wants.Add(new LabelField.Want
+                {
+                    Key = it.Key, Group = it.Group, At = it.At, Beside = it.Beside, Priority = it.Priority, Name = name, Short = one, Now = it.Now,
+                    Full = it.Fixed || it.FullCount == 0 ? default : Extent(it.Full, it.FullCount, it.Step), Most = it.Fixed ? 0 : it.Now || view == null || view.WholeLabels ? 2 : 1,
+                });
+            }
+            field.Solve(_wants, width, height, time);
+            if (view != null) view.SolveAt = time + 0.2f; else _mainSolveAt = time + 0.2f;
+        }
+
+        view?.LabelAt.Clear();
+        // those that lie over others first and fainter, the free ones over them
+        for (int pass = 0; pass < 2; pass++)
+        foreach (EveryItem it in _every)
+        {
+            if (!field.TryGet(it.Key, out LabelField.Spot s) || s.With != null || s.Forced != (pass == 0)) continue;
+            Color ink = it.Col;
+            if (s.Forced) ink.a *= it.Now ? 1f : Mathf.Lerp(0.75f, 0.3f, s.Under / 4f);
+            var r = new Rect(it.At + s.Off, s.Size);
+            _placed.Add(r);
+            if (it.SalvoLeader != null) salvos.PlaceLabel(it.SalvoLeader);
+            if (!it.Fixed && it.Key is ObjectBase whose) view?.LabelAt.Add((whose, r, !s.Forced));
+            if (it.Fixed || s.Level == 2 && it.FullCount > 0) Rows(it.Full, it.FullCount, r.x, r.y, it.Step, ink);
+            else if (s.Level == 1 && it.ShortCount > 0 && Counted(it.Short, s.Count)) Rows(it.Short, it.ShortCount, r.x, r.y, it.Step, ink);
+            else Shadowed(new Rect(r.x, r.y, r.width, 16f), s.Count > 1 ? s.Count.ToString(CultureInfo.InvariantCulture) + "x " + it.Name : it.Name, ink);
+        }
+    }
+
+    /// <summary>"3x " before a line that stands for several.</summary>
+    private static bool Counted(int line, int count)
+    {
+        if (count > 1) { var l = _labelLines[line]; l.text = count.ToString(CultureInfo.InvariantCulture) + "x " + l.text; _labelLines[line] = l; }
+        return true;
+    }
+
+    /// <summary>A text of its own among them: what _scratch holds.</summary>
+    private static void Fixed(object key, Vector2 at, float beside, float priority, Color col, Layout layout)
+    {
+        if (_scratch.Count == 0) return;
+        int start = _labelLines.Count;
+        _labelLines.AddRange(_scratch);
+        _every.Add(new EveryItem { Key = key, At = at, Beside = beside, Priority = priority, Col = col, Fixed = true, Full = start, FullCount = _labelLines.Count - start, Step = layout != null ? layout.LineSpacing : LineStep });
     }
 
     /// <summary>Queues a label with a drop shadow; r is in main-camera pixels with the origin top left.</summary>
@@ -3539,6 +4303,7 @@ internal static class Style
     internal static void Init()
     {
         _file = new ConfigFile(Plugin.SettingsFile(Entry.Guid + ".colors.cfg", "SensorViewColors.cfg"), true);
+        _file.SaveOnConfigSet = false;   // one write at the end, not one per colour (see Plugin.Init)
         Bind("Scene", "Background", "040A0C", "Background behind everything.", 0);
         Bind("Scene", "Grid", "1A7361", "Sea grid lines.", 1);
         Bind("Scene", "RangeRings", "2EB38C", "Range rings, bearing ticks and their labels.", 2);
@@ -3581,6 +4346,8 @@ internal static class Style
         Bind("Sensors", "TowedDecoy", "FFF000", "Towed torpedo decoys (Nixie-type): the end mark, pulse and label (it was the Countermeasure colour).", 40);
         Bind("Sensors", "TowedCable", "4DA6FF", "Tow cables of arrays, VDS, dipping sonars and towed decoys (the MAD bird's cable stays MadBird).", 39);
         Bind("Contacts", "Warning", "FF3B30", "Red label text: a torpedo's WIRE OUT.", 33);
+        _file.SaveOnConfigSet = true;
+        try { _file.Save(); } catch (Exception e) { Plugin.LogOnce("colours-save", e); }
         Load();
     }
 
@@ -3691,6 +4458,26 @@ internal static class Style
 /// decision: if the mouse is Sensor View's, the state is "interface" and the camera takes no mouse. OnUpdate has no try / foreach
 /// (the HarmonyX leave bug does not apply).
 /// </summary>
+/// <summary>
+/// To-do 87 (menu buttons dead while paused): the game's interface (Noesis.NoesisView.OnGUI -> ProcessEvent) Uses every mouse down /
+/// up that lands on one of its elements, and it gets events before the menu (its GUI.depth). While the mouse is Sensor View's
+/// (Runner.MouseOurs: over the menu or a button, or a press that began there) it gets the event with mouse input off, so the menu
+/// keeps the click; keyboard events pass as before. ProcessEvent has no try / foreach (the HarmonyX leave bug does not apply).
+/// Patched by hand in Plugin.Init (the Noesis assembly is not referenced).
+/// </summary>
+internal static class NoesisMousePatch
+{
+    internal static void Prefix(Event ev, ref bool enableMouse)
+    {
+        try
+        {
+            if (!enableMouse || ev == null || !ev.isMouse && ev.type != EventType.ScrollWheel) return;
+            if (Runner.MouseOurs()) enableMouse = false;
+        }
+        catch (Exception e) { Plugin.LogOnce("noesis-mouse", e); }
+    }
+}
+
 [HarmonyPatch(typeof(MouseControlState), nameof(MouseControlState.OnUpdate))]
 internal static class MouseStatePatch
 {

@@ -116,7 +116,7 @@ internal static partial class S
     internal static readonly TextKey DbgExt = new TextKey("dbg.ext", "Extensions: {0} ms a frame, {1} running, {2} off; slowest {3}", "{0} ms, {1} running, {2} off, {3} = slowest id");
     internal static readonly TextKey DbgGameOk = new TextKey("dbg.game.ok", "Game check: everything found");
     internal static readonly TextKey DbgGameBad = new TextKey("dbg.game.bad", "Game check: {0} features off, {1} patches failed", "{0}, {1} = counts");
-    internal static readonly TextKey DbgProblems = new TextKey("dbg.problems", "Problems: {0} (the box at the top of this tab)", "{0} = count");
+    internal static readonly TextKey DbgProblems = new TextKey("dbg.problems", "Problems: {0}", "{0} = count");
     internal static readonly TextKey DbgFiles = new TextKey("dbg.files", "Files: performance line in BepInEx/LogOutput.log; drawlog.txt and debug/ (state files) beside the dll");
     internal static readonly TextKey DbgShowProblems = new TextKey("dbg.show_problems", "Show problems");
     internal static readonly TextKey DbgResetWorst = new TextKey("dbg.reset_worst", "Reset worst times");

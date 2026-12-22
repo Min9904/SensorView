@@ -1,0 +1,250 @@
+using System;
+using System.Collections.Generic;
+using SeaPower;
+using UnityEngine;
+
+namespace SensorView;
+
+/// <summary>What a camera view writes beside its contacts (API 9).</summary>
+public enum SensorViewLabels
+{
+    None,
+    /// <summary>The name only; everything the label has for the units <see cref="SensorViewCameraView.Detailed"/> picks.</summary>
+    Names,
+    /// <summary>As the main view.</summary>
+    Full,
+}
+
+/// <summary>
+/// API 9 (2026-12-22): Sensor View's picture in a camera of your own - a map, a second window, a monitor. Register it with
+/// SensorViewApi.AddCameraView, set Active, and in OnCollected (each frame, after the contacts are worked out) place your camera and call
+/// Render. The contacts, fair-mode rules, beams, cones and colours are the main view's; the switches here only leave things out. It works
+/// with the main view on or off and shows contacts the main camera is too far from.
+/// An orthographic camera needs the matching field of view set as well (marks are sized from it): <see cref="SetOrthographic"/>.
+/// </summary>
+public sealed class SensorViewCameraView
+{
+    /// <summary>Your camera: disabled (Render draws it by hand), culling mask 0, with a render texture that has depth and stencil.</summary>
+    public Camera Camera;
+    /// <summary>Contacts are worked out for it, and it may be rendered.</summary>
+    public bool Active;
+
+    public bool Terrain = true, Grid = true, Symbols = true, Models = true, Beams = true, Routes = true, Trails = true, Effects = true;
+    /// <summary>
+    /// For a map that can be tilted, in the fair modes: it knows no more than the game's flat map. Another side's contact stands at the
+    /// height that map prints for it (one of your sensors measured it, KnownHeight), else on the sea at the map's spot; its model turns with
+    /// its course but does not pitch or bank, an unidentified one is its symbol, and everything that ends on it ends there; what your side
+    /// has no contact for (a radar, a missile the crew alone would see) is left out. Nothing changes in the show-everything mode. Your own
+    /// units keep their real height.
+    /// </summary>
+    public bool FlatContacts;
+    public SensorViewLabels Labels = SensorViewLabels.Full;
+    /// <summary>With Labels = Names: units that get their whole label.</summary>
+    public Func<ObjectBase, bool> Detailed;
+    /// <summary>
+    /// Every contact keeps its symbol (also beside its model) and a label; where it is crowded labels say less and lie over each other instead of being left
+    /// out (LabelField). One line each: the name and the figure that counts (height, depth, time to impact); all of it for the selected unit
+    /// and those Detailed picks, and with WholeLabels wherever there is room. Labels.Names then has no meaning.
+    /// </summary>
+    public bool EveryLabel, WholeLabels;
+    /// <summary>Models at least this long on the screen (pixels): smaller ones are drawn bigger than life, like pieces on a chart table. 0 =
+    /// true size. Weapons take WeaponMiniaturePixels.</summary>
+    public float MiniaturePixels, WeaponMiniaturePixels;
+    /// <summary>The same for each object on its own (pixels, 0 = true size), in place of the two above; null: those.</summary>
+    public Func<ObjectBase, float> MiniatureOf;
+    /// <summary>Without MiniaturePixels: a model takes its symbol's place once it is this long on the screen (pixels). 0: the user's own
+    /// "smallest model" settings.</summary>
+    public float ModelMinPixels;
+    /// <summary>Ground of your own, drawn in place of the game's terrain (SensorViewGround); null: Terrain decides.</summary>
+    public SensorViewGround Ground;
+    /// <summary>What the sea grid is laid round and how far the picture reaches (world units).</summary>
+    public Vector3 Centre;
+    public float Span = 1f;
+
+    /// <summary>After the contacts are worked out, once a frame: place the camera and call Render.</summary>
+    public Action OnCollected;
+    /// <summary>Before / after Sensor View's drawing, in the camera's world space. GL.Begin / End are yours; a plain vertex-colour material
+    /// pass is set. BeforeWorld: Sensor View clears the depth after it.</summary>
+    public Action<Camera> BeforeWorld, AfterWorld;
+
+    /// <summary>Sensor View's own old top view (TopView.cs): models, symbols and labels as the main view draws them, not as map pieces.</summary>
+    internal bool Plain;
+
+    internal readonly List<(ObjectBase obj, Rect at, bool free)> LabelAt = new List<(ObjectBase, Rect, bool)>();
+    internal readonly LabelField Field = new LabelField();
+    internal float SolveAt;
+    internal readonly SalvoGroups Salvos = new SalvoGroups();
+    internal readonly List<(ObjectBase obj, Vector2 px, Vector3 at)> Drawn = new List<(ObjectBase, Vector2, Vector3)>();
+
+    /// <summary>Draws the camera now (from OnCollected, or later in the same frame).</summary>
+    public void Render() => Views.Render(this);
+
+    /// <summary>The camera shows height world units from bottom to top, seen from distance: orthographicSize and the field of view that
+    /// makes Sensor View size its marks right.</summary>
+    public void SetOrthographic(float height, float distance)
+    {
+        Camera.orthographic = true;
+        Camera.orthographicSize = height * 0.5f;
+        Camera.fieldOfView = 2f * Mathf.Atan(height * 0.5f / distance) * Mathf.Rad2Deg;
+    }
+
+    /// <summary>
+    /// The contact drawn nearest to a pixel of the last picture (from its bottom left), within radius; null: none. As drawn: an estimated
+    /// track is found at its symbol. It is the real object, so do not hand the player its true place.
+    /// </summary>
+    public ObjectBase Pick(Vector2 pixel, float radius)
+    {
+        ObjectBase best = null;
+        float d2 = radius * radius;
+        foreach (var (obj, px, _) in Drawn)
+        {
+            if (obj == null || obj.IsDestroyed) continue;
+            float d = (px - pixel).sqrMagnitude;
+            if (d < d2) { d2 = d; best = obj; }
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// Everything drawn within radius of a pixel (from the bottom left), the nearest first; when that is nothing, whose label is there (EveryLabel).
+    /// </summary>
+    public void PickAll(Vector2 pixel, float radius, List<ObjectBase> into)
+    {
+        into.Clear();
+        _near.Clear();
+        foreach (var (obj, px, _) in Drawn)
+        {
+            if (obj == null || obj.IsDestroyed) continue;
+            float d = (px - pixel).sqrMagnitude;
+            if (d < radius * radius) _near.Add((d, obj));
+        }
+        _near.Sort((a, b) => a.d.CompareTo(b.d));
+        foreach (var (_, obj) in _near) into.Add(obj);
+        if (into.Count > 0 || Camera == null) return;
+        var p = new Vector2(pixel.x, Camera.pixelHeight - pixel.y);
+        // (the readable ones lie on top)
+        for (int pass = 0; pass < 2; pass++)
+            foreach (var (obj, at, free) in LabelAt)
+                if (free == (pass == 0) && obj != null && !obj.IsDestroyed && at.Contains(p) && !into.Contains(obj)) into.Add(obj);
+    }
+
+    private static readonly List<(float d, ObjectBase obj)> _near = new List<(float, ObjectBase)>();
+
+    /// <summary>
+    /// Selects an object as a click in the main view does, also one the game's own map has no entry for. False: the fair modes do not let the player know
+    /// where it is.
+    /// </summary>
+    public bool Select(ObjectBase o)
+    {
+        if (o == null || o.IsDestroyed || !Singleton<RenderPosition>.InstanceExists()) return false;
+        if (!Plugin.AllUnits && o._taskforce != Globals._playerTaskforce && Globals._playerTaskforce?.PlottingTable?.VehicleForObject(o) == null) return false;
+        Singleton<RenderPosition>.Instance.switchToObject(o, performSmoothMove: false);
+        return true;
+    }
+
+    /// <summary>Where the picture has an object (world); false when it is not in it.</summary>
+    public bool PlaceOf(ObjectBase o, out Vector3 at)
+    {
+        foreach (var d in Drawn) if (ReferenceEquals(d.obj, o)) { at = d.at; return true; }
+        at = default;
+        return false;
+    }
+
+    /// <summary>The height the game's map prints for a contact (world units above the sea); false when your side has never measured one.</summary>
+    public static bool KnownHeight(ObjectBase o, out float height) => Views.KnownHeight(o, out height);
+
+    /// <summary>The objects of the last picture and where they lie in it (world), for marks of your own.</summary>
+    public int Count => Drawn.Count;
+    public ObjectBase ObjectAt(int i) => Drawn[i].obj;
+    public Vector3 PlaceAt(int i) => Drawn[i].at;
+    /// <summary>Where it is in the picture (pixels from the bottom left).</summary>
+    public Vector2 PixelAt(int i) => Drawn[i].px;
+
+    /// <summary>How long an object's model is (world units; 0: none known). Ask now and then, not every frame for every object.</summary>
+    public static float LengthOf(ObjectBase o) => SensorView.Models.RadiusOf(o) * 2f;
+
+    /// <summary>A line of text at a pixel (from the top left) - from AfterWorld only.</summary>
+    public void Text(float x, float yFromTop, string text, Color colour) => TextGL.Add(x, yFromTop, text, colour);
+    public static float TextWidth(string text) => TextGL.Measure(text);
+}
+
+/// <summary>The cameras of addons (API 9) and which of them is being drawn right now.</summary>
+internal static class Views
+{
+    private static readonly List<SensorViewCameraView> _all = new List<SensorViewCameraView>();
+
+    /// <summary>The camera view being drawn; null while the main view draws.</summary>
+    internal static SensorViewCameraView Now;
+
+    internal static bool Any
+    {
+        get
+        {
+            if (!Plugin.Active) return false;
+            foreach (SensorViewCameraView v in _all) if (v.Active) return true;
+            return false;
+        }
+    }
+
+    /// <summary>A camera view is being drawn that shows map pieces (every one but the old top view, SensorViewCameraView.Plain).</summary>
+    internal static bool Map => Now != null && !Now.Plain;
+
+    /// <summary>The view being drawn is a map that keeps the fair modes' heights to itself (SensorViewCameraView.FlatContacts).</summary>
+    internal static bool Flat => Now != null && Now.FlatContacts && Plugin.Fair;
+
+    /// <summary>
+    /// The height the game's map prints for a contact (world units): Vehicle.Altitude, there once a sensor of your side has measured it and
+    /// kept after. False: never measured, the map prints 0 ft. Only what flies.
+    /// </summary>
+    internal static bool KnownHeight(ObjectBase o, out float height)
+    {
+        height = 0f;
+        if (o == null || !(o.IsAirUnit || o.isWeapon())) return false;
+        var a = Globals._playerTaskforce?.PlottingTable?.VehicleForObject(o)?.Altitude;
+        if (!a.HasValue) return false;
+        height = a.Value.Value.Estimate;
+        return height > 0.001f;
+    }
+
+    /// <summary>In such a view: another side's object that is not one of its contacts - nothing starts or ends on it.</summary>
+    internal static bool Unseen(ObjectBase o) => Flat && o != null && o._taskforce != Globals._playerTaskforce && !Runner.DrawnShift.ContainsKey(o);
+
+    internal static void Add(SensorViewCameraView v) { if (v != null && !_all.Contains(v)) _all.Add(v); }
+    internal static void Remove(SensorViewCameraView v) { _all.Remove(v); }
+
+    internal static void Collected()
+    {
+        for (int i = 0; i < _all.Count; i++)
+        {
+            SensorViewCameraView v = _all[i];
+            if (!v.Active) { if (v.Drawn.Count > 0) { v.Drawn.Clear(); v.Salvos.Clear(); } continue; }
+            try { v.OnCollected?.Invoke(); }
+            catch (Exception e) { Plugin.LogOnce("camera-view", e); }
+        }
+    }
+
+    internal static void Render(SensorViewCameraView v)
+    {
+        if (Now != null || v == null || !v.Active || v.Camera == null || !Plugin.Active) return;
+        Now = v;
+        try { v.Camera.Render(); }
+        finally { Now = null; }
+    }
+
+    internal static void Shift(Vector3 delta) { foreach (SensorViewCameraView v in _all) v.Salvos.Shift(delta); }
+
+    internal static void Forget() { foreach (SensorViewCameraView v in _all) { v.Drawn.Clear(); v.Salvos.Clear(); v.Field.Clear(); v.LabelAt.Clear(); } }
+
+    /// <summary>A view that shows every label is up: contacts get their one-line label as well.</summary>
+    internal static bool Every
+    {
+        get
+        {
+            foreach (SensorViewCameraView v in _all) if (v.Active && v.EveryLabel) return true;
+            return false;
+        }
+    }
+
+    /// <summary>How long a model is drawn at least in the view being drawn (pixels); 0 = true size.</summary>
+    internal static float Miniature(ObjectBase o) => Now == null ? 0f : Now.MiniatureOf != null ? Now.MiniatureOf(o) : o is WeaponBase ? Now.WeaponMiniaturePixels : Now.MiniaturePixels;
+}

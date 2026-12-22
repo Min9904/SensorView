@@ -14,7 +14,7 @@ namespace SensorView;
 /// only near the end (notes 199), so its beam shows when the dish has swung over.
 /// Aegis-type ships (a guiding array plus single-target dishes): the array (SPY-1, a mod's eu_AEGIS_BL*) draws no beam on targets - the
 /// user's call (2026-11-01, "hide the spy1"); with ExtendedGuidance it is only the datalink carrier and lights nothing. Its datalink
-/// line to the missile stays (Scene.UplinkStart).
+/// line to the missile stays (Scene.GuidanceStart).
 /// </summary>
 internal static partial class Scene
 {

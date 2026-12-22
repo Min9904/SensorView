@@ -49,6 +49,14 @@ internal static class DebugState
         internal Vector3 Pos;
     }
 
+    private struct SalvoSnap
+    {
+        internal string Name, Label;
+        internal int Count;
+        internal Vector2 Screen;
+        internal bool LabelPlaced;
+    }
+
     private sealed class ExtensionSnap
     {
         internal string Id, Name, Error, Refused;
@@ -73,6 +81,7 @@ internal static class DebugState
         internal readonly List<DrawnShape> ShapeList = new List<DrawnShape>();
         internal readonly List<ContactSnap> ContactList = new List<ContactSnap>();
         internal readonly List<MarkerSnap> MarkerList = new List<MarkerSnap>();
+        internal readonly List<SalvoSnap> MainSalvos = new List<SalvoSnap>();
         internal readonly List<string> NoteList = new List<string>();
         internal readonly List<ExtensionSnap> ExtensionList = new List<ExtensionSnap>();
         internal readonly List<FeatureSnap> FeatureList = new List<FeatureSnap>();
@@ -617,6 +626,8 @@ internal static class DebugState
         foreach (Runner.Marker m in Runner.Markers)
             s.MarkerList.Add(new MarkerSnap { Name = m.Name, Why = m.Why, Count = m.Count, Pos = m.Pos });
 
+        CaptureSalvos(SalvoGroups.Main, s.MainSalvos);
+
         foreach (var n in Scene.Notes) s.NoteList.Add(n.text);
 
         foreach (Extensions.Entry e in Extensions.All)
@@ -637,6 +648,30 @@ internal static class DebugState
 
         foreach (string e in Plugin.Errors) s.ErrorList.Add(e);
         return s;
+    }
+
+    private static void CaptureSalvos(SalvoGroups groups, List<SalvoSnap> dest)
+    {
+        foreach (SalvoGroups.Plot p in groups.Plots)
+        {
+            if (p.Count <= 1) continue;
+            dest.Add(new SalvoSnap { Name = p.Name, Label = Runner.Title(p.CountedLine.TrimStart(Runner.Inline)),
+                                    Count = p.Count, Screen = p.Screen, LabelPlaced = p.LabelPlaced });
+        }
+    }
+
+    private static void WriteSalvos(StringBuilder sb, List<SalvoSnap> salvos)
+    {
+        sb.Append('[');
+        for (int i = 0; i < salvos.Count; i++)
+        {
+            SalvoSnap s = salvos[i];
+            if (i > 0) sb.Append(", ");
+            sb.Append("{\"name\": ").Append(Q(s.Name)).Append(", \"count\": ").Append(s.Count)
+              .Append(", \"screen\": [").Append(Num(s.Screen.x)).Append(", ").Append(Num(s.Screen.y)).Append(']')
+              .Append(", \"label\": ").Append(Q(s.Label)).Append(", \"labelPlaced\": ").Append(B(s.LabelPlaced)).Append('}');
+        }
+        sb.Append(']');
     }
 
     private static void Write(Snapshot s, string name)
@@ -696,6 +731,10 @@ internal static class DebugState
                 + ", \"lines\": [" + string.Join(", ", lines) + "]}");
         }
         sb.Append("  \"contacts\": [").Append(string.Join(",\n    ", contacts)).Append("],\n");
+
+        sb.Append("  \"salvos\": {\"main\": ");
+        WriteSalvos(sb, s.MainSalvos);
+        sb.Append("},\n");
 
         var shapes = new List<string>(s.ShapeList.Count);
         foreach (DrawnShape sh in s.ShapeList)

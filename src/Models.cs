@@ -87,24 +87,36 @@ internal static class Models
             bool fairHull = Plugin.ContactEllipses.Value || Plugin.MapContacts.Value ? (c.Identified || !HideUnidentified()) : c.Identified;
             // an unidentified submarine never gets a hull in fair mode, whatever the Hide unidentified option (user 2026-10-29)
             if (!c.Identified && c.Domain == 2) fairHull = false;
+            // a map: its flat original shows an unidentified contact's symbol, its shape would name it
+            if (Views.Flat) fairHull = c.Identified;
             if (!(everything || c.Own || (Plugin.FairModels.Value && fairHull))) continue;
             // the type's own model settings (options menu: Ship / Air / Anti-surface / Anti-air / Etc)
             Cat cat = Cats.Of(c.Obj);
-            if (!Plugin.ModelsBy.On(cat)) continue;
+            if (!Views.Map && !Plugin.ModelsBy.On(cat)) continue;   // (a camera view has its own Models switch)
             float fade = (c.Live ? 1f : 0.5f) * (c.Place == 2 ? 0.5f : 1f) * (1f - c.Dim);   // lost track / place / dimmed
             float a = Mathf.Clamp01(Plugin.ModelOpacityBy.Get(cat)) * fade;
-            if (DrawOne(c.Obj, c.Pos, c.Color, a, camPos, fwd, wppScale, Plugin.ModelMinPixelsBy.Get(cat), Mathf.Max(0.1f, Plugin.ModelGlowBy.Get(cat)), cat, fade))
+            // fair modes: an identified track you spectate has its model where it really is - at the map's spot it jumps with every
+            // plot update (user 2026-12-17: "looks choppy"); its symbol and label stay at the map's spot. Strict: outsiders have no
+            // model, so only an ally or neutral is snapped
+            Vector3 at = !Views.Map && !everything && !c.Own && c.Identified && c.Obj == Runner.Spectated ? c.Obj.transform.position : c.Pos;
+            // a ship keeps its own height (only moved sideways to the map's spot): pinned to sea level, a sinking ship was pushed
+            // back up every frame (user 2026-12-17: "like superman trying to push ship down"); a ship's height gives nothing away
+            // (ground units too: their symbol sits at sea level, the model stays on its own ground rather than inside a hill)
+            if (c.Domain == 0) at.y = c.Obj.transform.position.y;
+            _level = Views.Flat && !c.Own;
+            if (DrawOne(c.Obj, at, c.Color, a, camPos, fwd, wppScale, Views.Map && Views.Now.ModelMinPixels > 0f ? Views.Now.ModelMinPixels : Plugin.ModelMinPixelsBy.Get(cat), Mathf.Max(0.1f, Plugin.ModelGlowBy.Get(cat) * M.StyleGain), cat, fade))
                 Drawn.Add(c.Obj);
+            _level = false;
         }
         // fair mode: anti-ship / land-attack missiles nobody tracks, close to the camera - the model alone (Runner.ModelOnly)
-        if (!everything)
+        if (!everything && !Views.Flat)
             foreach (var (obj, col) in Runner.ModelOnly)
                 if (obj != null && !obj.IsDestroyed)
                 {
                     Cat cat = Cats.Of(obj);
                     if (Plugin.ModelsBy.On(cat))
                         DrawOne(obj, obj.transform.position, col, Mathf.Clamp01(Plugin.ModelOpacityBy.Get(cat)), camPos, fwd, wppScale,
-                                Plugin.ModelMinPixelsBy.Get(cat), Mathf.Max(0.1f, Plugin.ModelGlowBy.Get(cat)), cat);
+                                Plugin.ModelMinPixelsBy.Get(cat), Mathf.Max(0.1f, Plugin.ModelGlowBy.Get(cat) * M.StyleGain), cat);
                 }
 
         DrawBodies(camPos, fwd, wppScale);
@@ -120,7 +132,7 @@ internal static class Models
     private const float GlowOpacity = 0.45f, GlowMinPixels = 3f;
 
     /// <summary>The units' model glow (the ship setting), so the gear glows like the rest.</summary>
-    private static float GlowGain() => Mathf.Max(0.1f, Plugin.ModelGlowBy.Get(new Cat(Kind.Ship, Role.Unit)));
+    private static float GlowGain() => Mathf.Max(0.1f, Plugin.ModelGlowBy.Get(new Cat(Kind.Ship, Role.Unit)) * M.StyleGain);
 
     private static readonly List<(GameObject go, Color col)> _bodiesNext = new List<(GameObject, Color)>(), _bodiesNow = new List<(GameObject, Color)>();
     private static readonly HashSet<GameObject> _bodiesDrawn = new HashSet<GameObject>();
@@ -130,18 +142,29 @@ internal static class Models
     /// next frame (its transform is read then, so it sits where it is).</summary>
     internal static void QueueBody(GameObject go, Color col)
     {
-        if (go != null && _bodiesNext.Count < 200) _bodiesNext.Add((go, col));
+        if (go == null || _bodiesNext.Count >= 200) return;
+        // (the top view window draws the scene too: one entry per body)
+        for (int i = 0; i < _bodiesNext.Count; i++) if (_bodiesNext[i].go == go) return;
+        _bodiesNext.Add((go, col));
     }
+
+    private static int _bodiesFrame = -1;
 
     /// <summary>The body was drawn as a model this frame: its end mark is left out (the label stays).</summary>
     internal static bool BodyDrawn(GameObject go) => go != null && _bodiesDrawn.Contains(go);
 
     private static void DrawBodies(Vector3 camPos, Vector3 fwd, float wppScale)
     {
+        _minPart = 0f;
         _bodiesDrawn.Clear();
-        _bodiesNow.Clear();
-        _bodiesNow.AddRange(_bodiesNext);
-        _bodiesNext.Clear();
+        // the queue moves on once a frame, not once a draw: with the top view window both cameras draw the same bodies
+        if (_bodiesFrame != Time.frameCount)
+        {
+            _bodiesFrame = Time.frameCount;
+            _bodiesNow.Clear();
+            _bodiesNow.AddRange(_bodiesNext);
+            _bodiesNext.Clear();
+        }
         if (_material == null) return;
         float gain = GlowGain();
         foreach (var (go, col) in _bodiesNow)
@@ -193,28 +216,54 @@ internal static class Models
         float depth = Vector3.Dot(p - camPos, fwd);
         if (depth <= 0.001f) return false;
         // a unit last seen far too small to draw is looked at again only once a second or so
-        if (_caches.TryGetValue(obj, out Cache old) && old.Radius * 2f / (wppScale * depth) < minPixels * 0.5f
+        float mini = Views.Miniature(obj);
+        if (mini <= 0f && _caches.TryGetValue(obj, out Cache old) && old.Radius * 2f / (wppScale * depth) < minPixels * 0.5f
             && Time.frameCount - old.Frame <= 60) return false;
         Cache cache = Get(obj);
         if (cache.Filters.Count == 0) return false;
         float pixels = cache.Radius * 2f / (wppScale * depth);
-        if (pixels < minPixels) return false;
+        _minPart = 0f;
+        if (mini > pixels && pixels > 0f)
+        {
+            // a camera view's miniature: scaled up round its own place; parts that would be under about 1.5 pixels are left out (a ship has
+            // a hundred of them)
+            float grow = mini / pixels;
+            _minPart = 1.5f * wppScale * depth / grow;
+            move = Matrix4x4.Translate(p) * Matrix4x4.Scale(new Vector3(grow, grow, grow)) * Level(obj) * Matrix4x4.Translate(-obj.transform.position);
+            shifted = true;
+            pixels = mini;
+        }
+        else if (_level)
+        {
+            move = Matrix4x4.Translate(p) * Level(obj) * Matrix4x4.Translate(-obj.transform.position);
+            shifted = true;
+        }
+        if (mini <= 0f && pixels < minPixels) return false;
         // solid = the model opacity setting is ignored, the lost-track fade still applies (bug list 2026-11-12 #25)
         if (!seeThrough && obj is WeaponBase && LookSettings.MunitionsOpaque.Of(Cats.Of(obj))) a = fade;   // a munition is drawn solid, whatever the model opacity
+        if (Views.Map) a = fade;   // (a map piece is solid)
         float shown = a;
         if (Plugin.AircraftSolid.Value && obj.IsAirUnit && !(obj is WeaponBase)) a = fade;   // aircraft solid, only their glass see-through (user 2026-11-09)
         // front surface only: lay the model's depth down first, then its colour only where it is the nearest surface - still
         // see-through, but decks and inner parts no longer stack into a bright blob (user 2026-11-02)
-        if (ShadeMode() == 3)
+        int mode = ShadeMode();
+        if (mode == 3)
         {
             // game lighting: the body goes into the camera's own render pass (submitted in OnPreCull); here only the extras below
             if (_preCull) { SubmitLit(cache, shifted, move, color, a); return true; }
         }
-        else if (Plugin.FrontOnlyBy.On(cat) && FrontMaterials())
+        else if (mode == 0)
         {
-            int mode = ShadeMode();
+            bool front = (Views.Map || Plugin.FrontOnlyBy.On(cat)) && FrontMaterials();
+            DrawFlatSurface((cache, shifted), move, DrawLiveSurface, front, color, a, gain);
+            _wroteDepth |= front;
+        }
+        else if ((Views.Map || Plugin.FrontOnlyBy.On(cat)) && FrontMaterials())
+        {
             _depthMat.SetPass(0);
             if (mode == 1) DepthShaded(cache, shifted, move);
+            // (an addon's camera may stand very far off: the depth lies half a pixel behind the surface there, or rounding speckles it)
+            else if (Views.Map) DrawParts(cache, true, Matrix4x4.Translate(fwd * (0.5f * wppScale * depth)) * move);
             else DrawParts(cache, shifted, move);
             var flat = new Color(color.r * gain * a, color.g * gain * a, color.b * gain * a, a);   // premultiplied, as Sprites/Default
             if (mode == 2) { GpuShade.Begin(color, a, _cam); DrawParts(cache, shifted, move); }
@@ -229,7 +278,6 @@ internal static class Models
         }
         else
         {
-            int mode = ShadeMode();
             var flat = new Color(color.r * gain, color.g * gain, color.b * gain, a);
             if (mode == 2) { GpuShade.Begin(color, a, _cam); DrawParts(cache, shifted, move); }
             else if (mode == 1) DrawShaded(cache, shifted, move, color, _material, new Color(1f, 1f, 1f, a), flat);
@@ -256,8 +304,9 @@ internal static class Models
                 if (cache.Carried.Count > 0) EdgeList(cache.Carried, shifted, move);
             }
         }
-        // pilots: near-black figures, depth-tested so only the part the cockpit opening shows is seen
-        if (cache.Pilots.Count > 0)
+        // pilots: near-black figures, depth-tested so only the part the cockpit opening shows is seen (game lighting: submitted with
+        // their own textures in SubmitLit instead)
+        if (cache.Pilots.Count > 0 && ShadeMode() != 3)
         {
             if (FrontMaterials())
             {
@@ -271,8 +320,9 @@ internal static class Models
             }
             DrawList(cache.Pilots, shifted, move);
         }
-        // glass: a dark see-through tint over the body (as in game: canopies and windshields you can see into)
-        if (cache.Glass.Count > 0)
+        // glass: a dark see-through tint over the body (as in game: canopies and windshields you can see into); game lighting:
+        // submitted with the body instead (SubmitGlass)
+        if (cache.Glass.Count > 0 && ShadeMode() != 3)
         {
             _material.color = new Color(0.10f + color.r * 0.15f, 0.14f + color.g * 0.15f, 0.18f + color.b * 0.15f, 0.45f * Mathf.Min(1f, shown / 0.3f));
             _material.SetPass(0);
@@ -317,6 +367,8 @@ internal static class Models
     /// </summary>
     private static int ShadeMode()
     {
+        // an addon's camera: shaded on the graphics card, else plain (game lighting goes to the main camera only)
+        if (Views.Map) return _cam != null && GpuShade.Ready ? 2 : 0;
         if (!ModelShade.On || _cam == null) return 0;
         if (GameLit) return 3;
         if (Plugin.ShadeOnGpu.Value && GpuShade.Ready) return 2;
@@ -457,6 +509,55 @@ internal static class Models
         bool shadows = Plugin.ShadeGameShadows.Value, detail = Plugin.ShadeGameDetail.Value;
         SubmitList(cache.Filters, shifted, move, mats, col, shadows, detail);
         if (cache.Carried.Count > 0) SubmitList(cache.Carried, shifted, move, mats, col, shadows, detail);
+        if (cache.Pilots.Count > 0) SubmitPilots(cache.Pilots, shifted, move, shadows);
+        if (cache.Glass.Count > 0) SubmitGlass(cache.Glass, shifted, move, color, a);
+    }
+
+    /// <summary>
+    /// Game lighting: canopy glass in the camera pass too, as the game's see-through Standard (fade) with the dark tint the flat pass
+    /// used - depth-tested against the body there (drawn after the pass it showed through the body; user 2026-12-17).
+    /// </summary>
+    private static void SubmitGlass(List<MeshFilter> list, bool shifted, Matrix4x4 move, Color color, float shown)
+    {
+        var tint = new Color(0.10f + color.r * 0.15f, 0.14f + color.g * 0.15f, 0.18f + color.b * 0.15f, 0.45f * Mathf.Min(1f, shown / 0.3f));
+        for (int k = 0; k < list.Count; k++)
+        {
+            MeshFilter mf = list[k];
+            if (mf == null || !mf.gameObject.activeInHierarchy || mf.sharedMesh == null) continue;
+            Matrix4x4 local = mf.transform.localToWorldMatrix;
+            Matrix4x4 m = shifted ? move * local : local;
+            Mesh mesh = mf.sharedMesh;
+            for (int s = 0; s < Mathf.Max(1, mesh.subMeshCount); s++)
+            {
+                _litProps.Clear();
+                _litProps.SetColor(ColorId, tint);
+                Graphics.DrawMesh(mesh, m, _litFade[0], _litLayer, _cam, s, _litProps, ShadowCastingMode.Off, false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Game lighting: aircrew with their own game materials (full texture, lit by the game's sun and sky), in the same camera pass as the
+    /// body - so the solid body hides them and they show only through the canopy glass (user 2026-12-17; were near-black figures).
+    /// </summary>
+    private static void SubmitPilots(List<MeshFilter> list, bool shifted, Matrix4x4 move, bool shadows)
+    {
+        ShadowCastingMode cast = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+        for (int k = 0; k < list.Count; k++)
+        {
+            MeshFilter mf = list[k];
+            if (mf == null || !mf.gameObject.activeInHierarchy || mf.sharedMesh == null) continue;
+            Material[] own = PartMaterials(mf);
+            if (own.Length == 0) continue;
+            Matrix4x4 local = mf.transform.localToWorldMatrix;
+            Matrix4x4 m = shifted ? move * local : local;
+            Mesh mesh = mf.sharedMesh;
+            for (int s = 0; s < Mathf.Max(1, mesh.subMeshCount); s++)
+            {
+                Material mat = own[Mathf.Min(s, own.Length - 1)];
+                if (mat != null) Graphics.DrawMesh(mesh, m, mat, _litLayer, _cam, s, null, cast, shadows);
+            }
+        }
     }
 
     private static void SubmitList(List<MeshFilter> list, bool shifted, Matrix4x4 move, Material[] mats, Color col, bool shadows, bool detail)
@@ -531,6 +632,63 @@ internal static class Models
         if (cache.Carried.Count > 0) DrawList(cache.Carried, shifted, move);
     }
 
+    private static void DrawLiveSurface((Cache cache, bool shifted) surface, Matrix4x4 move) =>
+        DrawParts(surface.cache, surface.shifted, move);
+
+    private static void DrawFlatSurface<T>(T parts, Matrix4x4 at, Action<T, Matrix4x4> draw, bool front, Color color, float a, float gain)
+    {
+        if (front)
+        {
+            _depthMat.SetPass(0);
+            draw(parts, at);
+        }
+        Material mat = front ? _frontMat : _material;
+        float tint = front ? gain * a : gain;
+        mat.color = new Color(color.r * tint, color.g * tint, color.b * tint, a);
+        mat.SetPass(0);
+        draw(parts, at);
+    }
+
+    /// <summary>The live flat model passes on a preview model. Immediate GL keeps both passes in the preview's matrices.</summary>
+    internal static void DrawSurfacePreview(List<(Mesh mesh, Matrix4x4 local)> parts, Matrix4x4 at, bool frontOnly,
+                                            Color color, float a, float gain)
+    {
+        if (_material == null) return;
+        DrawFlatSurface(parts, at, DrawSurfaceTriangles, frontOnly && FrontMaterials(), color, a, gain);
+    }
+
+    private static void DrawSurfaceTriangles(List<(Mesh mesh, Matrix4x4 local)> parts, Matrix4x4 at)
+    {
+        GL.Begin(GL.TRIANGLES);
+        try
+        {
+            GL.Color(Color.white);
+            foreach (var (mesh, local) in parts)
+            {
+                if (!MeshReader.Get(mesh, out MeshReader.Data data) || data.Verts == null || data.Tris == null) continue;
+                Matrix4x4 m = at * local;
+                foreach (int i in data.Tris) GL.Vertex(m.MultiplyPoint3x4(data.Verts[i]));
+            }
+        }
+        finally { GL.End(); }
+    }
+
+    /// <summary>The model being drawn keeps its course only: no pitch, no bank (a map that must not tell a climb from a dive, Views.Flat).</summary>
+    private static bool _level;
+
+    private static Matrix4x4 Level(ObjectBase obj)
+    {
+        if (!_level) return Matrix4x4.identity;
+        Quaternion q = obj.transform.rotation;
+        Vector3 ahead = q * Vector3.forward;
+        ahead.y = 0f;
+        if (ahead.sqrMagnitude < 1e-6f) return Matrix4x4.identity;
+        return Matrix4x4.Rotate(Quaternion.LookRotation(ahead, Vector3.up) * Quaternion.Inverse(q));
+    }
+
+    /// <summary>Parts with a radius under this (world units, true size) are left out of a miniature; 0 = all are drawn.</summary>
+    private static float _minPart;
+
     private static void DrawList(List<MeshFilter> list, bool shifted, Matrix4x4 move)
     {
         for (int k = 0; k < list.Count; k++)
@@ -540,6 +698,7 @@ internal static class Models
             Mesh mesh = mf.sharedMesh;
             if (mesh == null) continue;
             Matrix4x4 local = mf.transform.localToWorldMatrix;
+            if (_minPart > 0f && local.MultiplyVector(mesh.bounds.extents).magnitude < _minPart) continue;
             Matrix4x4 m = shifted ? move * local : local;
             // every material slot: a part made of several (Resolute's hull plating: accent, deck ...) drew only its first one
             int subs = mesh.subMeshCount;
@@ -773,6 +932,9 @@ internal static class Models
         return cache.HasNose ? cache.LocalMax.y - cache.LocalMin.y : cache.Radius;
     }
 
+    internal static float MiddleSize(Vector3 size) =>
+        Mathf.Max(Mathf.Min(size.x, size.y), Mathf.Min(Mathf.Max(size.x, size.y), size.z));
+
     /// <summary>The model's width (the middle of its three sizes: a weapon's body or fin span, not its length), in world units.</summary>
     internal static float WidthOf(ObjectBase obj)
     {
@@ -907,6 +1069,10 @@ internal static class Models
             if (child is WeaponBase cw && cw._launchTime <= 0.0 && !Runner.IsCountermeasureType(cw)) { _carriedRoots.Add(child.transform); _carriedWeapons.Add(cw); AddWeaponFlames(cw); }
             else _towRoots.Add(child.transform);
         }
+        bool skipGroundPlates = Plugin.ModelSkipGroundPlates.Value && obj is LandUnit land && !land._isMobile
+                                && obp is LandUnitParameters lp && lp._landUnitSubType is not (
+                                    LandUnitParameters.LandUnitSubType.MobileUnit or LandUnitParameters.LandUnitSubType.Bridge
+                                    or LandUnitParameters.LandUnitSubType.OilRig);
         bool any = false;
         Bounds bounds = default;
         int noMesh = 0, noRenderer = 0, off = 0, shadowOnly = 0, crew = 0, multi = 0;
@@ -944,6 +1110,7 @@ internal static class Models
             if (mf.sharedMesh.subMeshCount > 1) multi++;
             if (outside && _outsideNames.Count < 12) _outsideNames.Add(mf.name);
             if (UnderFlame(mf.transform)) continue;
+            if (skipGroundPlates && IsGroundPlate(mf, pb, obj.transform.position.y)) continue;
             // glass (canopies, windshields, windows): see-through after the body, not part of the solid model
             if (IsGlass(mf, mr)) { cache.Glass.Add(mf); continue; }
             // railings, nets, hull numbers: flat cards the game cuts out with a texture - drawn solid they are panels (user
@@ -980,13 +1147,31 @@ internal static class Models
         if (cache.HasNose)
         {
             Vector3 size = max - min;
-            float a = size.x, b = size.y, c = size.z;
-            float mid = Mathf.Max(Mathf.Min(a, b), Mathf.Min(Mathf.Max(a, b), c));
-            cache.HalfWidth = mid * 0.5f;
-            cache.Length = Mathf.Max(a, Mathf.Max(b, c));
+            cache.HalfWidth = MiddleSize(size) * 0.5f;
+            cache.Length = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
             cache.SternLocal = new Vector3((min.x + max.x) * 0.5f, Mathf.Lerp(min.y, max.y, 0.2f), min.z);
         }
         _scratch.Clear();
+    }
+
+    /// <summary>A site footprint is a broad, ground-level sheet with terrain materials on every submesh.</summary>
+    private static bool IsGroundPlate(MeshFilter mf, Bounds bounds, float groundY)
+    {
+        const float minWidth = 50f / Runner.MetersPerUnit;
+        const float maxThickness = 1f / Runner.MetersPerUnit;
+        const float maxHeightAboveBase = 3f / Runner.MetersPerUnit;
+        if (Mathf.Min(bounds.size.x, bounds.size.z) < minWidth || bounds.size.y > maxThickness
+            || Mathf.Abs(bounds.center.y - groundY) > maxHeightAboveBase) return false;
+
+        Material[] materials = PartMaterials(mf);
+        if (materials.Length == 0) return false;
+        foreach (Material mat in materials)
+        {
+            if (mat == null) return false;
+            if (mat.shader != null && mat.shader.name.IndexOf("/Terrain/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            if (mat.name.IndexOf("decal", StringComparison.OrdinalIgnoreCase) < 0) return false;
+        }
+        return true;
     }
 
     // once per unit type (to find why a mod's model draws incomplete): parts drawn, skipped by reason, and what lies outside the model root

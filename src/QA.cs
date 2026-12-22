@@ -592,6 +592,15 @@ internal sealed class QA : MonoBehaviour
                     SetCompression(tc);
                     Log($"      compression {tc}");
                     break;
+                case "menu":
+                {
+                    // the options menu: "menu off", or "menu <tab> [| block [| gear [| page]]]" ("*" = every gear of the tab)
+                    string rest = action.Substring(4).Trim();
+                    if (rest.Equals("off", StringComparison.OrdinalIgnoreCase)) { OptionsMenu.Close(); Log("      menu closed"); break; }
+                    string[] m = rest.Split('|').Select(x => x.Trim()).ToArray();
+                    Log("      menu: " + OptionsMenu.ShowFor(m[0], m.Length > 1 ? m[1] : null, m.Length > 2 ? m[2] : null, m.Length > 3 ? m[3] : null));
+                    break;
+                }
                 case "shot":
                     Shot(w.Length > 1 ? w[1] : "shot");
                     break;
@@ -655,8 +664,12 @@ internal sealed class QA : MonoBehaviour
 
     private static void SetConfig(string field, string value)
     {
-        var f = typeof(Plugin).GetField(field, AccessTools.all);
-        if (!(f?.GetValue(null) is ConfigEntryBase entry))
+        // a Plugin setting, a menu setting (M: "M.Links"), or any other as Section.Key ("Seekers.ActiveTracking")
+        var entry = (field.StartsWith("M.") ? typeof(M).GetField(field.Substring(2), AccessTools.all) : typeof(Plugin).GetField(field, AccessTools.all))?.GetValue(null) as ConfigEntryBase;
+        if (entry == null && field.IndexOf('.') > 0 && Plugin.Cfg != null)
+            foreach (var kv in Plugin.Cfg)
+                if ((kv.Key.Section + "." + kv.Key.Key).Equals(field, StringComparison.OrdinalIgnoreCase)) entry = kv.Value;
+        if (entry == null)
         {
             Log($"      set: no config entry '{field}'");
             return;

@@ -22,7 +22,7 @@ internal static class Plugin
 
     internal static ConfigEntry<bool> Enabled, ShowButton, StartOn, HybridView, ShowLabels, ShowGrid, ShowVelocity, ShowDropLines, SeabedColumns, ShowOwnUnits;
     internal static ConfigEntry<float> PrecisionMarginNm, FreezeAboveNm;
-    internal static ConfigEntry<bool> ContactEllipses, MapContacts;
+    internal static ConfigEntry<bool> ContactEllipses, MapContacts, SteadyContacts;
     internal static ConfigEntry<float> LostFadeSeconds;
     internal static ConfigEntry<bool> GameEffectsOverlay;
     internal static ConfigEntry<bool> GameLookEffects, GameLookJets, GameLookCountermeasures;   // the game's effects, tinted (GameFx.cs)
@@ -30,7 +30,9 @@ internal static class Plugin
     internal static ConfigEntry<bool> CompatGuidedShells, CompatMetricUnits;   // [Compat] built-in support for other mods
     internal static ConfigEntry<bool> ShowExtensions, HorizonLimit, ShowBeams, ShowRadial, ShowWeaponData, ShowAir, ShowSurface, ShowSub, ShowGround;
     internal static ConfigEntry<bool> ShowFriendly, ShowNeutral, ShowHostile, ShowUnknown, ShowOwnWeapons, ShowOtherWeapons, ShowWeaponsAtUs;
-    internal static ConfigEntry<bool> HideOverlappingLabels, ShowTrails, FullMode, CiwsGameTracers, CiwsRadarBeams;
+    internal static ConfigEntry<bool> HideOverlappingLabels, EveryLabel, ShowTrails, FullMode, CiwsGameTracers, CiwsRadarBeams;
+    internal static ConfigEntry<bool> GroupSalvos;
+    internal static ConfigEntry<float> SalvoRadiusPixels;
     // the ships' gear, split out of Jammers (BeamsBy) and Towed arrays (TowedBy) - menu layout editor v4, ships only
     internal static ConfigEntry<bool> ShipMad, ShipVds, ShipTowedDecoys, ShipTowCables;
     internal static ConfigEntry<float> TrailSeconds;
@@ -44,7 +46,7 @@ internal static class Plugin
     internal static ConfigEntry<bool> ButtonCollapsed;
     internal static ConfigEntry<bool> CarriedMunitions, SeaSkimmerCut;
     internal static ConfigEntry<float> SeaSkimmerEndHeightM, SeaSkimmerStartPercent;
-    internal static ConfigEntry<string> MenuFolds, MenuSyncs;
+    internal static ConfigEntry<string> MenuFolds;
     internal static ConfigEntry<float> MenuScale, MenuX, MenuY;
     /// <summary>SensorView.cfg (the options menu lists, resets and saves presets of its entries).</summary>
     internal static ConfigFile Cfg;
@@ -62,14 +64,14 @@ internal static class Plugin
     /// </summary>
     internal static bool Strict => Visibility.Value == VisibilityMode.Strict;
 
-    /// <summary>The mode to go back to when the game's Hide Unidentified In 3D is turned off again (Runner.FollowHideOption).</summary>
+    /// <summary>The game's Hide Unidentified In 3D before Strict was chosen: "on" / "off", "" outside Strict (Runner.FollowHideOption).</summary>
     internal static ConfigEntry<string> StrictReturn;
 
     /// <summary>"Full mode" on: none of the focus-only limits (routes, links, cavitation, seabed columns, wakes, destroyed units fading);
     /// separate from Show all units - in fair mode the fair rule still decides what may be seen.</summary>
     /// <summary>Everything the old Full mode lifted is on (every route / link / sea bed column, every wake, all cavitation, wrecks
     /// kept) - for the QA log and the extension API; Full mode itself became those switches (user 2026-11-02).</summary>
-    internal static bool Full => AllRoutesBy != null && AllRoutesBy.All && AllLinksBy.All && AllSeabedBy.All && AllWakes.Value && AllCavitation.Value && KeepDestroyed.Value;
+    internal static bool Full => AllRoutesBy != null && AllRoutesBy.All && AllLinksBy.All && AllSeabedBy.All && AllCavitation.Value && KeepDestroyed.Value;
 
     // per-type copies of the shared switches (options menu tabs Ship / Air / Anti-surface / Anti-air / Etc, user 2026-11-02)
     internal static PerCat<bool> CountermeasuresBy, TowedBy;
@@ -80,9 +82,15 @@ internal static class Plugin
     internal static PerCat<bool> LabelsBy, ModelsBy, FrontOnlyBy, HideSymbolBy, TrailsBy, BeamsBy, DropLinesBy, SeabedBy, SearchConesBy,
         TrackingConesBy, RoutesBy, EndMarkersBy, WeaponDataBy, WeaponStatesBy, RoundsBy, ExplosionsBy, SplashesBy, AllRoutesBy, AllLinksBy, AllSeabedBy;
     internal static PerCat<float> ModelOpacityBy, ModelGlowBy, ModelMinPixelsBy;
-    internal static ConfigEntry<bool> AllWakes, AllCavitation, KeepDestroyed, PerTypeMigrated;
+    internal static ConfigEntry<bool> AllCavitation, KeepDestroyed, PerTypeMigrated;
     internal static ConfigEntry<float> WeaponTrailSeconds;
     internal static ConfigEntry<int> PerTypeLayout;
+    internal static ConfigEntry<float> FillLayerCap;
+    // the old top view window (TopView.cs), back for comparison with the mod Sensor View Map
+    internal enum ScreenCorner { TopLeft, TopRight, BottomLeft, BottomRight }
+    internal static ConfigEntry<float> TopViewRangeNm, TopViewSize, TopViewX, TopViewY, TopViewEveryFrames;
+    internal static ConfigEntry<bool> TopViewEnabled, TopViewWindow, TopViewMinimap;
+    internal static ConfigEntry<ScreenCorner> TopViewCorner;
 
     /// <summary>
     /// The horizon limit: a switch of "Show all units, enemy" (Mode tab, listed only while that is on; back on whenever it is turned
@@ -108,7 +116,7 @@ internal static class Plugin
     internal static ConfigEntry<float> ModelOpacity, ModelGlow, ModelMinPixels;
     internal static ConfigEntry<bool> ModelFrontOnly;
     // model shading (to-do 58, option 2; defaults = the user's pick in the shading demo 2026-11-09)
-    internal static ConfigEntry<bool> ModelShading, ModelSkipCutouts, AircraftSolid, ShadeOnGpu, ShadeGameLighting, ShadeGameShadows, ShadeGameDetail;
+    internal static ConfigEntry<bool> ModelShading, ModelSkipCutouts, ModelSkipGroundPlates, AircraftSolid, ShadeOnGpu, ShadeGameLighting, ShadeGameShadows, ShadeGameDetail;
     internal static ConfigEntry<float> ShadeGameSmoothness, ShadeGameMetallic;
     internal enum ShadeFallbackMode { CpuShading, Flat }
     internal enum TerrainLookMode { Topographic, Shaded, Classic }
@@ -223,7 +231,6 @@ internal static class Plugin
         ShipTowedDecoys = config.Bind("Ship", "TowedDecoys", true, "A ship's towed torpedo decoys (Nixie-type), split out of the ship's towed gear switch.");
         ShipTowCables = config.Bind("Ship", "TowCables", true, "The tow cables of a ship's arrays, VDS and decoys (off: only their ends are drawn).");
         LookSettings.Bind(config, weapons);   // the Etc look settings' per-section copies (layout 6)
-        AllWakes = config.Bind("Ship", "WakesForAll", false, "Every ship's wake, not only those wake-homing torpedoes go for (was Full mode).");
         AllCavitation = config.Bind("Submarine", "CavitationForAll", false, "Cavitation of every unit at any range, not only near the followed / selected one (was Full mode).");
         KeepDestroyed = config.Bind("Etc", "KeepDestroyedUnits", false, "Destroyed units stay until the game removes them, ignoring DestroyedSeconds (was Full mode).");
         PerTypeMigrated = config.Bind("General", "PerTypeMigrated", false, "Internal: the shared switches were copied into the [Ship] / [Air] / [Etc] settings once.");
@@ -289,6 +296,7 @@ internal static class Plugin
             try { config.Save(); } catch (Exception e) { LogOnce("migrate-save-5", e); }
         }
         if (PerTypeLayout.Value < 6) MigrateMenuLayout4(config);
+        M.Bind(config);   // the simple menu's own entries, pushed into the settings above
     }
 
     /// <summary>
@@ -361,7 +369,7 @@ internal static class Plugin
         Seed(ModelOpacityBy);
         Seed(ModelGlowBy);
         Seed(ModelMinPixelsBy);
-        if (!PerTypeMigrated.Value && FullMode.Value) { AllWakes.Value = true; AllCavitation.Value = true; KeepDestroyed.Value = true; }
+        if (!PerTypeMigrated.Value && FullMode.Value) { AllCavitation.Value = true; KeepDestroyed.Value = true; }
         // the first build's [AntiAir] / [AntiSurface] sections and [Ship] CavitationForAll / DropLines / SeabedColumns(ForAll) are gone
         // (the submarine has those now): drop them from the file
         if (orphans != null)
@@ -389,8 +397,19 @@ internal static class Plugin
         if (_initialized) return;
         _initialized = true;
         var config = new ConfigFile(SettingsFile(Entry.Guid + ".cfg", ConfigFileName), true);
-        config.SaveOnConfigSet = true;   // every change in the options menu is written to SensorView.cfg at once, so it is kept across missions and restarts
+        // registering a setting writes the whole file while this is on: 850+ times, 6.5 s of every game start. Written once at the end instead
+        config.SaveOnConfigSet = false;
         Cfg = config;
+        try { Init(config); }
+        finally
+        {
+            config.SaveOnConfigSet = true;   // every change in the options menu is written to SensorView.cfg at once, so it is kept across missions and restarts
+            try { config.Save(); } catch (Exception e) { LogOnce("settings-save", e); }
+        }
+    }
+
+    private static void Init(ConfigFile config)
+    {
         Extensions.Register("SensorView.Rules", new Rules());   // [Rule:...] sections of SensorViewExceptions.ini
         Extensions.Register("SensorView.Guidance", new GuidanceRules());   // [Guidance:...] sections (extension API 5)
         // Sensor View's own features built as modules (to-do 74 stage 5)
@@ -410,7 +429,7 @@ internal static class Plugin
         ButtonOffsetX = config.Bind("General", "ButtonOffsetX", 0f, "Move the button in from the right edge, in pixels (+ = further left). Dragging the main button sets this and ButtonOffsetY.");
         ButtonOffsetY = config.Bind("General", "ButtonOffsetY", 69f,
             "Move the button down, in pixels from the top edge (69 = below the game's time-compression buttons).");
-        MenuTab = config.Bind("General", "MenuTabName", "Surface", "The options menu tab last open (by name).");
+        MenuTab = config.Bind("General", "MenuTabName", "Tactical view", "The options menu tab last open (by name).");
         ShowSurvivors = config.Bind("Misc", "ShowSurvivors", true, "Life rafts (downed aircrew, ships' survivors) and ejected pilots coming down.");
         SeaSkimmerCut = config.Bind("Display", "SeaSkimmerCut", true,
             "A sea-skimming anti-ship missile's search cone is drawn as what its seeker looks down on, projected from the seeker: under a " +
@@ -420,7 +439,6 @@ internal static class Plugin
         SeaSkimmerEndHeightM = config.Bind("Display", "SeaSkimmerEndHeightM", 75f, "End height: the strip's height above the sea at the seeker range, in metres (75 reaches the top of the tallest ships; the menu shows it in feet).");
         CarriedMunitions = config.Bind("Display", "CarriedMunitions", true,
             "Unit models include the munitions still on them (missiles and bombs on an aircraft's pylons, a launcher's loaded rounds).");
-        MenuSyncs = config.Bind("General", "MenuSyncs", "", "Options menu syncs: headings of different sections whose shared settings follow each other (section|section|heading;...).");
         MenuFolds = config.Bind("General", "MenuFolds", "", "Options menu sections opened / folded away by hand (key=1 open, key=0 folded).");
         ButtonCollapsed = config.Bind("General", "ButtonCollapsed", false,
             "The small button folded away to one arrow at the screen edge (click the arrow to bring it back).");
@@ -468,19 +486,23 @@ internal static class Plugin
         SymbolLineOpacity = config.Bind("Display", "SymbolLineOpacity", 0.6f,
             "Opacity of the track symbol outlines (0-1). They are 1 pixel lines; lower makes them look thinner and less bold. Selection brackets are not affected.");
         Style.Init();
-        Visibility = config.Bind("Visibility", "Mode", VisibilityMode.Everything,
+        Visibility = config.Bind("Visibility", "Mode", VisibilityMode.PlayerTracks,
             "Everything = every unit and weapon in the mission at its true position (like War Thunder's sensor view). " +
             "PlayerTracks = fair play: only what your own side's plotting table has tracked, at the position your sensors estimate " +
             "(identified class names only once identified; beams only for your own units). " +
             "Strict = strict fair: no more than the game's own map and 3D view show - your own units keep everything, identified allies " +
-            "and neutrals the fair rules, every other contact is only its name at the map's position. The game's Hide Unidentified In 3D " +
-            "switches to Strict while it is on (and back when it is turned off).");
+            "and neutrals the fair rules, every other contact is only its name at the map's position. Choosing Strict turns the game's " +
+            "Hide Unidentified In 3D on; leaving it puts that option back as it was (StrictReturn).");
         StrictReturn = config.Bind("Visibility", "StrictReturn", "",
-            "Set by Sensor View: the mode it was in when the game's Hide Unidentified In 3D switched it to Strict (empty = Fair).");
+            "Set by Sensor View: whether the game's Hide Unidentified In 3D was on or off when Strict was chosen (on / off; empty = not in " +
+            "Strict). Leaving Strict puts the option back to it.");
         MapContacts = config.Bind("Visibility", "MapContacts", true,
             "Fair mode: identified tracks and tracks with a precise fix (radar / visual) are drawn where they really are; an unidentified track whose " +
             "position is only estimated is drawn with a DASHED symbol at the map's position (moves when the minimap does), as military symbols mark a " +
             "suspected position; a lost (faded) track stays dashed at its last known spot and fades out over LostFadeSeconds.");
+        SteadyContacts = config.Bind("Visibility", "SteadyContacts", true,
+            "Fair and Strict: a contact with a fix (radar, visual) moves every frame, on maps with its measured height too. Off: it is carried on " +
+            "from one update of the game's map to the next. Contacts without a fixed place (ESM, sonar bearings) follow the game's map either way.");
         LostFadeSeconds = config.Bind("Visibility", "LostFadeSeconds", 120f,
             "Fair mode with MapContacts: game seconds a lost (faded) track takes to fade out at its last known position.");
         ContactEllipses = config.Bind("Visibility", "ContactEllipses", false,
@@ -494,7 +516,7 @@ internal static class Plugin
             "Fair mode: a track whose error ellipse is larger than this (nm) is held where it was last drawn, dimmed, with no ellipse.");
 
         HorizonLimit = config.Bind("Visibility", "HorizonLimit", true,
-            "With Show all units, enemy on (Mode tab; listed only then): off = contacts beyond the camera's horizon are drawn too. " +
+            "With Mode = Cheat (General tab; listed only then): off = contacts beyond the camera's horizon are drawn too. " +
             "Set back to on whenever Show all units is turned off; never applied in fair mode.");
         DrawDistanceNm = config.Bind("Visibility", "DrawDistanceNm", 0f,
             "Sensor view: draw contacts, weapons, rounds, explosions and end markers only up to this distance from the camera (nm), in " +
@@ -520,8 +542,16 @@ internal static class Plugin
         ShowOtherWeapons = config.Bind("Filters", "OtherWeapons", true, "Show other sides' weapons that are not aimed at your side (and their countermeasures).");
         ShowWeaponsAtUs = config.Bind("Filters", "WeaponsAimedAtUs", true, "Show other sides' weapons aimed (commanded or locked) at one of your units or weapons.");
         ShowCountermeasures = config.Bind("Display", "Countermeasures", true, "NO LONGER READ (2026-11-03): seeded [Ship/Submarine/Air.Countermeasures] Countermeasures once.");
+        EveryLabel = config.Bind("Display", "EveryLabel", false,
+            "Main view: no label is left out where labels would cover each other. They say less there (one line, then the name alone; missiles and torpedoes of " +
+            "one name share one, \"3x ...\") and may lie over each other. Maps always do this. On: \"Hide overlapping labels\" has no meaning.");
         HideOverlappingLabels = config.Bind("Display", "HideOverlappingLabels", true,
             "Labels are placed most important first and one that would overlap a placed label is left out. false = every label is drawn.");
+        GroupSalvos = config.Bind("Display", "GroupSalvos", true,
+            "Group nearby missiles of the same displayed type and side on similar courses. Requires visible symbols and type labels. Each view groups at its own zoom.");
+        SalvoRadiusPixels = config.Bind("Display", "SalvoRadiusPixels", 28f,
+            new ConfigDescription("Screen distance in pixels at which missile symbols join a salvo. They split a little beyond this distance.",
+                new AcceptableValueRange<float>(8f, 96f)));
         ShowTrails = config.Bind("Display", "Trails", true,
             "NO LONGER READ - replaced by the per-type settings in [Ship] / [Air] / [AntiSurface] / [AntiAir] / [Etc] (options menu); it only seeded them once. Was: A fading line behind each ship, submarine, aircraft and land unit showing where it has been (fair mode: where its track was drawn).");
         TrailSeconds = config.Bind("Display", "TrailSeconds", 300f, "How far back the trails reach, in game seconds.");
@@ -542,7 +572,7 @@ internal static class Plugin
         RingsAir = config.Bind("Radar rings", "AirRings", true, "Dashed rings for radars that see air targets (target height AirRingAltitudeMeters). A radar that sees both gets both rings.");
         AirRingAltitudeMeters = config.Bind("Radar rings", "AirRingAltitudeMeters", 3000f, "Altitude of the air target the air ring is worked out for.");
         ShowWakeBubbles = config.Bind("Display", "WakeBubbles", true,
-            "The wake of a ship a wake-homing torpedo is running at, as a band through the wake bubbles it drops (what the torpedo follows), with the point where the torpedo's course meets it. With Show all units on, every ship's wake.");
+            "The wake of a ship a wake-homing torpedo is running at, as a band through the wake bubbles it drops (what the torpedo follows), with the point where the torpedo's course meets it.");
         CiwsGameTracers = config.Bind("Display", "CiwsGameTracers", true,
             "CIWS and aircraft-gun fire drawn from the game's own tracer particles (their position, speed, colour, size and streak " +
             "length, as the normal 3D view shows them), with grey puffs / splashes where the game ends a round. false = the old thin " +
@@ -714,8 +744,23 @@ internal static class Plugin
             "degrees ahead (so it is taller further out), and by the sea below (ClipAtSea) - a thick fan along the sea instead of a cone up into " +
             "the sky. 0: no ceiling.");
         SoftBeams = config.Bind("Display", "SoftBeams", true,
-            "Radar beams (target, CIWS and command beams) and laser designator beams get a soft glow halo round them (brightest at the beam, " +
-            "fading out), like a flashlight. The beam itself is drawn as before. Seeker and receive cones get no glow.");
+            "Every beam and cone (radar, CIWS, command and laser beams, seeker tracking, search and receive cones, addon cones) gets a soft " +
+            "glow halo round it (brightest at the shape, fading out), like a flashlight. The shape itself is drawn as before.");
+        TopViewEnabled = config.Bind("TopView", "Enabled", false, "The old top view window (Alt + the toggle key). Off since 2026-12-22: the addon Sensor View - Map took its place.");
+        TopViewWindow = config.Bind("TopView", "Window", false,
+            "A window with Sensor View seen from straight above, north up, over the unit the camera follows (Alt + the toggle key). Works " +
+            "with the view on or off.");
+        TopViewMinimap = config.Bind("TopView", "Minimap", false, "Show the top view as a compact minimap. Switch with the Mini and Expand buttons.");
+        TopViewCorner = config.Bind("TopView", "MinimapCorner", ScreenCorner.TopRight, "Screen corner for the minimap. Open the top view and use Mini to dock it there.");
+        TopViewRangeNm = config.Bind("TopView", "RangeNm", 20f, "How far the top view shows, across (nm; mouse wheel over it, - / +).");
+        TopViewSize = config.Bind("TopView", "Size", 420f, "The top view's picture size (px, square, 240 to 1400).");
+        TopViewEveryFrames = config.Bind("TopView", "EveryFrames", 2f, "The top view is drawn every this many frames (1 = every frame; it costs " +
+            "about as much as the view itself each time it is drawn).");
+        TopViewX = config.Bind("TopView", "X", 40f, "Where the top view window is (px from the left).");
+        TopViewY = config.Bind("TopView", "Y", 120f, "Where the top view window is (px from the top).");
+        FillLayerCap = config.Bind("Display", "FillLayerCap", 4f,
+            "Overlapping beams and cones: at most this many filled layers on one spot, so where many overlap the area gets darker but never " +
+            "solid (one cone already shows its front and back wall: 2-3 layers). Nearly coincident cones share their glow. 0: no cap or shared glow. 1 to 7.");
         BeamGlowWidth = config.Bind("Display", "BeamGlowWidth", 2f, "Soft beams: the glow reaches this many times the beam's radius.");
         BeamGlowStrength = config.Bind("Display", "BeamGlowStrength", 0.5f, "Soft beams: the glow's brightness against the beam's (0 to 1).");
         LaserRadiusM = config.Bind("Weapons", "LaserRadiusM", 0.5f,
@@ -787,6 +832,8 @@ internal static class Plugin
         EdgeMinPixels = config.Bind("Models", "EdgeMinPixels", 40f, "Models smaller than this on the screen get no edge lines.");
         ModelSkipCutouts = config.Bind("Models", "SkipCutoutParts", true,
             "Leave out the parts the game draws with cut-out textures (railings, nets, hull numbers): without the texture they show as solid panels.");
+        ModelSkipGroundPlates = config.Bind("Models", "SkipLandGroundPlates", true,
+            "Leave out large, flat terrain decals at the base of land sites so the terrain shows through.");
         AircraftSolid = config.Bind("Models", "AircraftSolid", true,
             "Aircraft and helicopters drawn solid whatever the model opacity; only their glass (canopy, windshield) stays see-through.");
         ShadeLightAngle = config.Bind("Models", "ShadeLightAngle", -140f, "Light angle round the camera's view, degrees (0 = from behind the camera, positive = its right).");
@@ -897,6 +944,20 @@ internal static class Plugin
         catch (Exception e)
         {
             Log.LogError("Mouse state patch failed, a click on the Sensor View menu may also reach the 3D world: " + e); Reflect.PatchFailed("Mouse state patch failed, a click on the Sensor View menu may also reach the 3D world");
+        }
+        try
+        {
+            // to-do 87: the game's interface (Noesis) takes no mouse event while the pointer is on the menu (NoesisMousePatch)
+            // (NoesisView is in the global namespace of Noesis.NoesisGUI.dll, not in Noesis)
+            System.Type nv = HarmonyLib.AccessTools.TypeByName("NoesisView") ?? HarmonyLib.AccessTools.TypeByName("Noesis.NoesisView");
+            System.Reflection.MethodBase pe = nv == null ? null
+                : HarmonyLib.AccessTools.Method(nv, "ProcessEvent", new[] { typeof(UnityEngine.Event), typeof(bool), typeof(bool) });
+            if (pe == null) Reflect.PatchFailed("Menu clicks while the game's interface is under the menu: NoesisView.ProcessEvent not found");
+            else new HarmonyLib.Harmony(Entry.Guid + ".noesis").Patch(pe, prefix: new HarmonyLib.HarmonyMethod(typeof(NoesisMousePatch), "Prefix"));
+        }
+        catch (Exception e)
+        {
+            Log.LogError("Noesis mouse patch failed, the game's interface under the menu may take its clicks: " + e); Reflect.PatchFailed("Noesis mouse patch failed, the game's interface under the menu may take its clicks");
         }
         Runner.Ensure();
         QA.Init();

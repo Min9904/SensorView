@@ -22,6 +22,7 @@ internal static class Trails
         internal Color Col;
         internal Cat Cat;
         internal int DrawnFrame = -1;
+        internal bool Own;
     }
 
     /// <summary>Real seconds a trail stays (fading out) after its unit or weapon is destroyed or gone (to-do 123, user 2026-12-15:
@@ -37,6 +38,14 @@ internal static class Trails
 
     internal static void Forget() => _trails.Clear();
 
+    /// <summary>Drops every trail that is not your side's (Runner.DropLooserMode).</summary>
+    internal static void ForgetOthers()
+    {
+        var gone = new List<ObjectBase>();
+        foreach (ObjectBase o in _trails.Keys) if (o == null || o._taskforce != Globals._playerTaskforce) gone.Add(o);
+        foreach (ObjectBase o in gone) _trails.Remove(o);
+    }
+
     /// <summary>The game moved the world by delta (Relocation): the stored points move with it.</summary>
     internal static void Shift(Vector3 delta)
     {
@@ -45,16 +54,19 @@ internal static class Trails
     }
 
     private static bool HasTrail(Contact c) =>
-        c.Obj != null && (!c.IsCountermeasure || TrailedCountermeasure(c)) && !c.IsBuoy && !c.IsMine && !c.IsSurvivor && !c.Dead && !c.Bare && !c.LabelOnly;
+        c.Obj != null && (!c.IsCountermeasure || TrailedCountermeasure(c)) && !c.IsBuoy && !c.IsMine && !c.IsSurvivor && !c.Dead && !c.Bare && !c.LabelOnly && !c.Ring && !c.NoTrail;
 
-    /// <summary>Notes this frame's drawn positions and, with Trails on, draws the trails. Opens and closes its own GL.LINES.</summary>
-    internal static void Draw(List<Contact> contacts)
+    /// <summary>Notes this frame's drawn positions (once a frame, whoever draws them: Runner.LateUpdate).</summary>
+    internal static void Note(List<Contact> contacts)
     {
         double now = GameTime.missionElapsedTime;
         float unitKeep = Mathf.Max(10f, Plugin.TrailSeconds.Value), maxKeep = unitKeep;   // weapons: their section's own trail length
         for (int i = 0; i < contacts.Count; i++)
         {
             Contact c = contacts[i];
+            // an estimated position (yellow ring) jumps from estimate to estimate: no trail, and the old one is dropped so a later
+            // fix starts a new trail instead of joining the jumps with long straight lines (user 2026-12-17)
+            if ((c.Ring || c.NoTrail) && c.Obj != null) { _trails.Remove(c.Obj); continue; }
             if (!HasTrail(c)) continue;
             float keep = c.IsWeapon ? WeaponKeep(c) : unitKeep;
             if (keep > maxKeep) maxKeep = keep;
@@ -87,6 +99,24 @@ internal static class Trails
             }
         }
         if (Time.frameCount - _pruneFrame > 600) Prune(now, maxKeep);
+    }
+
+    private static readonly List<Vector3> _onSea = new List<Vector3>();
+
+    /// <summary>A trail's points; on the sea for another side's in a map without heights (Views.Flat).</summary>
+    private static List<Vector3> Points(Trail t, bool own)
+    {
+        if (own || !Views.Flat) return t.Pos;
+        _onSea.Clear();
+        foreach (Vector3 p in t.Pos) _onSea.Add(new Vector3(p.x, 0f, p.z));
+        return _onSea;
+    }
+
+    /// <summary>Draws the trails (with Trails on). Opens and closes its own GL.LINES.</summary>
+    internal static void Draw(List<Contact> contacts)
+    {
+        double now = GameTime.missionElapsedTime;
+        float unitKeep = Mathf.Max(10f, Plugin.TrailSeconds.Value);
         if (!Plugin.TrailsBy.Any || !Features.Ours(Feature.Trails)) return;   // (positions are still noted)
 
         GL.Begin(GL.LINES);
@@ -98,7 +128,8 @@ internal static class Trails
             float keep = c.IsWeapon ? WeaponKeep(c) : unitKeep;
             Color col = c.Color;
             float strength = (c.Live ? 0.5f : 0.3f) * (1f - c.Dim);
-            Looks.Trail(Scene.Gl, t.Pos, t.Time, c.Pos, now, keep, col, strength);
+            t.Own = c.Own;
+            Looks.Trail(Scene.Gl, Points(t, c.Own), t.Time, c.Pos, now, keep, col, strength);
             DebugState.Drawn("trail");
             t.SeenReal = Time.unscaledTime;
             t.Keep = keep;
@@ -115,7 +146,8 @@ internal static class Trails
             if (!(kv.Key == null || kv.Key.IsDestroyed)) continue;   // (alive but not drawn now: filtered or out of view - nothing)
             float age = real - t.SeenReal;
             if (age >= AfterSeconds || !Plugin.TrailsBy.On(t.Cat)) continue;
-            Looks.Trail(Scene.Gl, t.Pos, t.Time, t.Pos[t.Pos.Count - 1], now, t.Keep, t.Col, 0.5f * (1f - age / AfterSeconds));
+            List<Vector3> pts = Points(t, t.Own);
+            Looks.Trail(Scene.Gl, pts, t.Time, pts[pts.Count - 1], now, t.Keep, t.Col, 0.5f * (1f - age / AfterSeconds));
             DebugState.Drawn("trail.after");
         }
         GL.End();

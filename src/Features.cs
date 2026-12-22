@@ -54,43 +54,43 @@ internal static class Features
 
     static Features()
     {
-        Add(Feature.Terrain, "terrain", "Terrain", () => E(Plugin.ShowTerrain, Plugin.TerrainGrid, Plugin.TerrainBands));
+        Add(Feature.Terrain, "terrain", "Terrain", () => E(M.TerrainLook, Plugin.ShowTerrain, Plugin.TerrainGrid, Plugin.TerrainBands));
         Add(Feature.Grid, "grid", "Sea grid and range rings", () => E(Plugin.ShowGrid, Plugin.ShowRangeRings));
         Add(Feature.Models, "models", "Unit and weapon models", () => Join(P(Plugin.ModelsBy), P(Plugin.FrontOnlyBy), P(Plugin.ModelOpacityBy),
-            P(Plugin.ModelGlowBy), P(Plugin.ModelMinPixelsBy), E(Plugin.ForceModels, Plugin.MunitionsOpaque, Plugin.CarriedMunitions, Plugin.GlowBloom)));
-        Add(Feature.Symbols, "symbols", "Track symbols", () => Join(P(Plugin.HideSymbolBy), E(Plugin.IconPixels, Plugin.SymbolLineOpacity)));
-        Add(Feature.Labels, "labels", "Unit and weapon labels", () => Join(P(Plugin.LabelsBy), E(Plugin.HideOverlappingLabels, Plugin.UnitStats, Plugin.ShowRadial)));
-        Add(Feature.Trails, "trails", "Trails", () => Join(P(Plugin.TrailsBy), E(Plugin.TrailSeconds, Plugin.WeaponTrailSeconds)));
-        Add(Feature.Wakes, "wakes", "Wakes", () => E(Plugin.ShowWakeBubbles, Plugin.AllWakes));
+            P(Plugin.ModelGlowBy), P(Plugin.ModelMinPixelsBy), E(M.Models, M.FrontOnly, M.ModelOpacity, M.ModelGlow, M.ModelMinPixels, M.ModelStyle, Plugin.ForceModels, Plugin.MunitionsOpaque, Plugin.CarriedMunitions, Plugin.GlowBloom)));
+        Add(Feature.Symbols, "symbols", "Track symbols", () => Join(P(Plugin.HideSymbolBy), E(M.HideSymbol, M.SymbolSize, Plugin.IconPixels, Plugin.SymbolLineOpacity)));
+        Add(Feature.Labels, "labels", "Unit and weapon labels", () => Join(P(Plugin.LabelsBy), E(M.UnitLabels, M.WeaponLabels, Plugin.HideOverlappingLabels, Plugin.EveryLabel, Plugin.UnitStats, Plugin.ShowRadial)));
+        Add(Feature.Trails, "trails", "Trails", () => Join(P(Plugin.TrailsBy), E(M.Trails, Plugin.TrailSeconds, Plugin.WeaponTrailSeconds)));
+        Add(Feature.Wakes, "wakes", "Wakes", () => E(Plugin.ShowWakeBubbles));
         Add(Feature.Fans, "fans", "Bearing-only fans", () => E(Plugin.ShowBearingFans));
         Add(Feature.Layer, "layer", "Sonar layer", () => E(Plugin.ShowLayer));
         Add(Feature.Fires, "fires", "Fires", () => E(Plugin.ShowFires));
-        Add(Feature.Cavitation, "cavitation", "Cavitation bubbles", () => E(Plugin.AllCavitation));
+        Add(Feature.Cavitation, "cavitation", "Cavitation bubbles", () => E(M.Cavitation, Plugin.AllCavitation));
         Add(Feature.Pings, "pings", "Sonar pings", () => E(Plugin.ShowPings));
-        Add(Feature.Beams, "beams", "Radar beams on targets (illuminators, fire control)", () => E(Plugin.BeamFromDish, Plugin.DishAimTolerance));
+        Add(Feature.Beams, "beams", "Radar beams on targets (illuminators, fire control)", () => E(M.Beams, M.RadarOrigin, Plugin.BeamFromDish, Plugin.DishAimTolerance));
         Add(Feature.CiwsBeams, "ciwsbeams", "CIWS radar beams", () => E(Plugin.CiwsRadarBeams));
         Add(Feature.SeekerCones, "seekercones", "Seeker cones", () => Join(P(Plugin.SearchConesBy), P(Plugin.TrackingConesBy),
-            E(Plugin.ConeOpacity, Plugin.ReceiveConeOpacity, Plugin.MunitionConeWidth, Plugin.SeekerFramePosition, Plugin.SeekerFromShape,
+            E(M.Cones, M.SeekerStart, M.SurfaceSearch, Plugin.ConeOpacity, Plugin.ReceiveConeOpacity, Plugin.MunitionConeWidth, Plugin.SeekerFramePosition, Plugin.SeekerFromShape,
               Plugin.ObliqueCones, Plugin.RoundedConeEnds, Plugin.SeekerFovFill, Plugin.SurfaceSearchFanDeg, Plugin.SeaSkimmerCut,
               Plugin.SeaSkimmerStartPercent, Plugin.SeaSkimmerEndHeightM)));
-        Add(Feature.Links, "links", "Datalink, command and wire lines", () => P(Plugin.AllLinksBy));
-        Add(Feature.Routes, "routes", "Weapon routes and search patterns", () => Join(P(Plugin.RoutesBy), P(Plugin.AllRoutesBy)));
-        Add(Feature.Cables, "cables", "Towed gear and cables", () => P(Plugin.TowedBy));
+        Add(Feature.Links, "links", "Datalink, command and wire lines", () => Join(P(Plugin.AllLinksBy), E(M.Links)));
+        Add(Feature.Routes, "routes", "Weapon routes and search patterns", () => Join(P(Plugin.RoutesBy), P(Plugin.AllRoutesBy), E(M.Routes)));
+        Add(Feature.Cables, "cables", "Towed gear and cables", () => E(M.TowCables));
         Add(Feature.Jamming, "jamming", "Jamming", () => E(Plugin.ShowJamming));
         Add(Feature.Lasers, "lasers", "Laser designators", () => E(Plugin.ShowLasers));
         Add(Feature.Rounds, "rounds", "Gun rounds and CIWS tracers", () => Join(P(Plugin.RoundsBy),
-            E(Plugin.CiwsGameTracers, Plugin.CiwsTracerBrightness, Plugin.CiwsTracerScale, Plugin.FastGunRpm)));
+            E(M.GunRounds, M.Tracers, Plugin.CiwsGameTracers, Plugin.CiwsTracerBrightness, Plugin.CiwsTracerScale, Plugin.FastGunRpm)));
         Add(Feature.Explosions, "explosions", "Explosions and splashes", () => Join(P(Plugin.ExplosionsBy), P(Plugin.SplashesBy),
-            E(Plugin.ExplosionSeconds, Plugin.ExplosionOpacity)));
-        Add(Feature.EndMarkers, "endmarkers", "Weapon end markers", () => Join(P(Plugin.EndMarkersBy), E(Plugin.DeathMarkerSeconds)));
-        Add(Feature.RadarRings, "radarrings", "Radar range rings", () => E(Plugin.ShowRadarRings, Plugin.RingsFor, Plugin.RingsSurface,
+            E(M.Explosions, M.Splashes, Plugin.ExplosionSeconds, Plugin.ExplosionOpacity)));
+        Add(Feature.EndMarkers, "endmarkers", "Weapon end markers", () => Join(P(Plugin.EndMarkersBy), E(M.EndMarkers, Plugin.DeathMarkerSeconds)));
+        Add(Feature.RadarRings, "radarrings", "Radar range rings", () => E(M.RadarRings, M.RingType, Plugin.ShowRadarRings, Plugin.RingsFor, Plugin.RingsSurface,
             Plugin.RingsAir, Plugin.AirRingAltitudeMeters));
         // the towed-gear row (TowedBy) stays with "cables": it greys only when a module draws all of them
-        Add(Feature.CablesTowed, CablesPrefix + "towed", "Towed sonar arrays", () => E());
-        Add(Feature.CablesVds, CablesPrefix + "vds", "Variable depth sonar (VDS)", () => E(Plugin.ShipVds));
-        Add(Feature.CablesDipping, CablesPrefix + "dipping", "Dipping sonar", () => E());
-        Add(Feature.CablesMad, CablesPrefix + "mad", "MAD (towed bird and fixed boom)", () => E(Plugin.ShipMad));
-        Add(Feature.CablesDecoys, CablesPrefix + "decoys", "Towed decoys", () => E(Plugin.ShipTowedDecoys));
+        Add(Feature.CablesTowed, CablesPrefix + "towed", "Towed sonar arrays", () => E(M.TowedArrays));
+        Add(Feature.CablesVds, CablesPrefix + "vds", "Variable depth sonar (VDS)", () => E(M.Vds));
+        Add(Feature.CablesDipping, CablesPrefix + "dipping", "Dipping sonar", () => E(M.DippingSonar));
+        Add(Feature.CablesMad, CablesPrefix + "mad", "MAD (towed bird and fixed boom)", () => E(M.Mad));
+        Add(Feature.CablesDecoys, CablesPrefix + "decoys", "Towed decoys", () => E(M.TowedDecoys));
     }
 
     private static void Add(Feature f, string id, string name, Func<IEnumerable<ConfigEntryBase>> entries) =>

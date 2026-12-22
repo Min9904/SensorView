@@ -8,6 +8,310 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
+## 2026-12-22 (simple menu) — The options menu is the simple menu from the menu editor
+
+Installed 2026-12-22, checked in the game on a hidden display (every tab photographed, switches counted on and off), not seen by the user yet. Notes 267.
+
+- **New options menu**, as laid out in the menu editor (layout version 201): tabs Tactical view, Weapons & gear, Appearance, General, Mods, Developer cut. One row
+  for all unit / weapon types instead of a copy per type; finer settings behind a gear; the slider on the row's own line. The "?" pictures are gone.
+- **One switch, many old settings**: a combined row is a new entry in **[Menu]** (MenuSettings.cs) and is written into all the per-type settings it stands for, at
+  the start and on every change. The first start keeps a copy of the settings file (`local.sensorview.cfg.before-simple-menu`), then puts settings without a row back to
+  their defaults. Combined rows start from the menu's defaults; rows that are one old setting keep the player's value.
+- **New in the view**: label detail Off / Names only / Compact / Full, for units and weapons apart; **Guidance lines Off / Selected / All** and **Beams** each on their own (they
+  hung on one switch); seeker cones Off / Search / Tracking / Both with a switch, colour and opacity per seeker type ([Seekers]; empty / -1 follows the shared value); surface
+  search as the full cone, a fan or the sea-skimmer strip; gun aim crosses no longer need routes; towed arrays, VDS, dipping sonar, MAD, decoys and cables one switch
+  each for every unit; model styles Holographic / Flat / Plastic / CPU (the custom graphics-card shader is no longer used); a key for hybrid view.
+- **Hybrid view**: rows it rules out stay in place under a black tint and cannot be clicked. Beam glow is always off in it.
+- **Ship wakes** is on / off: only ships a wake-homing torpedo is running at (to-do 145).
+- New players start in Fair (was Cheat); a saved mode stays.
+- Removed from the menu: menu syncs, presets and colour presets (the preset key still works if set in the file), terrain sun, fair-mode internals, weapon owner filter,
+  effects source and tint, Mach vapour cone switch, All on / All off.
+
+## 2026-12-22 (true flights) — The attack preview flies as the missile will
+
+Installed 2026-12-22 14:45, not seen by the user yet. Checked in the game on a hidden display: every missile fired in two missions was flown again by the preview's code and compared (table below).
+
+- **The way a missile takes** is now worked out with the game's own guidance: the stages of its flight, the point it steers for, best loft height, thrust, drag and
+  turn limits are the game's functions, only what lies between them is ours (Flight.cs). So a top attack is a dive from its cruise height (user: "some
+  weapons ain't right (this one was top attack)" - before, it flew over the target and fell straight down), and weapons of other mods fly as their files say.
+- **It ends at the miss**: a target inside the missile's turning circle no longer gets a big loop (user: "extreme case"); the line stops where it passes, red.
+- **Cone**: no more straight cut or bright sliver at its far end (user: "why is there a random cut here"). The far end is one surface now, each ray to its
+  range or to the ground.
+- Worked out eight times a second instead of every picture (about 4-6 ms each time in a busy mission).
+- Real against shown, average gap over the whole flight: SS-N-22 0.003 nm over 18 nm, SA-N-6 0.01-0.05 over 19 (its loft within 60 ft), AS-11 0.01 over 26, Harpoon
+  0.02-0.03 over 17, SA-N-7 0.02-0.03, PW-Mk1 swarm 0.04 over 18, SM-2 at sea skimmers mostly 0.01-0.05. The Phoenix climbs to the same
+  64,800 ft as the real one. Not foreseeable: a target that dodges, a lost lock, decoys.
+- Known: the PW-Mk1's Cordium starts in a ring round its target (that mod puts it there itself), so its line from the aircraft is not its real way.
+
+## 2026-12-22 (map, clicks and clean preview)
+
+Built 2026-12-22, installed 13:45, seen by the user.
+
+- **Clicking** (user: "I also have some trouble clicking installations and bases"): a click takes the nearest symbol, else the unit whose label is under the
+  mouse; clicking the same place again goes on to the next one there. Also units the game's own map has no symbol for (not found by your side, shown in
+  the show-everything mode). Orders and attacks go to the nearest unit the game knows, not to the one whose symbol lies on top.
+- **Attack preview** (flight replaced the same day, see above): one line, the way the missile flies: out along the aircraft or launcher first, then round no faster than it can turn, its height and speed
+  by the game's estimate (it was a straight line). The seeker's cone is solid, without lines; no fence, no second line on the sea.
+- **The game's flat lines of weapons in flight** - the seeker's sector, the line to the target - are gone from the Sensor View map (user: "SV already draws
+  them", "the line is also intermittent").
+- **Missiles close together keep their own symbols and vectors on the map; only their label is shared** (user: "symbols and vector should not collapse
+  into one though, only label do"). Main view: salvo symbols as before.
+- No soft glow round beams on maps.
+- The wheel zooms about the middle of the map, not about the mouse, in both maps (user: "make everything center dependant"): turning, tilting and zooming all
+  hold the same point.
+- The dot in the middle shows only while the map is moved, turned or zoomed (user), and fades out after.
+
+## 2026-12-22 (every label) — On the map every contact keeps its symbol and a label
+
+Built 2026-12-22, checked outside the game only (tools/LabelTest: up to 374 contacts, and the user's Kola map with 159 units in three small bases; none without a label).
+
+- **Maps: all symbols and labels, always** (user: "all symbol and labels should be always appearing, and work out which labels to keep due to that
+  rule"). Until now a label that would cover another was left out, and a model took its symbol's place. What gives way now is what a label says:
+  - the whole label for the selected unit and the one under the mouse;
+  - one line for everyone else: the name and the figure that counts - height, a submarine's depth, a missile's time to impact;
+  - the name alone where it is crowded; only missiles and torpedoes of one name share a label there ("3x SA-N-6"; user: "only missile / torpedo should be
+    grouped"), every unit has its own;
+  - a label stands right at its symbol, on the side that is free; where none is, to the right of it over what is there, as all labels of the game's own
+    map do, fainter and under the readable ones: zooming in parts them (user, of a first version with lines to labels further off: "not great, maybe
+    base it on the actual map"). Nothing jumps: a label stays put while its place is free.
+  A type's own Labels switch still turns its labels off.
+- Map setting "Whole labels where there is room" (off) instead of "Full labels". Main view: "Show every label, shorter where crowded" ([Display]
+  EveryLabel, off) does the same there.
+- Editable like all labels: [Layout:short] and [Layout:shortweapon] in SensorViewLayout.ini.
+- Everywhere: no "SPD: 0kts   RTS" on land sites that stand still.
+- For addons (API 9): SensorViewCameraView.EveryLabel, WholeLabels.
+
+## 2026-12-22 (map in 3D) — Heights for waypoints and attacks, 3D models at every zoom, smooth land, live contacts
+
+Installed 2026-12-22 (tested on the hidden display; not seen by the user yet). Map = the SV button's map and the window of its own (Ctrl + ]).
+
+- **Waypoints of aircraft and submarines** (user: "waypoint for aircraft and subs"): the course runs at the height or depth each waypoint sends the
+  unit to, with a line down (or up) to the sea; the waypoint's handle stands there too and is dragged there. The game's note beside each waypoint
+  (arrival time, change of height, speed, radar) is back: it had gone with the labels the map replaces.
+- **Attack preview** (user: "weapon attacking preview on map"): while a target is being picked, the way the weapon will take, at its height, with a
+  fence down to the sea - missiles by the game's own flight simulation (loft, cruise, skim), torpedoes at their running depth, shells and rocket
+  torpedoes as an arc, bombs falling. A missile's seeker is a cone from where it comes on to the target, as long as it sees, ending on the ground in the
+  patch it looks at (user, of a first version with the flat area raised: "the sensor range estimation is still in 2d mode"); a torpedo's area lies at
+  its running depth. Distance and time stand at the target. Green: in range;
+  red: not. The window of its own shows all of it now, with the weapon's ranges; before, nothing.
+- **Contacts move every frame** (user: "treat everything as constant rather than per tick of map's, except for non fixed location (esm, and stuff)
+  units"): in Fair and Strict a contact with a fix (radar, visual) is drawn where it is, on the map with its measured height too; what the game hangs
+  on its symbols follows. ESM and sonar-bearing contacts keep the game map's steps. In the main view as well. Setting: "Contacts with a fix move
+  every frame" ([Visibility] SteadyContacts).
+- **3D models at true scale** (user: first "3d models the render always on", then "make models 3x true scale", then "no make it true scale"): a model
+  from 12 px long on (before: 28), its symbol when smaller. Setting in the Map group: Model size (times true size), 1 to 30. The selected unit's
+  brackets fit the model.
+- **Turn, tilt, pan** (user: "I want to rotate and pan more"): middle drag or Alt + left drag turns and tilts, faster, down to 10 degrees; Shift + middle
+  drag moves the map, also from on top of a unit. A dot in the middle marks the point it turns about, with a ring on the sea while turning (user: "a
+  center dot indicating the pivot"; "Centre dot" in the Map group). Texts and marks stay upright; units stand at their height instead of lying squashed on the sea.
+- **Land no longer pixelated:** smooth heights between the game's half-mile points, and out to 2,400 nm across. In Sensor View's colour steps (user, of
+  a first version with colours running into each other: "it's too blurry, I want it to look the same as in the sensor view"), worked out on a grid up
+  to four times finer than the 3D terrain's, at its corners: clean edges, no squares. "Stepped terrain bands" off: flowing colours, as in the main view.
+- **Settings in the game's own Mods screen** (user: "in mod section, your mod, add menu"): a Settings button in the row "Sensor View - Map" opens a window
+  with all of the map's settings and its two keys, without Sensor View's menu (where they stay as well). Same values in both.
+- For addons (API 9): SensorViewCameraView.MiniatureOf (model size per object), LengthOf, PixelAt; SensorViewGround.Under, Look.Fine().
+
+## 2026-12-22 (old map off)
+
+- The old top view window is disabled (user: "disable the old map"): it does not open and Alt + the toggle key no longer calls it. Its code stays;
+  [TopView] Enabled = true in local.sensorview.cfg brings it back.
+
+## 2026-12-22 (map swap) — The Sensor View map in place of the game's own
+
+- **SV button on the tactical display** (user: "replace the tacmap with that sv map on click"): the chart in the game's own map window becomes the
+  Sensor View map, and back. The game's map control stays in charge: dragging, zoom, orders and menus, waypoint handles, rulers and drawings,
+  formations, layers and features, full screen, its keys. Sensor View draws the ground, symbols, labels, beams and close-up models; the game's lines
+  get its own night colours. Middle drag turns and tilts it; the N button puts it back. Until now the button drew beams on the chart.
+- Setting: options menu, Mods tab, Map, "Sensor View map in the tactical display".
+
+## 2026-12-22 (map look) — The map in Sensor View's look, as an addon; the game's selection brackets
+
+- **The map is a Sensor View addon** (user: "just make it a SV mod"): SupportingMods/Map, its settings in the options menu's Mods tab ("Map").
+  It still installs as StreamingAssets/SensorViewMap.
+- **It looks like the old top view** (user: "I want to look to be on the right, symbols, model only render on extreme zoom"): Sensor View's own
+  terrain look (land and depth colours, shading, contours, by the Terrain settings) over the whole window instead of a dark chart; symbols; labels
+  as in the main view; a model only once it is 28 px long. On the game's own map (SV button) too: no oversized models over its symbols.
+- **Selected unit:** the brackets have the shape of the game's map (22.5 units across, arms a third of the side; they were half as large again
+  with arms of 45 %), in the main view and on the map. In the unit's colour: the game's own is black.
+- **For addons (API 9):** SensorViewGround - ground of your own in the terrain look, built on any thread; SensorViewCameraView.Ground,
+  ModelMinPixels.
+
+## 2026-12-22 (old map, start-up) — The old top view back for comparison, faster game start
+
+Installed 2026-12-22, not seen in game yet.
+
+- **The old top view window and its minimap are back** beside the mod Sensor View Map (user: "gonna need it back for comparison, I don't like the
+  view"): **Alt + the toggle key**. Same window, mouse and look as before, titled "(old)", with your old [TopView] settings; without its range
+  rings (user: "no more range rings") and without the options menu rows. TopView.cs is a camera view with Plain = true (Views.Map is false for it).
+- Sensor View wrote its whole settings file again for each of its 850+ settings at every game start (Keel: "started in 6889 ms", 6.5 s of it
+  there). The settings file and the colours file are written once now. Outside the game: 2.7 s before, 0.08 s after, the same file.
+
+## 2026-12-22 (map) — The map is a mod of its own; cameras for addons (API 9, notes 264)
+
+- **Moved out: the top view window and its minimap** ([TopView] settings, Ctrl + the toggle key). They are the mod **Sensor View Map** now
+  (SensorViewMap/): a 3D map in one of the game's windows, and Sensor View's beams, cones and models on the game's own map.
+- **For addons (API 9):** Sensor View's picture in a camera of the addon's (SensorViewApi.AddCameraView, SensorViewCameraView): which parts are
+  drawn, names-only labels, models drawn bigger than life, picking, and a fair rule for tiltable maps (FlatContacts).
+- **Terrain islands** (user: "undetected unit should not trigger those renders"): terrain the game loaded away from the camera is drawn only with
+  one of your units or a detected contact on or beside it. Before, only pieces touching the main area were drawn - which hid your own units' and,
+  over open sea, could take an undetected unit's piece for the main one. The grid on the land leaves hidden pieces out too.
+- Never range rings in such a view (user). Explosions are noted while only an addon's camera draws.
+- The red "!" for the model shader shows only when it does not load or the game's Unity line changed, not for a patch of the same line.
+
+## 2026-12-22 (later) — Guidance lines start at the sensor, fair-mode leaks, "Wakes of every ship" removed (notes 263)
+
+Not seen in game yet.
+
+- **Datalink and radio-command lines (#127)** start at the middle of the guidance sensor: the dish or director (Cross Sword, Top Dome), the
+  array face toward the missile (SPY-1, also when an SPG-62 lights the target), the pod, an aircraft's antenna. A radar with no part on the
+  model (the Kiev's Front Door) keeps the middle of the ship. Worked out from the unit's data, no list of ships.
+- **Fair:** another side's missile on a precise fix has its seeker cones at its symbol, not at its real nose; without a precise fix it has none.
+- **Stricter Balance mode picked:** end X and other sides' trails from the old mode go at once.
+- **Weapon data in labels off** now hides the weapon's speed too.
+- **Label layouts:** an escaped brace no longer swallows the separators after it.
+- **Removed: Wakes of every ship** ([Ship] WakesForAll). Only the wake a wake-homing torpedo goes for is drawn.
+
+## 2026-12-22 — Glow on stacked cones, land-site plates, tank beams, salvo symbols, minimap (notes 262)
+
+Written mostly by Codex workers, reviewed and merged by Claude; builds, PatchCheck OK. None seen in game yet.
+
+- **Glow on many stacked beams / cones (#142):** with 30 or more cones nearly on top of each other their soft halos added up to a solid,
+  hard-edged shape, so the glow looked gone. Nearly identical cones now share one halo (with the overlap cap on; FillLayerCap 0 = the
+  old way). Also: a target beam no longer switches the glow setting of the shapes drawn after it to another section's.
+- **Cone width at the missile (#122):** a weapon whose model gives no width gets one from its frontal area, else its volume, else its mass
+  (0.05 to 3 m); the menu's picture uses the same formula.
+- **Land sites (#143):** the big flat ground plate of a fixed land site (SA-3 ...) is left out, so the terrain shows - **[Models]
+  SkipLandGroundPlates** (default on; menu: Leave out land-site ground plates). The bright blob was most likely the plate's shine; not proven.
+- **Tanks with radar beams (#144):** T-72A / T-55M machine-gun mounts were taken for a CIWS with its own radar. A land gun gets a beam only
+  from a real radar director.
+- **Active-radar missiles (#56, this part only):** after its own seeker is on (RIM-66P, Aster 30) the ship's radar beam on the target is no
+  longer drawn for that warning. Linked radio-command missiles (YJ-17 / 20, Tianmu) keep theirs.
+- **Chaff (#124 C6):** fast ship chaff is chaff, not a powered decoy (by the ammunition's type, not its speed).
+- **Salvo symbols (#130):** missiles of one type and side on the same course, close together on the screen, are one symbol "8× RGM-84D"; zoom in and
+  they split. Selected and followed missiles stay on their own - **[Display] GroupSalvos** (on), **SalvoRadiusPixels** (28).
+- **Minimap (#121):** the top view window can be a small docked map (Mini / Expand buttons) - **[TopView] Minimap** (off), **MinimapCorner**.
+- **"?" pictures (#70):** drop lines, sea bed columns, cavitation, CIWS tracers, trails, front surface only.
+
+## 2026-12-21 (evening) — Top view window (to-do 116; notes 261)
+
+- **Now a tactical map** (user: "it should be like the tactical display map + panning"): flat (no perspective), north up, range rings
+  round the followed unit with their distances, a cross on it, N at the top. Drag the picture to pan, **Centre** to follow the unit
+  again; the wheel zooms toward the mouse; a short click on a symbol selects it, as on the game's map. <> / >< for the size.
+  (The first version below was a perspective view from above.)
+
+- **Top view window** (user: "make the 3d top view too", "a window in the game, separate render window"): Sensor View seen from
+  straight above, north up, over the unit the camera follows, in its own window on top of the game. Its own camera renders the same
+  contacts, beams, cones, models, terrain and labels as the view (fair rules included), with the main view on or off. Drag it by
+  the title; mouse wheel or - / + zooms (how many nm across); Smaller / Larger; Close. **Ctrl + the toggle key** (`]`) or the
+  menu (General, after Draw distance) - **[TopView] Window, RangeNm 20, Size 420, X, Y**. Models drawn with game lighting do not
+  show in it. Drawn every 2nd frame (**[TopView] EveryFrames**). Fair / Strict: it centres on your own units only (another side's
+  track would give its true spot away); clicks and the wheel over it never reach the 3D world or pick a symbol. Not seen in game.
+- **Glow on every missile of a salvo (#132, user: "AA-7 got no glow for the 2nd missile and after"):** the later missiles of a
+  semi-active salvo have no intended target of their own, so their radar return is drawn by the general seeker branch, which had
+  no glow; it has now (also a laser seeker's reflection tube). Installed 20:40.
+- **Glow on every beam and cone (user: "the glow was supposed to exist on all"):** seeker tracking, search, home-on-jam and
+  receive cones and addon cones glow too, by each section's glow switch (menu row now "Glow round beams and cones"). Glow layers
+  are not counted by the overlap cap. A big missile swarm costs more now (thin cones get 3 glow layers, wide ones up to 10).
+- **Fix to the menu-while-paused fix (#87):** the game's interface hook was looking for the wrong class name (NoesisView has no
+  namespace) and was not installed in the 20:11 build; now it is.
+
+## 2026-12-21 (later) — Bug pass, cavitation as in game, beam overlap cap, faster beam drawing (notes 260)
+
+Each change argued over by a second reviewer (Codex, gpt-6.2-sol) before install. None seen in game yet.
+
+- **TVM missiles (#129):** a Top Dome (TrackViaMissile) missile gets the green dashed radio-command line from its radar, one per
+  channel missile, instead of a solid radar beam on it. Fair: own missiles only, like every guidance line.
+- **Glow (#132):** a semi-active missile's radar return and a searching seeker's sweep beam glow like the other beams.
+- **Order clicks (#124 C1):** a left click while the game waits for an order (attack, identify, waypoint, patrol zone, map tool -
+  the game's interaction state) no longer selects the nearest symbol.
+- **Shock cones (#124 C3):** no longer frozen or empty after the view is switched off and on.
+- **Hit flashes (#124 C7):** switching the view back on no longer flashes once for every gun / CIWS hit taken while it was off.
+- **Circle search (#108):** the straight run between loops (and every loop after it) is held still instead of shaking; held loop
+  centres, snake tracks and run ends move with the game's world shifts.
+- **Bearing-only tracks (#128):** with a map estimate, the track is drawn there with its own label (dashed, yellow ring) and moves
+  with the estimate; the fan loses its fixed label. Always the map's estimate, whatever ContactEllipses / MapContacts say. A
+  bearing with no estimate, and a weapon on a bearing, stay a labelled fan.
+- **Menu while paused (#87):** the menu takes its own clicks before the game's interface (GUI.depth, and the game's interface gets
+  no mouse event while the pointer is on the menu: NoesisView.ProcessEvent prefix).
+- **Cavitation (#101):** the game's own cavitation, as it looks in game, above and below the water, only while a ship or submarine
+  is selected or followed (CavitationForAll only lifts the 10 nm limit); not drawn twice where the game's particle camera shows it.
+- **Overlap cap (#131):** where beams and cones overlap, a spot takes at most **[Display] FillLayerCap** filled layers (default 4,
+  0 = off; menu: Etc, after Jamming). One cone looks as before; piles of beams no longer go solid. Needs the camera's stencil buffer
+  (without one: no cap, nothing else changes).
+- **Lag with many beams (user):** the beams' fills are drawn as one mesh a frame instead of two GL calls per corner (a glowing
+  beam is ~4,000 triangles); beams off screen build nothing; thin beams get fewer glow shells.
+
+## 2026-12-21 — Map contacts and trail smearing (installed, notes 259)
+
+- Fair and Strict keep precise contacts on course when the game shifts the world origin. An unchanged geographic fix keeps its glide, while a new fix still updates the symbol. Lost contacts move with the map. Continuous updates no longer stall moving symbols (#135–137).
+- Lost buoys, mines and parachutists fade with other contacts. Foreign buoy cables hang from the plotted symbol in Fair (#138, #141).
+- Precision and range holds expire independently after ten game seconds. Sensor read failures no longer grant a fresh fix or inherit another contact’s range (#139–140).
+
+## 2026-12-17 (evening) - Map positions only, in Fair and Strict; Strict's estimated tracks in a yellow ring (installed 2026-12-17, not seen in game)
+
+User 2026-12-17 (looks checked first in tools/OfflineRender scene `strict-symbols`).
+- **Fair and Strict fair: every other side's track is drawn at the map's position only** (Vehicle.KnownUnityPosition), never the
+  true one - identified or not. A precise fix (radar / visual range and bearing) is drawn solid, anything else dashed
+  (Runner.MapPlace). The map gives no height: ships, land units, submarines, sonobuoys on the sea; anything in the air at a fixed
+  **5,000 ft** (Runner.MapAirFeet); no altitude / depth line on those labels (it would be made up).
+- **Strict fair, an estimated track** (bearing / ESM only, or with a contact ellipse): dashed symbol in a thin pale-yellow ring of a
+  fixed screen size (Looks.UncertainRing, Contact.Ring). A bearing-only track is drawn at the map's estimate when it has one (no fan);
+  a lost track (the map's memory) is not drawn.
+- **Spectating** (user 2026-12-17): Fair / Strict, the identified track the camera follows has its model at its true position (at
+  the map's spot it jumped with every plot update, "choppy"); symbol and label stay at the map's spot (Models.Draw). Strict fair with
+  the camera on an outsider (enemy / unidentified): your own and allied units, their wakes, gun rounds and the range rings are not
+  drawn meanwhile - the camera sits on the outsider's true spot and they would give it away (Runner.HideOurs, OursOrAlly); your
+  weapons stay; neutrals are not hidden.
+- **Smooth map spots** (Fair and Strict, user 2026-12-17): between the game's track updates a contact is carried on along its
+  track's own course and speed (up to 30 game seconds), and a new map spot is glided to over 1 real second instead of jumped to
+  (Runner.SmoothMap) - symbols, labels, rings, models and anything ending on them move smoothly. Map data only.
+- **Strict fair only:** allies are their models only - no label, symbol, vector, drop line, trail or end X (Contact.Bare); no
+  illuminator beam on a target a semi-active missile homes on, its receive cone stays (Scene.SarhTargets in TargetBeam).
+- Fix (found by the user in mission 24, same day): a sinking ship's model was held at sea level ("like superman trying to push ship
+  down") - the model is moved from the ship's real spot to the drawn one, height included. Ship models now keep their own height and
+  only move sideways to the map's spot (Models.Draw); symbols and labels stay at sea level. Built, NOT installed (game running).
+- Later (built, NOT installed - game running): the yellow ring in **Fair too** (any other side's estimated track, Contact.Ring
+  drawn after the symbol); **estimated tracks no longer glide** - they jump to each new estimate the game makes, so the estimate's
+  own noise shows as jitter (user: "the one with contact ellipse to be jittering rather than smooth"); precise fixes keep gliding.
+- **Aircrew** (game lighting): drawn with their own game materials in the camera pass with the body - full texture, lit, hidden by
+  the solid body, seen only through the canopy glass (Models.SubmitPilots; user 2026-12-17). Other shading modes keep the
+  near-black figures.
+- **Mode row** (user 2026-12-17, temp dev row): General > View "Mode" with three buttons Cheat / Fair / Strict fair replaces the
+  "Show all units, enemy" and "Strict fair" ticks (OptionsMenu.EnumText names the VisibilityMode values; "?" picture follows it).
+- Installed 2026-12-17 after the game was closed: everything above marked "built, NOT installed" (sinking copy, rings in Fair,
+  jittering estimates, textured aircrew) and the Mode row.
+- Canopy glass under game lighting now goes into the camera pass with the body (Models.SubmitGlass, the Standard fade material with
+  the old tint): depth-tested, no longer seen through the body (user: "i still can see glass thru stuff"). Built, NOT installed (game running).
+- Ground units in Fair / Strict: symbol, label and ring at sea level too (were on the terrain at the drawn spot; user "put it at
+  zero"); their model keeps its own height like ships (Runner.AddOne, Models.Draw).
+- No trail for an estimated track (yellow ring): the jumping estimates drew long straight lines; its trail is dropped, a later fix
+  starts a new one (Trails.Draw; user screenshot GWS-21).
+- Visual tracks count as precise (no range in the track, but seen): solid, no ring, glide (FreshSensors; user "V should be precise").
+- Untracked weapons drawn in Fair (at your aircraft, anti-air, missile groups) get the map heights too (5,000 ft in the air, sea
+  level below), no altitude line - a missile whose track came and went flipped between 5,000 ft and its real height, its trail
+  zigzagging (user screenshots GWS-21). The bare missile at the spectated unit keeps its real place.
+- Strict fair only: another side's gun rounds, CIWS rounds, round puffs and blasts are drawn within 5 nm of the camera even untracked -
+  the game's own 3D view shows them there too (Runner.NearCamera; Rounds, Explosions; user 2026-12-17).
+- Installed 2026-12-17 14:03 (md5 086660a9, game restarted by request): everything above marked built-not-installed.
+- Lost tracks (user 2026-12-17): Strict now keeps them like Fair (dashed at the last map spot, fading over LostFadeSeconds); in both
+  modes a lost track is held still where it was lost (Runner._lostAt) - the map's extrapolation used to carry it on.
+- Decoyed (capture) line of another side's weapon starts at its drawn symbol in the fair modes, not its real nose (user screenshot:
+  GWS-21 at 5,000 ft, line from the sea). Visual-only fixes get no trail (their map spot hops; Contact.NoTrail).
+- Twitching tracks (user: "E and V makes the target twitch", same with radar + ESM): a fix now counts for 10 game seconds after
+  it (Runner._preciseUntil / _rangedUntil), and a fixed track is drawn at the game's last detected position (Vehicle.DetectedPosition)
+  carried on by SmoothMap, not the map's current estimate - which fell back to the extrapolated estimate between sweeps / looks.
+- New test mission **24 Map positions - fair and strict** (SensorViewTests; everything Red on Hold, never attacks).
+- Notes section 258.
+
+## 2026-12-17 (later) - Strict fair no longer forced by the game's Hide Unidentified In 3D (installed 2026-12-17, not seen in game)
+
+User: "not a strict enforcement when hide 3d is on but switches on hide 3d if that mode is selected and returns to either off or on
+by memory". Now: choosing Strict (menu, preset, cfg) turns the game's Hide Unidentified In 3D on and keeps whether it was on in
+**[Visibility] StrictReturn** (on / off); leaving Strict puts the option back. Turning the game option on or off no longer changes Sensor
+View's mode, and it can be changed by hand while in Strict (Runner.FollowHideOption, now edge-triggered on the mode). Notes section 257.
+- Strict-fair outsiders get the map's symbol back (user: "I mean symbol"): the track symbol at the map's spot, dashed while only
+  estimated, plus the name label; still no model, vector, drop line, trail or anything else (Scene.DrawContacts).
+
 ## 2026-12-17 - Strict fair mode, the third balance tier (to-do 120; installed 2026-12-17 10:07, Release, not seen in game)
 
 User 2026-12-17: "make fair modes". Strict fair = no more than the game's own map and 3D view show (less or equal); own units keep
@@ -314,7 +618,7 @@ Installed (backup `backups/SensorView.dll.2026-11-11-11`), upload folder refresh
 
 User after the 32 report: "forget range rings, it is kinda abandoned ... just fix". Installed (backup
 `backups/SensorView.dll.2026-11-11-10`), upload folder refreshed, not seen in game. Full list of what was found:
-`unimplementedFeatures/32-imitated-vs-read-from-game.md`.
+`doneFeatures/32-imitated-vs-read-from-game.md`.
 
 - **Terrain "no height".** The game answers -10000 where it has no height (terrain off, outside the map, no chunk loaded).
   `Terrain.NoHeight`: the sea-bed line under submarines / torpedoes and the terrain notch points now skip it instead of drawing

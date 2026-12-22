@@ -448,14 +448,42 @@ internal static class Looks
     internal const float ShellFloor = 0.4f;
 
     /// <summary>Shell k (1..GlowShells) is this many times the beam's radius: packed close to the beam, thinning outward.</summary>
-    internal static float GlowScale(int k, float glowWidth)
+    internal static float GlowScale(int k, float glowWidth) => GlowScale(k, glowWidth, GlowShells);
+
+    /// <summary>As above with fewer shells (a beam small on screen, Scene.GlowHalo): the same reach, the same total glow.</summary>
+    internal static float GlowScale(int k, float glowWidth, int shells)
     {
-        float t = (float)k / GlowShells;
+        float t = (float)k / shells;
         return 1f + (glowWidth - 1f) * t * t;
     }
 
     /// <summary>Each shell's alpha, from the beam's own alpha and the strength setting.</summary>
-    internal static float GlowAlpha(float beamAlpha, float strength) => beamAlpha * strength * 1.6f / GlowShells;
+    internal static float GlowAlpha(float beamAlpha, float strength) => GlowAlpha(beamAlpha, strength, GlowShells);
+
+    internal static float GlowAlpha(float beamAlpha, float strength, int shells) => beamAlpha * strength * 1.6f / shells;
+
+    // Two discs along the projected cone describe its overlap with other halos. Sample away from the apex so that
+    // a small shift of a missile nose doesn't disqualify two cones whose visible halos mostly coincide.
+    internal readonly struct GlowFootprint
+    {
+        internal readonly Vector2 A, B;
+        internal readonly float Ra, Rb;
+        internal GlowFootprint(Vector2 a, float ra, Vector2 b, float rb) { A = a; Ra = ra; B = b; Rb = rb; }
+    }
+
+    internal static bool SameGlowFootprint(GlowFootprint a, GlowFootprint b)
+    {
+        return DiscOverlap(a.A, a.Ra, b.A, b.Ra) * DiscOverlap(a.B, a.Rb, b.B, b.Rb) >= 0.8f;
+    }
+
+    private static float DiscOverlap(Vector2 a, float ra, Vector2 b, float rb)
+    {
+        float wide = Mathf.Max(ra, rb);
+        if (wide <= 0f) return 0f;
+        // Fade the weight as the centres or sizes diverge. Crossing cones shouldn't dim each other end to end.
+        float match = Mathf.Clamp01(1f - (a - b).sqrMagnitude / (wide * wide));
+        return match * Mathf.Min(ra, rb) / wide;
+    }
 
     /// <summary>A glow shell's vertex alpha at p: ShellFloor where the surface is edge-on to the camera (its outline, softened), 1
     /// where it faces the camera. The surface normal points away from the beam's axis (from a, length len), or from the end point.</summary>
@@ -668,12 +696,42 @@ internal static class Looks
             Arc(s, At(11.5f, 11.5f), right, up, 1.5f * k8, 0f, Mathf.PI * 2f, col);
         }
         if (needle.sqrMagnitude > 1e-12f) Seg(s, p, p + needle.normalized * (r * 1.5f), col);
-        if (selected)
+        if (selected) Brackets(s, p, right, up, h * BracketScale, full);
+    }
+
+    /// <summary>Half the selection box as a multiple of the symbol size h: 22.5 of the symbol's canvas units across, as on the game's map.</summary>
+    internal const float BracketScale = 11.25f * 0.1f;
+
+    /// <summary>The selected unit's marker, as the game's map has it (its unit icon's Path, sharedassets1: "M 0 0 L 7.5 0 M 15 0 L 22.5 0 ..."):
+    /// four corners whose arms are a third of the box's side. In the unit's colour: the game's own is black, which the dark view swallows.</summary>
+    internal static void Brackets(ILookSink s, Vector3 p, Vector3 right, Vector3 up, float half, Color col)
+    {
+        Vector3 a1 = p + (-right + up) * half, a2 = p + (right + up) * half, a3 = p + (right - up) * half, a4 = p + (-right - up) * half;
+        const float k = 1f / 3f;
+        Corner(s, a1, a2, a4, k, col); Corner(s, a2, a1, a3, k, col); Corner(s, a3, a2, a4, k, col); Corner(s, a4, a1, a3, k, col);
+    }
+
+    /// <summary>Strict fair: the uncertainty ring's radius as a multiple of the symbol size h (just clear of the symbol's outline).</summary>
+    internal const float UncertainRingScale = 1.45f;
+
+    /// <summary>Strict fair: the uncertainty ring's colour - a thin pale yellow, apart from the Unknown side's stronger yellow.</summary>
+    internal static readonly Color UncertainRingColor = new Color(1f, 0.93f, 0.45f, 0.55f);
+
+    /// <summary>
+    /// Strict fair (user 2026-12-17): a thin circle round the symbol of a track whose position is only estimated (bearing / ESM only, or
+    /// with the game's contact ellipse) - the look of the map's contact ellipse, but a fixed screen size so it never clutters.
+    /// </summary>
+    internal static void UncertainRing(ILookSink s, Vector3 p, Vector3 right, Vector3 up, float h, Color col)
+    {
+        const int steps = 40;
+        float r = h * UncertainRingScale;
+        Vector3 prev = p + right * r;
+        for (int i = 1; i <= steps; i++)
         {
-            float sb = h * 1.5f;
-            Vector3 a1 = p + (-right + up) * sb, a2 = p + (right + up) * sb, a3 = p + (right - up) * sb, a4 = p + (-right - up) * sb;
-            const float k = 0.45f;
-            Corner(s, a1, a2, a4, k, full); Corner(s, a2, a1, a3, k, full); Corner(s, a3, a2, a4, k, full); Corner(s, a4, a1, a3, k, full);
+            float a = i * Mathf.PI * 2f / steps;
+            Vector3 cur = p + right * (Mathf.Cos(a) * r) + up * (Mathf.Sin(a) * r);
+            Seg(s, prev, cur, col);
+            prev = cur;
         }
     }
 

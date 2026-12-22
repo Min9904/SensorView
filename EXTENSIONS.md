@@ -217,7 +217,7 @@ public sealed class DotTrails : SensorViewModule
 
     public override void Settings(SensorViewSettings s)
     {
-        s.InTab("Etc", "Dotted trails");                           // these rows go to a card at the end of the Etc tab
+        s.InTab("Appearance", "Dotted trails");                    // these rows go to a card at the end of the Appearance tab
         _dot = s.Slider("DotPixels", "Dot size (pixels)", 2f, 1f, 6f, 0.5f);
     }
 
@@ -237,11 +237,11 @@ SensorViewApi.OfferPreset("mymod.dottrails", "Dotted trails, no wakes", "General
   sonar arrays), cables.vds, cables.dipping, cables.mad (towed bird and fixed boom), cables.decoys - `Replaces => { "cables" }` still
   takes all five (and the user's owner choice for "cables" applies to each kind that has none of its own). While your running module owns one, Sensor View does not draw it and
   its menu rows are greyed with "handled by <your module>". `SensorViewApi.FeatureOwner(id)` = the owner's id or "sensorview".
-- **Several mods on one feature**: the Mods tab's "Features drawn by mods" card has a button for Sensor View and one per claiming
+- **Several mods on one feature**: the Mods tab's "Who draws it" card has a button for Sensor View and one per claiming
   module; the user's pick is kept in `[Display] FeatureOwners`. Default: the first claimant in the load order.
-- **Rows in a built-in tab**: `settings.InTab(tab, section)` - tab "Surface / Ground", "Subsurface", "Air", "General" or "Etc" (null /
-  "Mods" = back to the Mods tab); a card titled "section (module name)" at the end of that tab. Not in search, presets or Reset tab.
-- **Offered presets**: shown in the Mods tab with "Save to my presets"; the user loads it in the General tab. A mod never changes
+- **Rows in a built-in tab**: `settings.InTab(tab, section)` - tab "Tactical view", "Weapons & gear", "Appearance", "General" or "Developer cut" (null /
+  "Mods" = back to the Mods tab; the names of the menu before 2026-12-22, "Surface", "Air", "Etc" ..., still land in the nearest one); a card titled "section (module name)" at the end of that tab. Not in search or Reset tab.
+- **Offered presets** (and offered colour presets): the menu has no presets since 2026-12-22, so these calls do nothing visible now. A mod never changes
   Sensor View's settings by itself. Preset lines: `General|<cfg section>|<key> = value` (colours `Colours|...`), as a saved preset.
 - The Mods tab says in which order extensions change labels (after Sensor View's own layout: load order).
 
@@ -311,7 +311,7 @@ Link      = none
 Cone      = rect 1 0.4
 ```
 
-`SensorViewSettings.Preview(title, text, sizeNm, draw)` puts a "?" on the last declared row: a live picture on a sea grid around
+`SensorViewSettings.Preview(title, text, sizeNm, draw)` described a picture for the last declared row (the menu's "?" pictures are gone since 2026-12-22: the call is harmless and shows nothing): a live picture on a sea grid around
 (0, 0, 0), with `Count` 0, `Camera` null and no dashed lines. The preview page shows all the module's rows and a Reset view button.
 New canvas calls: `Line(a, b, colorA, colorB)`, `Triangle(a, b, c, color)` and a colour per corner, `HorizonFade(p)` (1 near,
 0 at the horizon), `PixelSize(at)` and `SymbolPixels`.
@@ -322,11 +322,11 @@ Without a compile-time reference, a mod can still set exceptions and rules throu
 ## 7. API changes and deprecation (rule, 2026-11-05)
 
 - `SensorViewApi.ApiVersion` says which version you build against; check it (or `SensorViewApi.Has(...)`) before using anything
-  newer. A module whose `MinApi` is above it is not loaded, and that shows in Etc / Problems.
+  newer. A module whose `MinApi` is above it is not loaded, and that shows in General / Problems.
 - Nothing is removed at once. A changed or renamed member keeps working as a thin wrapper over the new one for at least **two API
   versions**, marked `[Obsolete("use X; removed in API n")]`. The wrapper calls
   `Problems.Deprecated("SensorViewApi.OldName", Assembly.GetCallingAssembly())` (wrapper marked
-  `[MethodImpl(MethodImplOptions.NoInlining)]`): the first call per addon logs one warning and lists the addon in **Etc / Problems**
+  `[MethodImpl(MethodImplOptions.NoInlining)]`): the first call per addon logs one warning and lists the addon in **General / Problems**
   ("… uses old Sensor View API").
 - Every change goes in the API changelog below, with the version it came in and, for a deprecation, the version it goes away.
 
@@ -343,3 +343,23 @@ Without a compile-time reference, a mod can still set exceptions and rules throu
 | 7 | 2026-11-09: OfferColourPreset - palettes from addons in General / Colour presets; capability "colourpresets" (example: examples/ColourBlindPalette) |
 | 8 | 2026-11-09: GuidanceColour, Notching, SeekerLook, LossCause, ChaffState (module answers); ReportProblem / ClearProblems / TrustEngagePatch; mod support moved to addons (SensorViewAddons/) |
 | — | 2026-11-09: SensorViewInfo.HasExtendedGuidance deprecated in 8, removed in 10 (use the ExtendedGuidance addon) |
+
+## API 9 (2026-12-22): Sensor View in your own camera
+
+```csharp
+var view = new SensorViewCameraView { Labels = SensorViewLabels.Names, FlatContacts = true, MiniaturePixels = 56 };
+view.OnCollected = () => { /* place view.Camera, view.SetOrthographic(height, distance) */ view.Render(); };
+SensorViewApi.AddCameraView(view);
+view.Active = true;
+```
+
+The camera: disabled, culling mask 0, a render texture with depth and stencil (24 bit). BeforeWorld / AfterWorld draw in its world space. Pick,
+PlaceOf, ObjectAt / PlaceAt tell what is where in the last picture. FlatContacts: for a map that can be tilted - in the fair modes a contact has
+the height the game's map prints for it or none. SensorViewApi.SafeFocus: a unit the picture may be centred on. Test: Has("cameraviews").
+Ground (SensorViewGround): land and sea bed of your own in the user's terrain look. `Build(CurrentLook(), heights, across, cell, corner)` on any
+thread, `Show(built)` on the main one, `view.Ground = ground`; build again when CurrentLook().Stamp changes. ModelMinPixels: a model takes its
+symbol's place once it is that long. MiniatureOf: the smallest drawn size of each object on its own (pixels, 0 = true size), in place of
+MiniaturePixels / WeaponMiniaturePixels. EveryLabel: every contact keeps its symbol and a label, shorter
+where it is crowded (WholeLabels: whole ones where there is room). PickAll / Select: what is under a pixel (symbols, then labels), and
+selecting it as a click does. LengthOf(o): a model's length in world units. PixelAt(i): where an object is in the picture. `CurrentLook().Fine()`: colours at the squares' corners (no squares on a fine grid);
+`ground.Under`: rougher ground drawn first, for what the fine one does not cover yet. Example: SupportingMods/Map/src.

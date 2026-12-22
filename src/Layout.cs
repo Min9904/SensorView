@@ -130,6 +130,8 @@ internal sealed class Layout
                 if (s[i + 1] == sep) { sb.Append(sep); i++; continue; }
                 sb.Append(c).Append(s[i + 1]); i++; continue;   // the other separator's escape, for the next split
             }
+            // an escaped brace is text (ParsePart takes the '\' off), not the start or end of a field
+            if (c == '\\' && i + 1 < s.Length && (s[i + 1] == '{' || s[i + 1] == '}')) { sb.Append(c).Append(s[i + 1]); i++; continue; }
             if (c == '{') depth++;
             else if (c == '}' && depth > 0) depth--;
             if (c == sep && depth == 0) { list.Add(sb.ToString()); sb.Clear(); continue; }
@@ -273,6 +275,13 @@ internal static class Layouts
         for (string t = type; t != null; t = Parent.TryGetValue(t, out string p) ? p : null)
             if (_byName.TryGetValue(t, out Layout l)) return l;
         return _byName.TryGetValue("unit", out Layout u) ? u : null;
+    }
+
+    /// <summary>The layout of this name and no other (null: there is none).</summary>
+    internal static Layout Named(string name)
+    {
+        if (!_loaded) Load();
+        return _byName.TryGetValue(name, out Layout l) ? l : null;
     }
 
     internal static string Provided(string name, ObjectBase obj, bool insider)
@@ -437,6 +446,15 @@ Row = Damage {damage}%
 Row = {activesonar}
 Row = {cavitating}
 Row = {notching}
+
+; the one-line labels of a map that shows every label (the whole ones above are for the selected unit, the one under the mouse, and where told to)
+[Layout:short]
+Row = {name} | {altitude}ft + {depth}ft
+Separator = ""  ""
+
+[Layout:shortweapon]
+Row = {name} | {impact}
+Separator = ""  ""
 
 [Layout:missile]
 Row = {name} + ({lost}) + ({detected})

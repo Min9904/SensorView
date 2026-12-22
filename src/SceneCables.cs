@@ -82,23 +82,21 @@ internal static partial class Scene
     private static SensorSystem TowedSensorOf(TowedSystem ts) => _towedSensorRef != null && ts != null ? _towedSensorRef(ts) : null;
 
     /// <summary>A ship's gear switch is on (the scene pass runs for it even with every Beams switch off).</summary>
-    internal static bool ShipGearAny => Plugin.TowedBy[new Cat(Kind.Ship, Role.Unit)]?.Value == true || Plugin.ShipMad.Value || Plugin.ShipVds.Value
-                                        || Plugin.ShipTowedDecoys.Value;
+    internal static bool ShipGearAny => M.TowedArrays.Value || M.Mad.Value || M.Vds.Value || M.TowedDecoys.Value;
 
     /// <summary>
-    /// Is this kind of towed gear of this unit drawn? A ship: its own switch per kind (Towed arrays = TowedBy; MAD, VDS, Towed decoys:
-    /// [Ship] switches - menu layout editor v4). Other units: their towed gear switch and their Beams switch, as before.
+    /// Is this kind of towed gear drawn? One switch per kind, for every unit (simple menu 2026-12-22).
     /// </summary>
     internal static bool TowShown(ObjectBase owner, TowKind kind)
     {
         if (owner == null) return false;
-        if (Cats.KindOf(owner) != Kind.Ship) return Plugin.TowedOn(owner) && Plugin.BeamsBy.On(Cats.Of(owner));
         switch (kind)
         {
-            case TowKind.Mad: return Plugin.ShipMad.Value;
-            case TowKind.Vds: return Plugin.ShipVds.Value;
-            case TowKind.Decoy: return Plugin.ShipTowedDecoys.Value;
-            default: return Plugin.TowedOn(owner);
+            case TowKind.Mad: return M.Mad.Value;
+            case TowKind.Vds: return M.Vds.Value;
+            case TowKind.Decoy: return M.TowedDecoys.Value;
+            case TowKind.Dipping: return M.DippingSonar.Value;
+            default: return M.TowedArrays.Value;
         }
     }
 
@@ -186,7 +184,7 @@ internal static partial class Scene
         Color col = kind == TowKind.Decoy ? Style.TowedDecoy : kind == TowKind.Mad ? Style.Mad : kind == TowKind.Vds ? Style.Vds
             : kind == TowKind.Array ? Style.TowedArray : SonarColor;
         // the cable: its own colour (a MAD bird's keeps MadBird); a ship's Cables switch off leaves only the end mark
-        bool cableOn = Cats.KindOf(owner) != Kind.Ship || Plugin.ShipTowCables.Value;
+        bool cableOn = M.TowCables.Value;
         // point 0 is the towed end (Cable.getFinalPointPosition), the last point the attachment on the unit
         Vector3 end = local ? lt.TransformPoint(_cablePoints[0]) : _cablePoints[0];
         Vector3 prev = end, next = end;

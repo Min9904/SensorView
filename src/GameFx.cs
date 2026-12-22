@@ -45,6 +45,62 @@ internal static partial class Scene
         return true;
     }
 
+    /// <summary>
+    /// A game particle system drawn with its own texture and colours on a plain alpha-blended shader (UI/Default, always in a build): for
+    /// effects whose own shader only works under the water (the cavitation's ParticlesAtlased_BelowOnly, with the underwater camera's
+    /// fog), so they also show from above it (to-do 101). False when it cannot be drawn: the caller keeps its own look.
+    /// </summary>
+    internal static bool GameParticlesAnyMedium(ParticleSystem ps, Camera cam, Vector3 shift)
+    {
+        if (ps == null || cam == null) return false;
+        var rend = ps.GetComponent<ParticleSystemRenderer>();
+        Material src = rend != null ? rend.sharedMaterial : null;
+        if (src == null) return false;
+        Material m = Plain(src);
+        if (m == null) return false;
+        if (ps.particleCount == 0) return true;
+        if (_fxMesh == null) _fxMesh = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+        rend.BakeMesh(_fxMesh, cam, ParticleSystemBakeMeshOptions.BakeRotationAndScale | ParticleSystemBakeMeshOptions.BakePosition);
+        if (_fxMesh.vertexCount == 0) return true;
+        if (!m.SetPass(0)) return false;
+        Graphics.DrawMeshNow(_fxMesh, Matrix4x4.Translate(shift));
+        return true;
+    }
+
+    private static readonly Dictionary<Material, Material> _fxPlain = new Dictionary<Material, Material>();
+    private static Shader _plainShader;
+    private static bool _plainTried;
+
+    private static Material Plain(Material src)
+    {
+        if (_fxPlain.TryGetValue(src, out Material m) && m != null) return m;
+        if (_plainShader == null)
+        {
+            if (_plainTried) return null;
+            _plainTried = true;
+            // (not Sprites/Default: it takes _Flip / _RendererColor per renderer, zero in a direct mesh draw)
+            _plainShader = Shader.Find("UI/Default");
+            if (_plainShader == null) { Plugin.Log.LogWarning("Shader UI/Default not found: cavitation keeps Sensor View's look."); return null; }
+        }
+        m = new Material(_plainShader) { hideFlags = HideFlags.HideAndDontSave };
+        if (src.HasProperty("_MainTex"))
+        {
+            m.mainTexture = src.mainTexture;
+            m.mainTextureScale = src.mainTextureScale;
+            m.mainTextureOffset = src.mainTextureOffset;
+        }
+        // legacy particle shaders double their tint colour; others use _Color as it is
+        Color tint = src.HasProperty(TintId) ? src.GetColor(TintId) * 2f : src.HasProperty(ColorId) ? src.GetColor(ColorId) : Color.white;
+        tint.a = Mathf.Clamp01(tint.a);
+        m.color = tint;
+        // values the UI system normally sets as globals: no texture add, no depth test (as every other fill of the view)
+        m.SetVector("_TextureSampleAdd", Vector4.zero);
+        m.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
+        if (_fxPlain.Count > 100) _fxPlain.Clear();
+        _fxPlain[src] = m;
+        return m;
+    }
+
     private static Material Tinted(Material src, Color tint)
     {
         if (!_fxTinted.TryGetValue(src, out Material m) || m == null)

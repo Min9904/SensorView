@@ -10,9 +10,10 @@ namespace SensorView;
 /// TerrainChunk._meshObject) drawn again from a copy with vertex colours instead of its textures - land in light gray shaded by
 /// its slope, the sea bed dark and fading into the background with depth (shallows a little lighter, so coasts read). It is drawn
 /// first with depth testing (near hills hide far ones), then the depth is cleared so everything else still draws over it. The sea
-/// grid is laid over the land too (Scene.DrawTerrainGrid). 2026-11-04, to-do 60: only chunks connected to the main loaded area round
-/// the camera are drawn, so a far unit's own terrain chunks no longer float as islands; the connected set is cached until the visible
-/// chunk list changes or 120 frames pass.
+/// grid is laid over the land too (Scene.DrawTerrainGrid). Drawn are the chunks the game loads round
+/// the camera; those it loads elsewhere for a unit only while that unit is yours or a detected contact (user 2026-12-22; until then only
+/// chunks touching the main area were drawn, which let an undetected unit's through); worked out again when the chunk list changes or
+/// after 120 frames.
 /// </summary>
 internal static partial class Terrain
 {
@@ -38,11 +39,16 @@ internal static partial class Terrain
     /// <summary>Terrain chunks drawn last frame (the grid on the land is sampled again when this changes).</summary>
     internal static int ChunkCount;
 
+    /// <summary>The player's terrain: what the game loads round the camera. The shadow grid covers it.</summary>
     private static readonly HashSet<TerrainChunk> _connected = new HashSet<TerrainChunk>();
+    /// <summary>Terrain outside it that a unit of yours or a detected contact stands on (user 2026-12-22: "undetected unit should not trigger
+    /// those renders"). Not in the shadow grid: a far island would stretch it and coarsen every shadow.</summary>
+    private static readonly HashSet<TerrainChunk> _islands = new HashSet<TerrainChunk>();
+
+    private static bool Shown(TerrainChunk chunk) => _connected.Contains(chunk) || _islands.Contains(chunk);
     private static readonly List<TerrainChunk> _visibleKey = new List<TerrainChunk>();
     private static readonly List<TerrainChunk> _usable = new List<TerrainChunk>();
     private static readonly List<Rect> _rects = new List<Rect>();
-    private static readonly List<int> _queue = new List<int>();
     private static bool _connectedValid;
     private static int _connectedFrame;
     private static bool _hiddenLogged;
@@ -120,7 +126,7 @@ internal static partial class Terrain
         ChunkCount = 0;
         foreach (TerrainChunk chunk in chunks)
         {
-            if (!Usable(chunk) || !_connected.Contains(chunk)) continue;
+            if (!Usable(chunk) || !Shown(chunk)) continue;
             Copy copy = CopyOf(chunk);
             if (copy?.Mesh == null) continue;
             Graphics.DrawMeshNow(copy.Mesh, chunk._meshObject.transform.localToWorldMatrix);
@@ -152,6 +158,7 @@ internal static partial class Terrain
         _visibleKey.Clear();
         for (int i = 0; i < chunks.Count; i++) _visibleKey.Add(chunks[i]);
         _connected.Clear();
+        _islands.Clear();
         _usable.Clear();
         _rects.Clear();
         for (int i = 0; i < chunks.Count; i++)
@@ -162,41 +169,32 @@ internal static partial class Terrain
             _rects.Add(RectOf(chunk));
         }
         if (_usable.Count == 0) return;
-        Vector3 p = cam.transform.position;
-        int start = 0;
-        float best = float.MaxValue;
+        // whose terrain it is, by the game's own test (TerrainManager.updateExistingOrCreateNewChunk): tiles within the view distance of the
+        // camera's tile are loaded for the player; any other only because a unit is there, or a fixed site - detected or not
+        int hidden = 0;
+        int view = Globals._terrainChunksViewDistance;
+        Vector2Int here = Utils.longLatToTile(Singleton<RenderPosition>.Instance.CurrentGeoPosition);
         for (int i = 0; i < _usable.Count; i++)
         {
-            Rect r = _rects[i];
-            if (r.Contains(new Vector2(p.x, p.z))) { start = i; break; }
-            Vector2 centre = r.center;
-            float dx = centre.x - p.x, dz = centre.y - p.z;
-            float d = dx * dx + dz * dz;
-            if (d < best) { best = d; start = i; }
+            if ((_usable[i]._coord - here).magnitude <= view) _connected.Add(_usable[i]);
+            else if (Runner.ContactNear(_rects[i])) _islands.Add(_usable[i]);   // yours or detected: its island may show
+            else hidden++;
         }
-        _queue.Clear();
-        _queue.Add(start);
-        _connected.Add(_usable[start]);
-        for (int qi = 0; qi < _queue.Count; qi++)
-        {
-            int i = _queue[qi];
-            Rect a = _rects[i];
-            for (int j = 0; j < _usable.Count; j++)
-            {
-                if (_connected.Contains(_usable[j]) || !Neighbour(a, _rects[j])) continue;
-                _connected.Add(_usable[j]);
-                _queue.Add(j);
-            }
-        }
-        int hidden = 0;
-        for (int i = 0; i < _usable.Count; i++) if (!_connected.Contains(_usable[i])) hidden++;
         if (hidden > 0 && !_hiddenLogged)
         {
             _hiddenLogged = true;
-            Plugin.Log.LogInfo($"Terrain: {hidden} chunk(s) not connected to the loaded area round the camera are hidden (islands round far units)");
+            Plugin.Log.LogInfo($"Terrain: {hidden} chunk(s) loaded for units your side does not see are hidden");
+        }
+        if (_islands.Count != _islandsLogged && _islandLogs < 30)
+        {
+            _islandsLogged = _islands.Count;
+            _islandLogs++;
+            Plugin.Log.LogInfo($"Terrain: {_islands.Count} chunk(s) away from the camera shown, with a unit of yours or a detected contact on them");
         }
         BuildShadowGrid();
     }
+
+    private static int _islandsLogged, _islandLogs;
 
     private static bool CacheValid(List<TerrainChunk> chunks)
     {
@@ -224,15 +222,6 @@ internal static partial class Terrain
         return new Rect(xMin, zMin, xMax - xMin, zMax - zMin);
     }
 
-    /// <summary>True when two chunk rectangles touch or overlap horizontally, with a gap of 2% of the larger chunk's width allowed.</summary>
-    private static bool Neighbour(Rect a, Rect b)
-    {
-        float gapX = Mathf.Max(0f, Mathf.Max(a.xMin, b.xMin) - Mathf.Min(a.xMax, b.xMax));
-        float gapZ = Mathf.Max(0f, Mathf.Max(a.yMin, b.yMin) - Mathf.Min(a.yMax, b.yMax));
-        float gap = 0.02f * Mathf.Max(a.width, b.width);
-        return gapX <= gap && gapZ <= gap;
-    }
-
     /// <summary>
     /// 2026-11-04, to-do 60: fill the inside corners (notches) of the staircase edge of the connected chunks with
     /// triangle strips, so the edge reads as a diagonal chamfer instead of a row of square steps. Rebuilt only when
@@ -256,8 +245,8 @@ internal static partial class Terrain
         _fillColors.Clear();
         _fillTris.Clear();
         _fillIndices.Clear();
-        if (_connected.Count < 2) return;
-        for (int i = 0; i < _usable.Count; i++) if (_connected.Contains(_usable[i])) _fillIndices.Add(i);
+        if (_connected.Count + _islands.Count < 2) return;
+        for (int i = 0; i < _usable.Count; i++) if (Shown(_usable[i])) _fillIndices.Add(i);
         for (int ii = 0; ii < _fillIndices.Count; ii++)
         {
             int i = _fillIndices[ii];
@@ -323,11 +312,11 @@ internal static partial class Terrain
         return new Vector2(shared.x + qx * 0.5f * w, shared.y + qz * 0.5f * h);
     }
 
-    /// <summary>True when a connected chunk covers a point (used to tell an empty completing cell from a filled one).</summary>
-    private static bool Covered(Vector2 p)
+    /// <summary>True when a drawn chunk covers a point (used to tell an empty completing cell from a filled one).</summary>
+    internal static bool Covered(Vector2 p)
     {
         for (int i = 0; i < _usable.Count; i++)
-            if (_connected.Contains(_usable[i]) && _rects[i].Contains(p)) return true;
+            if (Shown(_usable[i]) && _rects[i].Contains(p)) return true;
         return false;
     }
 
@@ -556,7 +545,7 @@ internal static partial class Terrain
     private static float BandMiddle(float[] bands, float m) => TerrainMath.BandMiddle(bands, m);
 
     /// <summary>Colour of terrain at Unity height y with surface normal n; stepped = snapped to its band.</summary>
-    private static Color BandColor(float y, Vector3 n, bool stepped)
+    internal static Color BandColor(float y, Vector3 n, bool stepped)
     {
         float lit = 0.55f + 0.45f * Mathf.Clamp01(Vector3.Dot(n, Light));
         float heightM = y * Runner.MetersPerUnit;
@@ -598,10 +587,10 @@ internal static partial class Terrain
         _grid = null;
         _copies.Clear();
         _connected.Clear();
+        _islands.Clear();
         _visibleKey.Clear();
         _usable.Clear();
         _rects.Clear();
-        _queue.Clear();
         _connectedValid = false;
         _connectedFrame = 0;
         _hiddenLogged = false;
