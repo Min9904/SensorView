@@ -485,7 +485,7 @@ internal static partial class Scene
         {
             Vector3 local = owner.transform.InverseTransformPoint(mount.transform.position);
             bool atOrigin = local.sqrMagnitude < 1e-10f;
-            if (!atOrigin || mount.GetComponentInChildren<MeshFilter>() != null) return from;   // a real part: the game's point is right
+            if (!atOrigin || mount.GetComponentInChildren<MeshFilter>(true) != null) return from;   // a real part: the game's point is right
         }
         return Radome.DesignatorPoint(owner, out Vector3 p, out _) ? p : from;
     }
@@ -502,7 +502,7 @@ internal static partial class Scene
             if (ecm == null || !ecm.IsOn.Value) continue;
             if (Views.Unseen(ecm._baseObject)) continue;
             Vector3 from = ecm.SensorPosition;
-            if (Views.Flat && ecm._baseObject != null && Runner.DrawnShift.TryGetValue(ecm._baseObject, out Vector3 lie)) from += lie;
+            from += DrawnOff(ecm._baseObject);
             // offensive jamming: the game jams what lies within JamConeFov / 2 of the line to the target point, in yaw only
             // (SensorSystemECM), out to the jammer's MaxRange - a flat wedge on the sea
             if (ecm._ecm?._ep != null)
@@ -523,7 +523,7 @@ internal static partial class Scene
                 if (kv.Key != null && !kv.Key.IsDestroyed)
                 {
                     Vector3 jammed = kv.Key.transform.position;
-                    if (!Views.Flat || LinkEnd(kv.Key, ref jammed)) Zigzag(from, jammed, cam, wppScale);
+                    if (LinkEnd(kv.Key, ref jammed)) Zigzag(from, jammed, cam, wppScale);
                 }
         }
     }

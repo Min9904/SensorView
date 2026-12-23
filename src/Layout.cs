@@ -416,7 +416,7 @@ internal static class Layouts
 ; Code mods can add fields (SensorViewApi.RegisterField) and layouts (SensorViewApi.SetLayout); words: SensorViewText.ini.
 ;
 ; Fields (each only while it has a value):
-;   every label     name
+;   every label     name reaction (how far the selected unit's crew has got with a contact: a tick, seconds, wait)
 ;   unit            lost detected destroyed speed speed_kmh relspeed relspeed_kmh noise emission visible depth depth_m surfaced
 ;                   altitude altitude_m damage activesonar cavitating notching
 ;   missile         name lost detected speed speed_kmh relspeed relspeed_kmh altitude altitude_m impact phase seekeron guidance
@@ -436,7 +436,7 @@ internal static class Layouts
 ;   towed           name activesonar
 
 [Layout:unit]
-Row = {name} + ({lost}) + ({detected})
+Row = {name} + ({lost}) + ({detected}) + {reaction}
 Row = {destroyed}
 Row = SPD: {speed}kts | RTS: {relspeed}kts
 Row = Noise: {noise} dB | Emission: {emission} | {visible}
@@ -449,15 +449,15 @@ Row = {notching}
 
 ; the one-line labels of a map that shows every label (the whole ones above are for the selected unit, the one under the mouse, and where told to)
 [Layout:short]
-Row = {name} | {altitude}ft + {depth}ft
+Row = {name} + {reaction} | {altitude}ft + {depth}ft
 Separator = ""  ""
 
 [Layout:shortweapon]
-Row = {name} | {impact}
+Row = {name} + {reaction} | {impact}
 Separator = ""  ""
 
 [Layout:missile]
-Row = {name} + ({lost}) + ({detected})
+Row = {name} + ({lost}) + ({detected}) + {reaction}
 Row = SPD: {speed}kts | RTS: {relspeed}kts
 Row = Alt: {altitude}ft
 Row = Impact in {impact}
@@ -469,7 +469,7 @@ Row = {destroyed} + {spoofed} + {failure} + {jammed} + {wrecked} + Damage {damag
 Join = ""  ""
 
 [Layout:torpedo]
-Row = {name} + ({lost}) + ({detected})
+Row = {name} + ({lost}) + ({detected}) + {reaction}
 Row = SPD: {speed}kts | RTS: {relspeed}kts
 Row = Alt: {altitude}ft | {depth}ft
 Row = Fuel: {fuel}nm
@@ -484,12 +484,11 @@ Row = SPD: {speed}kts | RTS: {relspeed}kts
 Row = {failure}
 
 [Layout:compact]
-Row = {name} + {phase}
+Row = {name} + {reaction} + {phase}
 Row = {altitude}ft + {depth}ft deep + {speed}kt + t{flighttime}s + d{flightdist}nm + {destroyed} + {spoofed} + {nolink} + run {runleft}nm + set {setdepth}ft + {wrecked} + Damage {damage}% + {failure} + {jammed} + {onwire} + {targetlost} + ({lost}) + ({detected}) | RTS: {relspeed}kts
 
 [Layout:unguided]
 Row = {name}
-Row = RTS: {relspeed}kts
 
 [Layout:survivors]
 Row = {name}

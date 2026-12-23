@@ -83,12 +83,13 @@ internal sealed class ShapeModel
         var seen = new HashSet<long>();
         var ea = new List<int>(); var eb = new List<int>();
         List<int> t = Body.Tri;
+        long nv = Body.X.Count;   // (key a * nv + b: with a << 32 | b the hash is a ^ b, nearly the same for all edges of neighbouring corners - 99 ms for a B-52, now 3)
         for (int k = 0; k + 2 < t.Count; k += 3)
             for (int e = 0; e < 3; e++)
             {
                 int a = t[k + e], b = t[k + (e + 1) % 3];
                 if (a > b) { int s = a; a = b; b = s; }
-                if (seen.Add(((long)a << 32) | (uint)b)) { ea.Add(a); eb.Add(b); }
+                if (seen.Add(a * nv + b)) { ea.Add(a); eb.Add(b); }
             }
         int n = ea.Count;
         _ax = new float[n]; _ay = new float[n]; _az = new float[n]; _bx = new float[n]; _by = new float[n]; _bz = new float[n];
@@ -208,7 +209,7 @@ internal sealed class ShapeModel
     private const int PN = 180;   // 0 .. 0.9 of the length
 
     /// <summary>Lowest / highest outline point near the centre line (|x| under 4 % of the length) per 0.5 % of the length;
-    /// fuselage height = median height 15-60 % behind the tip.</summary>
+    /// fuselage height = median height 15-60 % behind the tip (slices of an open bay left out).</summary>
     internal float Profile()
     {
         if (_pLo != null) return _pH;
@@ -230,6 +231,9 @@ internal sealed class ShapeModel
             if (s > 0.15f && s < 0.6f && !float.IsNaN(_pLo[k])) hs.Add(_pHi[k] - _pLo[k]);
         }
         _pH = Median(hs);
+        // a body left open for its weapons bay and cockpit (doors and canopy are parts of their own: the Ko-45) has no floor or no top in most slices, "0.29 m high":
+        // a step of 3 cm was a big bulge then. No fuselage is lower than 4 % of its length (base game: 5.5 % and more): only the slices that are whole count.
+        if (_pH < 0.04f * L) { hs.RemoveAll(v => v < 0.04f * L); if (hs.Count > 0) _pH = Median(hs); }
         return _pH;
     }
 

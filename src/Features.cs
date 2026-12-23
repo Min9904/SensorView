@@ -54,12 +54,12 @@ internal static class Features
 
     static Features()
     {
-        Add(Feature.Terrain, "terrain", "Terrain", () => E(M.TerrainLook, Plugin.ShowTerrain, Plugin.TerrainGrid, Plugin.TerrainBands));
+        Add(Feature.Terrain, "terrain", "Terrain", () => E(M.TerrainLook, Plugin.ShowTerrain, Plugin.TerrainBands));
         Add(Feature.Grid, "grid", "Sea grid and range rings", () => E(Plugin.ShowGrid, Plugin.ShowRangeRings));
         Add(Feature.Models, "models", "Unit and weapon models", () => Join(P(Plugin.ModelsBy), P(Plugin.FrontOnlyBy), P(Plugin.ModelOpacityBy),
             P(Plugin.ModelGlowBy), P(Plugin.ModelMinPixelsBy), E(M.Models, M.FrontOnly, M.ModelOpacity, M.ModelGlow, M.ModelMinPixels, M.ModelStyle, Plugin.ForceModels, Plugin.MunitionsOpaque, Plugin.CarriedMunitions, Plugin.GlowBloom)));
-        Add(Feature.Symbols, "symbols", "Track symbols", () => Join(P(Plugin.HideSymbolBy), E(M.HideSymbol, M.SymbolSize, Plugin.IconPixels, Plugin.SymbolLineOpacity)));
-        Add(Feature.Labels, "labels", "Unit and weapon labels", () => Join(P(Plugin.LabelsBy), E(M.UnitLabels, M.WeaponLabels, Plugin.HideOverlappingLabels, Plugin.EveryLabel, Plugin.UnitStats, Plugin.ShowRadial)));
+        Add(Feature.Symbols, "symbols", "Track symbols", () => Join(P(Plugin.HideSymbolBy), E(M.Symbols, M.HideSymbol, M.SymbolSize, Plugin.IconPixels, Plugin.SymbolLineOpacity)));
+        Add(Feature.Labels, "labels", "Unit and weapon labels", () => Join(P(Plugin.LabelsBy), E(M.UnitLabels, M.WeaponLabels, M.LabelStyle, M.LabelRows, M.LabelSpeed, Plugin.HideOverlappingLabels, Plugin.EveryLabel, Plugin.UnitStats, Plugin.ShowRadial)));
         Add(Feature.Trails, "trails", "Trails", () => Join(P(Plugin.TrailsBy), E(M.Trails, Plugin.TrailSeconds, Plugin.WeaponTrailSeconds)));
         Add(Feature.Wakes, "wakes", "Wakes", () => E(Plugin.ShowWakeBubbles));
         Add(Feature.Fans, "fans", "Bearing-only fans", () => E(Plugin.ShowBearingFans));
@@ -111,9 +111,10 @@ internal static class Features
 
     // ---- the test at each draw site ----
 
-    /// <summary>Sensor View draws this feature itself (no running module has taken it over).</summary>
+    /// <summary>Sensor View draws this feature itself (no running module has taken it over), and the picture being drawn has its layer (Layers).</summary>
     internal static bool Ours(Feature f)
     {
+        if (!Layers.On(Layers.Of(f))) return false;
         Refresh();
         return _owner[(int)f] == null;
     }

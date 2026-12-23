@@ -17,6 +17,9 @@ internal sealed class MenuItem
     internal float Min, Max, Step;               // number settings: slider range and step
     internal Func<bool> Get;                     // custom switch (not a cfg entry)
     internal Action<bool> Set;
+    internal Action Press;                       // a button (extension API 10) ...
+    internal string PressText, PressKey;         // ... what is on it, and the row's text key
+    internal SensorViewLayers Layer;             // says "(layer off)" while the view in the world does not draw this layer
     internal Func<bool> Visible;                 // shown only while this is true
     internal Func<bool> Blocked;                 // hybrid view rules it out: shown under a black tint, not clickable
     internal string Help;                        // what it does (the help line; else the cfg description)
@@ -49,6 +52,7 @@ internal sealed class MenuItem
 
     internal MenuItem When(Func<bool> visible) { Visible = visible; return this; }
     internal MenuItem Tint(Func<bool> blocked) { Blocked = blocked; return this; }
+    internal MenuItem In(SensorViewLayers layer) { Layer = layer; return this; }
     internal MenuItem Under(MenuItem parent, string page = null) { Parent = parent; Page = page; parent.Children.Add(this); return this; }
     internal MenuItem Times(float scale, Units.Q unit = Units.Q.None) { Scale = scale; Unit = unit; return this; }
     internal MenuItem Say(string text, Func<bool> when) { Says = text; SaysWhen = when; return this; }
@@ -57,7 +61,7 @@ internal sealed class MenuItem
     /// <summary>The row's text key: menu.row.&lt;cfg section&gt;.&lt;cfg key&gt; (colours menu.row.colour....), or from tab and label.</summary>
     internal string Key => _key ??= "menu.row." + (Entry != null
         ? (Colour ? "colour." : "") + Entry.Definition.Section + "." + Entry.Definition.Key
-        : SettingsCatalog.Slug(Tab) + "." + SettingsCatalog.Slug(Label));
+        : PressKey != null ? PressKey.Substring("menu.row.".Length) : SettingsCatalog.Slug(Tab) + "." + SettingsCatalog.Slug(Label));
     private string _key;
 
     internal string GroupKey => "menu.group." + SettingsCatalog.Slug(Tab) + "." + SettingsCatalog.Slug(Group);
@@ -130,13 +134,30 @@ internal static class SettingsCatalog
 
         // ================================ Tactical view ================================
         Tab(Tactical);
+        // what the view in the world is made of (user 2026-12-23): each can go, down to a plain 3D map of terrain, models and grid. A map has a list of its own.
+        // Those with finer settings are the same settings as on their own rows further down (Layers.cs).
+        Block("Layers");
+        Card("World", 0);
+        Custom("Terrain", "Land and sea bed.", () => Layers.Terrain, v => Layers.Terrain = v).Tint(() => Plugin.HybridView.Value && !Plugin.HybridTerrain.Value);
+        Row("Sea grid", "A reference grid on the sea.", Plugin.ShowGrid).Tint(() => Plugin.HybridView.Value && !Plugin.HybridGrid.Value);
+        Row("3D models", "Ships, aircraft, weapons and land sites.", M.Models).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
+        Row("Symbols", "Track symbols, drop lines, direction pointers, bearing fans, mines and sonobuoys.", M.Symbols);
+        Custom("Labels", "All text in the view: names, speeds, status, notes.", () => Layers.Labels, v => Layers.Labels = v);
+        Row("Trails", "Where units and weapons came from.", M.Trails);
+        Card("Sensors and weapons", 1);
+        Row("Beams", "Radar, illuminator, CIWS and laser beams, and jamming.", M.Beams);
+        Custom("Seeker cones", "Where weapons look, and what they track.", () => Layers.Cones, v => Layers.Cones = v);
+        Custom("Guidance lines", "Data links, command lines and wires.", () => Layers.Links, v => Layers.Links = v);
+        Row("Weapon effects", "Gun rounds, tracers, motor flames, explosions, splashes, fires and end markers.", M.WeaponEffects);
+        Row("Decoys", "Chaff, flares, noisemakers and the lines to them.", M.Decoys);
+        Row("Underwater gear", "Towed arrays, variable-depth and dipping sonar, MAD, cables, cavitation, wakes and the sonar layer.", M.UnderwaterGear);
         Block("Contacts");
         Card("Visibility", 0);
         Row("Mode", "Choose how much information Sensor View can reveal.", Plugin.Visibility);
         Content(OptionsMenu.Part.ModeText, "What the mode shows");
         Row("Limit view to the horizon", "Hide objects beyond the combined horizon of the camera and the object.", Plugin.HorizonLimit).When(() => Plugin.AllUnits);
         Row("Show models hidden by the game", "Show models even when the game hides unidentified units in 3D. Only available in Cheat with Sensor View models.", Plugin.ForceModels).When(() => Plugin.AllUnits && M.Models.Value).Tint(() => Plugin.HybridView.Value);
-        Row("Bearing-only fans", "Show the direction of an ESM or sonar contact when range is unknown.", Plugin.ShowBearingFans).When(() => Plugin.Visibility.Value == Plugin.VisibilityMode.PlayerTracks);
+        Row("Bearing-only fans", "Show the direction of an ESM or sonar contact when range is unknown.", Plugin.ShowBearingFans).When(() => Plugin.Visibility.Value == Plugin.VisibilityMode.PlayerTracks).In(SensorViewLayers.Symbols);
         Row("Smooth contact movement", "Move contacts with a radar or visual fix every frame. Off moves them only when the game's map updates.", Plugin.SteadyContacts).When(() => !Plugin.AllUnits);
         Custom("Hide unidentified units in 3D", "The game's own option (Options > Gameplay). Strict fair always turns it on.", () => Runner.HideOption, Runner.SetHideOption).When(() => !Plugin.Strict);
         Num("Lost contacts fade over", "How long a lost contact remains at its last known position, in game seconds.", Plugin.LostFadeSeconds, 0f, 600f, 10f, " s").When(() => !Plugin.AllUnits);
@@ -153,6 +174,10 @@ internal static class SettingsCatalog
         Row("Ground units", "Show land units and sites.", Plugin.ShowGround);
         Block("Track information");
         Card("Labels", 0);
+        Func<bool> fullLabels = () => M.UnitLabels.Value == M.LabelMode.Full || M.WeaponLabels.Value == M.LabelMode.Full, styled = () => fullLabels() && M.LabelStyle.Value != LabelStyle.Mode.Classic;
+        MenuItem look = Row("Label style", "Classic: one line per statistic. Labels: short, in words. Symbols: symbols with units. Symbols only: no units.", M.LabelStyle).Say("Only Full labels have a style.", () => !fullLabels());
+        Row("Label rows", "Fewer rows are wider. 4 rows suit both speeds.", M.LabelRows).When(styled).Under(look);
+        Row("Speed shown", "Relative is to the selected unit or followed weapon; a minus means it is moving away.", M.LabelSpeed).When(styled).Under(look);
         MenuItem labels = Row("Unit labels", "Compact adds one summary line below the name. Full lists each statistic on its own line.", M.UnitLabels);
         Row("Speed, altitude and status", "Include unit statistics and status flags in full labels.", M.UnitStatus).When(() => M.UnitLabels.Value == M.LabelMode.Full).Under(labels);
         Tone("Activity alerts", "Active sonar, emissions and cavitation.", "Alert").When(() => M.UnitLabels.Value == M.LabelMode.Full && M.UnitStatus.Value).Under(labels);
@@ -162,11 +187,13 @@ internal static class SettingsCatalog
         Row("Guidance and status", "Show guidance state, damage and failures.", M.WeaponStatus).When(() => M.WeaponLabels.Value == M.LabelMode.Full).Under(weaponLabels);
         Tone("Warnings", "Warning colour for lost targets, damage and failures.", "Warning").When(() => M.WeaponLabels.Value == M.LabelMode.Full && M.WeaponStatus.Value).Under(weaponLabels);
         Row("Hide overlapping labels", "Keep the higher-priority label when two labels overlap.", Plugin.HideOverlappingLabels).When(() => M.UnitLabels.Value != M.LabelMode.Off || M.WeaponLabels.Value != M.LabelMode.Off);
-        MenuItem salvo = Row("Group missile salvos", "Give nearby missiles of the same type, side and course one shared label.", Plugin.GroupSalvos).When(() => M.WeaponLabels.Value != M.LabelMode.Off);
+        Row("Crew reaction", "Behind a contact's name, for the selected unit: a tick once its crew has worked the contact out and may engage, the seconds left until then, or wait while others come first. As on the game's map.", M.CrewReaction).When(() => M.UnitLabels.Value != M.LabelMode.Off || M.WeaponLabels.Value != M.LabelMode.Off);
+        Row("Group units", "Units of one formation, yours and your allies', whose symbols overlap are one symbol with their number beside it. Come closer to part them. The map has its own switch.", Plugin.GroupUnits).In(SensorViewLayers.Symbols);
+        MenuItem salvo = Row("Group munitions", "Nearby missiles of the same type, side and course are one symbol with one label (4x). The map has its own switch.", Plugin.GroupSalvos).When(() => M.WeaponLabels.Value != M.LabelMode.Off);
         Num("Group within", "Screen distance at which missiles join a salvo.", Plugin.SalvoRadiusPixels, 8f, 96f, 1f, " px").Under(salvo);
-        Row("Relative speed", "Show speed relative to the selected unit or followed weapon.", Plugin.ShowRadial).When(() => M.UnitLabels.Value >= M.LabelMode.Compact || M.WeaponLabels.Value >= M.LabelMode.Compact);
+        Row("Relative speed", "Show speed relative to the selected unit or followed weapon.", Plugin.ShowRadial).When(() => !styled() && (M.UnitLabels.Value >= M.LabelMode.Compact || M.WeaponLabels.Value >= M.LabelMode.Compact));
         Card("Symbols and movement", 1);
-        MenuItem sizeMode = Row("Symbol size", "Use pixels for a constant screen size, or a world size in feet.", M.SymbolSize);
+        MenuItem sizeMode = Row("Symbol size", "Use pixels for a constant screen size, or a world size in feet.", M.SymbolSize).In(SensorViewLayers.Symbols);
         Num("Half width", "Symbol half width on screen.", Plugin.IconPixels, 4f, 30f, 1f, " px").When(() => !Plugin.FixedSizes.Value).Under(sizeMode);
         Num("World size", "Symbol width in the world.", Plugin.SymbolFeet, 100f, 5000f, 50f, " ft").When(() => Plugin.FixedSizes.Value).Under(sizeMode);
         Num("Minimum on screen", "Keep distant symbols readable.", Plugin.FixedMinPixels, 2f, 20f, 1f, " px").When(() => Plugin.FixedSizes.Value).Under(sizeMode);
@@ -174,9 +201,10 @@ internal static class SettingsCatalog
         MenuItem trails = Row("Trails", "Show movement history for units and weapons.", M.Trails);
         Num("Unit history", "Game seconds of movement to keep for units.", Plugin.TrailSeconds, 30f, 1800f, 30f, " s").Under(trails);
         Num("Weapon history", "Game seconds of movement to keep for weapons.", Plugin.WeaponTrailSeconds, 5f, 600f, 5f, " s").Under(trails);
-        MenuItem pointer = Row("Direction pointer", "Project the track forward along its current velocity.", Plugin.ShowVelocity);
+        Row("Shorten crowded trails", "Where many trails lie close together, as in a rocket salvo, they fade out sooner: the more, the sooner.", M.TrailsThin).Under(trails);
+        MenuItem pointer = Row("Direction pointer", "Project the track forward along its current velocity.", Plugin.ShowVelocity).In(SensorViewLayers.Symbols);
         Num("Look ahead", "Length of the velocity vector in game seconds.", Plugin.VelocitySeconds, 10f, 600f, 10f, " s").Under(pointer);
-        Row("Drop lines to sea level", "Connect airborne and submerged tracks to the sea surface to show height or depth.", M.DropLines);
+        Row("Drop lines to sea level", "Connect airborne and submerged tracks to the sea surface to show height or depth.", M.DropLines).In(SensorViewLayers.Symbols);
         Block("Guidance");
         Card("Beams and links", 0);
         MenuItem beams = Row("Beams", "One switch for all radar, illuminator, CIWS and laser beams on every platform. Guidance lines and seeker cones have their own controls.", M.Beams);
@@ -208,6 +236,7 @@ internal static class SettingsCatalog
         SeekerRow(6).Under(cones, "Seeker types");
         SeekerRow(7).Under(cones, "Seeker types");
         SeekerRow(8).Under(cones, "Seeker types");
+        Row("Soft glow", "A halo round seeker cones, like the beams'. Off: clean edges. Its width and strength are the beams'.", M.ConeGlow).When(() => Plugin.SoftBeams.Value).Under(cones, "Shape");
         Row("Start at", "Locate the seeker using the nose shape or set its position along the body.", M.SeekerStart).Under(cones, "Shape");
         Num("Position along body", "50% starts at the centre and 100% at the tip.", Plugin.SeekerFramePosition, 50f, 100f, 1f, "%").Times(100f).When(() => M.SeekerStart.Value == M.SeekerStartMode.Manual).Under(cones, "Shape");
         Num("Cone width at the missile", "Width of the cone where it meets the weapon, as a share of the weapon's width.", Plugin.MunitionConeWidth, 5f, 100f, 5f, "%").Times(100f).Under(cones, "Shape");
@@ -239,30 +268,30 @@ internal static class SettingsCatalog
         SeekerLook(8, 1).Under(cones, "Tracking colours");
         Num("Cone opacity", "Default tracking opacity. Search starts at half this value. Individual adjustments take priority.", Plugin.ConeOpacity, 0f, 50f, 1f, "%").Times(100f).When(() => M.Cones.Value != M.ConeMode.Off);
         Num("Return opacity", "Default opacity for radar and laser returns. Individual adjustments take priority. Beam glow does not apply.", Plugin.ReceiveConeOpacity, 0f, 100f, 2f, "%").Times(100f).When(() => Seekers.Shows(Seekers.Type.Semi, true) || Seekers.Shows(Seekers.Type.Laser, true));
-        Row("Jamming", "Show jammer sectors and zigzag lines to affected weapons. The colour also applies to home-on-jam tracking.", Plugin.ShowJamming, "Jamming");
+        Row("Jamming", "Show jammer sectors and zigzag lines to affected weapons. The colour also applies to home-on-jam tracking.", Plugin.ShowJamming, "Jamming").In(SensorViewLayers.Beams);
 
         // ================================ Weapons & gear ================================
         Tab(Weapons);
         Block("Weapon effects");
         Card("Guns and missiles", 0);
-        MenuItem guns = Row("Gun rounds and CIWS tracers", "Show shells and close-in weapon fire.", M.GunRounds, "GunShell");
+        MenuItem guns = Row("Gun rounds and CIWS tracers", "Show shells and close-in weapon fire.", M.GunRounds, "GunShell").In(SensorViewLayers.WeaponEffects);
         Row("CIWS tracers", "Use the game's tracer particles or draw thin dashes at simulated rounds.", M.Tracers).Under(guns);
         Tone("Guided shells", "Guided projectile colour.", "GuidedShell").Under(guns);
         Tone("CIWS rounds", "Rapid-fire tracer colour.", "CiwsRound").Under(guns);
         Num("Tracer width", "Thickness of CIWS streaks.", Plugin.CiwsTracerScale, 0.5f, 6f, 0.1f, "×").When(() => Plugin.CiwsGameTracers.Value).Under(guns);
         Num("Tracer brightness", "Brightness of CIWS streaks.", Plugin.CiwsTracerBrightness, 0.5f, 5f, 0.1f, "×").When(() => Plugin.CiwsGameTracers.Value).Under(guns);
-        MenuItem cross = Row("Gun aim crosses", "Mark the predicted point of impact for slow-firing guns.", M.GunCross);
+        MenuItem cross = Row("Gun aim crosses", "Mark the predicted point of impact for slow-firing guns.", M.GunCross).In(SensorViewLayers.WeaponEffects);
         Num("Hide at or above", "Hide aim crosses on guns firing at this rate or faster.", Plugin.FastGunRpm, 10f, 600f, 10f, " rpm").Under(cross);
-        Row("Missile motor flames", "Show the game's exhaust flame during a motor burn.", Plugin.GameLookJets).Tint(() => Plugin.HybridView.Value);
-        MenuItem markers = Row("End markers", "Show an X and the available reason when a weapon ends.", M.EndMarkers);
+        Row("Missile motor flames", "Show the game's exhaust flame during a motor burn.", Plugin.GameLookJets).Tint(() => Plugin.HybridView.Value).In(SensorViewLayers.WeaponEffects);
+        MenuItem markers = Row("End markers", "Show an X and the available reason when a weapon ends.", M.EndMarkers).In(SensorViewLayers.WeaponEffects);
         Num("Stay for", "Real seconds before an end marker disappears.", Plugin.DeathMarkerSeconds, 2f, 60f, 1f, " s").Under(markers);
         Card("Impacts and damage", 1);
-        MenuItem blast = Row("Explosions", "Show weapon explosions and hit flashes.", M.Explosions, "Explosion").Tint(() => Plugin.HybridView.Value);
+        MenuItem blast = Row("Explosions", "Show weapon explosions and hit flashes.", M.Explosions, "Explosion").Tint(() => Plugin.HybridView.Value).In(SensorViewLayers.WeaponEffects);
         Tone("Failed warheads", "Small explosion from a malfunctioning warhead.", "DudExplosion").Under(blast);
         Num("Duration", "Duration of each explosion.", Plugin.ExplosionSeconds, 0.3f, 5f, 0.1f, " s").Under(blast);
         Num("Opacity", "Explosion fill opacity.", Plugin.ExplosionOpacity, 0f, 50f, 1f, "%").Times(100f).Under(blast);
-        Row("Water splashes", "Show impacts on the sea surface.", M.Splashes, "ShellSplash").Tint(() => Plugin.HybridView.Value);
-        Row("Fires on board", "Show fires on damaged units.", Plugin.ShowFires, "Fire").Tint(() => Plugin.HybridView.Value);
+        Row("Water splashes", "Show impacts on the sea surface.", M.Splashes, "ShellSplash").Tint(() => Plugin.HybridView.Value).In(SensorViewLayers.WeaponEffects);
+        Row("Fires on board", "Show fires on damaged units.", Plugin.ShowFires, "Fire").Tint(() => Plugin.HybridView.Value).In(SensorViewLayers.WeaponEffects);
         MenuItem dead = Row("Destroyed units", "Keep wrecks until the game removes them or fade them after a delay.", M.Destroyed, "Destroyed");
         Num("Show for", "Time to keep a destroyed contact.", Plugin.DestroyedHideSeconds, 0f, 1800f, 30f, " s").When(() => M.Destroyed.Value == M.DeadMode.Fade).Under(dead);
         Block("Countermeasures and survivors");
@@ -272,21 +301,20 @@ internal static class SettingsCatalog
         Row("Decoy labels", "Show available names and remaining time on decoys.", M.DecoyLabels).When(() => M.Decoys.Value);
         Row("Line to the decoy", "Connect a fooled weapon to the decoy it follows, where the mode allows.", Plugin.DecoyCaptureLines, "Spoofed").When(() => M.Decoys.Value);
         Card("Other contacts", 1);
-        Row("Sonobuoys", "Show dropped sonar buoys and their hydrophones.", Plugin.ShowSonobuoys, "Sonobuoy");
-        Row("Sea mines", "Show known mines using a spiked symbol.", Plugin.ShowMines, "SeaMine");
+        Row("Sonobuoys", "Show dropped sonar buoys and their hydrophones.", Plugin.ShowSonobuoys, "Sonobuoy").In(SensorViewLayers.Symbols);
+        Row("Sea mines", "Show known mines using a spiked symbol.", Plugin.ShowMines, "SeaMine").In(SensorViewLayers.Symbols);
         Row("Survivors", "Show life rafts, ejected pilots and parachutists.", Plugin.ShowSurvivors, "Survivors");
         Block("Underwater equipment");
         Card("Sensors and cables", 0);
-        Row("Towed arrays", "Show deployed towed sonar arrays.", M.TowedArrays, "TowedArray");
-        Row("Variable-depth sonar", "Show variable-depth sonar bodies.", M.Vds, "Vds");
-        Row("Dipping sonar", "Show a lowered sonar beneath a helicopter.", M.DippingSonar);
-        Row("Magnetic anomaly detectors", "Show MAD equipment.", M.Mad, "MadBird");
-        Row("Tow cables", "Connect visible towed equipment to its platform.", M.TowCables, "TowedCable");
+        Row("Towed arrays", "Show deployed towed sonar arrays.", M.TowedArrays, "TowedArray").In(SensorViewLayers.Underwater);
+        Row("Variable-depth sonar", "Show variable-depth sonar bodies.", M.Vds, "Vds").In(SensorViewLayers.Underwater);
+        Row("Dipping sonar", "Show a lowered sonar beneath a helicopter.", M.DippingSonar).In(SensorViewLayers.Underwater);
+        Row("Magnetic anomaly detectors", "Show MAD equipment.", M.Mad, "MadBird").In(SensorViewLayers.Underwater);
+        Row("Tow cables", "Connect visible towed equipment to its platform.", M.TowCables, "TowedCable").In(SensorViewLayers.Underwater);
         Card("Underwater motion", 1);
-        MenuItem towedDecoys = Row("Towed decoys", "Show towed acoustic decoys.", M.TowedDecoys, "TowedDecoy");
-        Row("Show wash", "Show the disturbed water behind the decoy.", Plugin.TowedDecoyWash).Under(towedDecoys);
-        Row("Ship wakes", "Show the wake of a ship that a wake-homing torpedo is running at.", Plugin.ShowWakeBubbles, "WakeBubble");
-        Row("Cavitation", "Show propeller bubbles near the selected or followed contact, or at all ranges.", M.Cavitation);
+        Row("Towed decoys", "Show towed acoustic decoys.", M.TowedDecoys, "TowedDecoy").In(SensorViewLayers.Underwater);
+        Row("Ship wakes", "Dots along the wake of a ship that a wake-homing torpedo is running at, in the ship's colour, as on the game's map.", Plugin.ShowWakeBubbles).In(SensorViewLayers.Underwater);
+        Row("Cavitation", "Show propeller bubbles near the selected or followed contact, or at all ranges.", M.Cavitation).In(SensorViewLayers.Underwater);
         Row("Sea bed columns", "Connect submerged contacts to the sea floor.", M.Seabed);
 
         // ================================ Appearance ================================
@@ -302,21 +330,26 @@ internal static class SettingsCatalog
         Row("Weapons on launchers and pylons", "Draw carried weapons before launch.", Plugin.CarriedMunitions).When(() => M.Models.Value).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
         Block("Model style");
         Card("Lighting", 0);
-        MenuItem style = Row("Style", "Holographic glows, Flat uses solid colours, Plastic uses game lighting, and CPU uses custom shading.", M.ModelStyle).When(() => M.Models.Value).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value).Say("CPU shading can lower the frame rate.", () => M.ModelStyle.Value == M.StyleMode.CPU);
+        MenuItem style = Row("Style", "Holographic glows, Flat uses solid colours, Plastic uses game lighting, and CPU is matte with an outline; its gear has everything about the light.", M.ModelStyle).When(() => M.Models.Value).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value).Say("CPU shading can lower the frame rate.", () => M.ModelStyle.Value == M.StyleMode.CPU);
         Row("Surface detail", "Include the game's surface detail under plastic lighting.", Plugin.ShadeGameDetail).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.Plastic).Under(style);
-        Num("Light angle", "Direction of the CPU shading light.", Plugin.ShadeLightAngle, -180f, 180f, 5f, "°").When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
+        Row("Outline", "A thin bright line round the silhouette.", Plugin.ShadeOutline).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
+        Num("Outline thickness", "How thick that line is.", Plugin.ShadeOutlineWidth, 0.5f, 5f, 0.1f, " px").When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU && Plugin.ShadeOutline.Value).Under(style);
+        Row("Light stands still", "The light stays where it is in the world, like a sun. Off: it goes round with the camera.", Plugin.ShadeLightFixed).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
+        Num("Light angle", "Where the light comes from, clockwise from north.", Plugin.ShadeLightAngle, -180f, 180f, 5f, "°").When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
         Num("Light height", "Height of the model light above the horizon.", Plugin.ShadeLightHeight, 0f, 90f, 5f, "°").When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
         Num("Softness", "Width of the light to dark transition.", Plugin.ShadeSoftness, 0f, 100f, 5f, "%").Times(100f).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
         Num("Shadow brightness", "Brightness of unlit surfaces.", Plugin.ShadeDark, 0f, 90f, 5f, "%").Times(100f).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
+        Num("Light from below", "A faint light onto the shaded side, so it keeps its shape.", Plugin.ShadeBounce, 0f, 100f, 5f, "%").Times(100f).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
         Num("Surface glow", "Strength of the glow on lit surfaces.", Plugin.ShadeGlow, 0f, 100f, 5f, "%").Times(100f).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
-        Num("Glow toward white", "Blend the surface glow towards white.", Plugin.ShadeGlowWhite, 0f, 100f, 5f, "%").Times(100f).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
+        Num("Pale highlights", "How far lit surfaces run toward white.", Plugin.ShadeGlowWhite, 0f, 100f, 5f, "%").Times(100f).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
         Num("Sheen", "Strength of the highlight reflected from the model.", Plugin.ShadeSheen, 0f, 100f, 5f, "%").Times(100f).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
         Num("Sheen size", "Spread the highlight over more of the surface.", Plugin.ShadeSheenSize, 0f, 100f, 5f, "%").Times(100f).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
         Num("Rim light", "Highlight along the silhouette.", Plugin.ShadeRim, 0f, 100f, 5f, "%").Times(100f).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
         Num("Rim width", "Width of the highlight around the silhouette.", Plugin.ShadeRimWidth, 0f, 100f, 5f, "%").Times(100f).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
         Num("Contrast", "Adjust light and shade separation.", Plugin.ShadeContrast, 0.5f, 1.6f, 0.05f, "×").When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
         Num("Saturation", "Adjust colour intensity.", Plugin.ShadeSaturation, 0f, 1.5f, 0.05f, "×").When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Under(style);
-        Num("Opacity", "One opacity for all models.", M.ModelOpacity, 5f, 100f, 1f, "%").Times(100f).When(() => M.Models.Value).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
+        Num("Opacity", "Opacity of CPU models. The other styles have their own. Below 100% they have no outline.", Plugin.ShadeOpacity, 5f, 100f, 5f, "%").Times(100f).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.CPU).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
+        Num("Opacity", "One opacity for all models. The CPU style has its own.", M.ModelOpacity, 5f, 100f, 1f, "%").Times(100f).When(() => M.Models.Value && M.ModelStyle.Value != M.StyleMode.CPU).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
         MenuItem gain = Num("Glow", "Colour brightness for all models.", M.ModelGlow, 0.1f, 4f, 0.05f, "×").When(() => M.Models.Value && M.ModelStyle.Value != M.StyleMode.Plastic).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
         Row("Bloom", "Add a halo around bright surfaces.", Plugin.GlowBloom).Under(gain);
         MenuItem edges = Row("Draw edges", "Unshaded outlines Holographic and Flat models. Always also outlines Plastic and CPU models.", Plugin.ModelEdges).When(() => M.Models.Value).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
@@ -329,24 +362,23 @@ internal static class SettingsCatalog
         Row("Solid aircraft", "Keep aircraft opaque apart from glass.", Plugin.AircraftSolid).When(() => M.Models.Value).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
         Row("Solid weapons", "Draw weapons without transparency.", Plugin.MunitionsOpaque).When(() => M.Models.Value).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
         Row("Hide railings and nets", "Skip small cutout parts that can obscure the model.", Plugin.ModelSkipCutouts).When(() => M.Models.Value).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
-        Row("Hide ground plates under land sites", "Leave out large flat decals at the base of land sites so the terrain shows.", Plugin.ModelSkipGroundPlates).When(() => M.Models.Value).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
+        Row("Detailed land sites", "Draw roads, runways, fences and buildings of land sites with the game's own textures.", Plugin.LandSiteDetail).When(() => M.Models.Value).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
+        Row("Hide ground plates under land sites", "Leave out large flat decals at the base of land sites so the terrain shows.", Plugin.ModelSkipGroundPlates).When(() => M.Models.Value && !Plugin.LandSiteDetail.Value).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
         Num("Smoothness", "How smooth a surface looks under game lighting.", Plugin.ShadeGameSmoothness, 0f, 100f, 5f, "%").Times(100f).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.Plastic).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
         Num("Metallic", "Metallic response to light.", Plugin.ShadeGameMetallic, 0f, 100f, 5f, "%").Times(100f).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.Plastic).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
         Row("Shadows", "Use the game's model shadows.", Plugin.ShadeGameShadows).When(() => M.Models.Value && M.ModelStyle.Value == M.StyleMode.Plastic).Tint(() => Plugin.HybridView.Value && !Plugin.HybridModels.Value);
         Block("Land and sea");
         Card("Terrain", 0);
-        Row("Terrain", "Choose height colours, shading or the original terrain.", M.TerrainLook).Tint(() => Plugin.HybridView.Value && !Plugin.HybridTerrain.Value);
+        Row("Terrain", "Topographic: colours by height. Shaded: gray relief. Classic: the first look. As in the game: the game's own ground, as far as the game has it loaded.", M.TerrainLook).Tint(() => Plugin.HybridView.Value && !Plugin.HybridTerrain.Value);
         Row("Stepped height bands", "Separate terrain heights into distinct colour bands.", Plugin.TerrainBands).When(() => M.TerrainLook.Value == M.TerrainMode.Topographic).Tint(() => Plugin.HybridView.Value && !Plugin.HybridTerrain.Value);
         MenuItem relief = Num("Height exaggeration", "Strength of the terrain relief.", Plugin.TerrainRelief, 1f, 10f, 0.5f, "×").When(() => M.TerrainLook.Value == M.TerrainMode.Shaded || M.TerrainLook.Value == M.TerrainMode.Topographic).Tint(() => Plugin.HybridView.Value && !Plugin.HybridTerrain.Value);
         Num("Relief shading", "Strength of the light and shade on slopes.", Plugin.TerrainHillshade, 0f, 130f, 10f, "%").Times(100f).Under(relief);
         Row("Cast shadows", "Show shadows cast by terrain.", Plugin.TerrainShadows).Under(relief);
-        MenuItem contours = Row("Contour lines", "Trace lines of equal terrain height.", Plugin.TerrainContours).When(() => M.TerrainLook.Value != M.TerrainMode.Off).Tint(() => Plugin.HybridView.Value && !Plugin.HybridTerrain.Value);
+        MenuItem contours = Row("Contour lines", "Trace lines of equal terrain height.", Plugin.TerrainContours).When(() => M.TerrainLook.Value != M.TerrainMode.Off && M.TerrainLook.Value != M.TerrainMode.Game).Tint(() => Plugin.HybridView.Value && !Plugin.HybridTerrain.Value);
         Num("Contour spacing", "Height between contour lines.", Plugin.TerrainContourFeet, 50f, 2000f, 50f, " ft").Under(contours);
         Card("Water", 1);
         Row("Sea grid", "Draw a reference grid on the sea.", Plugin.ShowGrid, "Grid").Tint(() => Plugin.HybridView.Value && !Plugin.HybridGrid.Value);
-        MenuItem landgrid = Row("Extend grid onto land", "Continue the sea grid over terrain. Its colour and opacity are independent of the sea grid.", Plugin.TerrainGrid, "TerrainGrid").When(() => M.TerrainLook.Value != M.TerrainMode.Off && Plugin.ShowGrid.Value).Tint(() => Plugin.HybridView.Value && !(Plugin.HybridTerrain.Value && Plugin.HybridGrid.Value));
-        Num("Land grid opacity", "Opacity of the grid over terrain.", M.LandGridOpacity, 0f, 100f, 1f, "%").Times(100f).Under(landgrid);
-        Row("Sonar layer", "Show the thermocline while following a ship or submarine.", Plugin.ShowLayer).Tint(() => Plugin.HybridView.Value && !Plugin.HybridGrid.Value);
+        Row("Sonar layer", "Show the thermocline while following a ship or submarine.", Plugin.ShowLayer).Tint(() => Plugin.HybridView.Value && !Plugin.HybridGrid.Value).In(SensorViewLayers.Underwater);
         Block("Every colour", folded: true);
         Card("Scene", 0);
         EveryColour("Scene");
@@ -367,6 +399,7 @@ internal static class SettingsCatalog
         Row("Add Sensor View grid and layer", "Use the overlay grid and sonar layer settings in hybrid view.", Plugin.HybridGrid).Under(hybrid);
         Heading("Keybinds");
         Row("Toggle Sensor View", "Press a key to assign it. Shift plus this key opens the options menu.", Plugin.ToggleKey);
+        Row("Next label style", "Press this key in a mission to go from Classic to Labels, Symbols and Symbols only.", M.LabelStyleKey);
         Row("Toggle hybrid view", "Press this key in a mission to switch hybrid view on or off.", M.HybridKey);
         Card("Menu", 1);
         Row("Main button", "Keep the button visible, collapse it to an arrow or hide it.", M.MainButton);

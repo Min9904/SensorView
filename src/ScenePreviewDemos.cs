@@ -660,16 +660,14 @@ internal static partial class Scene
         }
         if (all || onTow)
         {
-            // a towed decoy on its cable behind the ship (TowEnd's decoy mark and its wash)
+            // a towed decoy's wire behind the ship
             Line(stern, decoy, cm, 0.6f, 0.6f);
-            Looks.TowedDecoyMark(Gl, decoy, Vector3.back, SymH(decoy), cm);
-            NoisemakerLook(decoy, 3, true, Vector3.back, _dR, _dU, SymH(decoy), 1f, cm);
         }
         if (all)
         {
             // a noisemaker in the water
             Vector3 nm = new Vector3(DmMt(-220f), DmMt(-25f), DmMt(-120f));
-            NoisemakerLook(nm, 5, false, Vector3.zero, _dR, _dU, SymH(nm), 1f, cm);
+            NoisemakerLook(nm, 5, _dR, _dU, SymH(nm), 1f, cm);
         }
         GL.End();
         if (capture && (all || onLine)) DmDashed(p, msl, cloud, Style.Spoofed, 0.9f, 1.2f, 1);   // as SceneCountermeasures.CaptureLines
@@ -865,10 +863,10 @@ internal static partial class Scene
         GL.End();
     }
 
-    private static readonly List<Runner.WakePoint> _wake = new List<Runner.WakePoint>();
+    private static readonly List<Vector3> _wake = new List<Vector3>();
 
     /// <summary>
-    /// Wakes: the ship's wake band through the live DrawWake, and a Mk 48 (bigger than life) coming up the wake as a wake-homing
+    /// Wakes: the ship's wake through the live Looks.Wake, and a Mk 48 (bigger than life) coming up the wake as a wake-homing
     /// torpedo would. The ship is true size.
     /// </summary>
     private static void DemoWakes(PreviewSetup p, Material mat)
@@ -886,9 +884,7 @@ internal static partial class Scene
         Put(torpedo, torp, head, Fit(torpedo, r, 0.12f), Style.Hostile);
         EndModels();
         if (!DmB("Wakes", true)) return;
-        GL.Begin(GL.LINES);
         DrawDemoWake(Vector3.zero, ship.Length);
-        GL.End();
         FlushTriangles();
     }
 
@@ -896,10 +892,8 @@ internal static partial class Scene
     {
         _wake.Clear();
         Vector3 stern = pos - Vector3.forward * (length * 0.5f);
-        _wake.Add(new Runner.WakePoint { Pos = stern, Life = 1f });
-        for (int k = 1; k <= 14; k++)
-            _wake.Add(new Runner.WakePoint { Pos = stern + new Vector3(DmMt(Mathf.Sin(k * 0.5f) * 8f), 0f, -DmMt(55f) * k), Life = 1f - k / 15f });
-        DrawWake(_wake, Vector3.forward, DmMt(16f), false, 0f);
+        for (int k = 1; k <= 14; k++) _wake.Add(stern + new Vector3(DmMt(Mathf.Sin(k * 0.5f) * 8f), 0f, -DmMt(55f) * k));
+        Looks.Wake(GlTris, _wake, Style.Own, _dCam, _dFwd, _dR, _dU, _dWppScale, 1f, float.MaxValue);
     }
 
     private static Cat DemoCategory(PreviewSetup p)

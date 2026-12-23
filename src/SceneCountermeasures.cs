@@ -98,7 +98,7 @@ internal static partial class Scene
     // ---- drawing one countermeasure (inside GL.LINES) ----
     // to-do 109 (user 2026-11-10, demo "Countermeasure Looks" v4): ship chaff = a 3D cumulus cloud (flat base) with one outline;
     // aircraft chaff / flare bundle (the game has one object for both) = a smear of dipole dots + a flare diamond on a dashed falling
-    // track; noisemakers = bubbles radiating in every direction (no pulse); towed decoys = bubbles in a cone behind (WashCone).
+    // track; noisemakers = bubbles radiating in every direction (no pulse); towed decoys: SceneCables.
 
     private static void DrawCountermeasure(Contact c, Vector3 right, Vector3 up, float h, float a, Color col)
     {
@@ -120,12 +120,9 @@ internal static partial class Scene
             case CmKind.Noisemaker:
             case CmKind.SeaDecoy:
             {
-                bool towed = c.Obj is Noisemaker nm && nm._isTowedDecoy;
-                if (towed) { col = Style.TowedDecoy; col.a = a; }   // its own colour (user 2026-11-25)
-                Vector3 away = towed ? (((Noisemaker)c.Obj)._launchPlatform != null ? c.Pos - ((Noisemaker)c.Obj)._launchPlatform.transform.position : -c.Obj.transform.forward) : Vector3.zero;
-                DebugState.Drawn(towed ? "towed-decoy" : "noisemaker");
-                NoisemakerLook(c.Pos, c.Obj.GetInstanceID(), towed, away, right, up, h, a, col, !HasGameEffect(c.Obj), LookSettings.TowedDecoyWash.Of(Cats.Of(c.Obj)),
-                               canister: !Models.Drawn.Contains(c.Obj));   // its glowing model drawn (to-do 123): no canister ring
+                if (c.Obj is Noisemaker nm && nm._isTowedDecoy) return;   // (its wire and model: SceneCables)
+                DebugState.Drawn("noisemaker");
+                NoisemakerLook(c.Pos, c.Obj.GetInstanceID(), right, up, h, a, col, !HasGameEffect(c.Obj), canister: !Models.Drawn.Contains(c.Obj));   // its glowing model drawn (to-do 123): no canister ring
                 return;
             }
         }
@@ -158,18 +155,12 @@ internal static partial class Scene
         Looks.Cumulus(Gl, puffs, pos, S, seed, right, up, camPos, Looks.A(col, a * Mathf.Lerp(0.25f, 0.95f, strength)));
     }
 
-    /// <summary>A noisemaker / sea decoy: the canister, bubbles (a towed decoy: the wash cone behind it), drop line. Split out 2026-11-10.</summary>
-    internal static void NoisemakerLook(Vector3 pos, int seed, bool towed, Vector3 away, Vector3 right, Vector3 up, float h, float a, Color col, bool bubbles = true, bool? wash = null,
-                                        bool canister = true)
+    /// <summary>A noisemaker / sea decoy: the canister, bubbles, drop line. Split out 2026-11-10.</summary>
+    internal static void NoisemakerLook(Vector3 pos, int seed, Vector3 right, Vector3 up, float h, float a, Color col, bool bubbles = true, bool canister = true)
     {
         col.a = a;
         if (canister) Arc(pos, right, up, h * 0.2f, 0f, Mathf.PI * 2f, col);   // the canister
-        if (!bubbles) { }   // the game's own bubbles are drawn (GameFx)
-        else if (towed)
-        {
-            if (wash ?? Plugin.TowedDecoyWash.Value) Looks.WashCone(Gl, pos, away, seed, right, up, h, col, Time.unscaledTime);
-        }
-        else Looks.Bubbles(Gl, pos, seed, right, up, h, col, Time.unscaledTime);
+        if (bubbles) Looks.Bubbles(Gl, pos, seed, right, up, h, col, Time.unscaledTime);   // (else the game's own are drawn, GameFx)
         if (pos.y < -0.02f)
         {
             Vector3 foot = new Vector3(pos.x, 0f, pos.z);

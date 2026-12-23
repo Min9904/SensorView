@@ -41,7 +41,7 @@ internal static class LookSettings
         SurfaceSearchFanDeg, SeaSkimmerStartPercent, SeaSkimmerEndHeightM, FastGunRpm, WeaponTrailSeconds, DeathMarkerSeconds,
         ExplosionSeconds, ExplosionOpacity;
     internal static Look<bool> SeekerFromShape, ObliqueCones, RoundedConeEnds, SoftBeams, ClipAtSea, SeaSkimmerCut, GameLookJets,
-        MunitionsOpaque, CarriedMunitions, CountermeasureLabels, ChaffPuffs, DecoyCaptureLines, TowedDecoyWash, GameLookCountermeasures;
+        MunitionsOpaque, CarriedMunitions, CountermeasureLabels, ChaffPuffs, DecoyCaptureLines, GameLookCountermeasures;
 
     private static readonly List<System.Action> _seed = new List<System.Action>();
     private static readonly Dictionary<ConfigEntryBase, (ConfigEntryBase global, Cat cat)> _copy = new Dictionary<ConfigEntryBase, (ConfigEntryBase, Cat)>();
@@ -120,7 +120,6 @@ internal static class LookSettings
         CountermeasureLabels = Make(cfg, Plugin.CountermeasureLabels, cms);
         ChaffPuffs = Make(cfg, Plugin.ChaffPuffs, cmShipAir);
         DecoyCaptureLines = Make(cfg, Plugin.DecoyCaptureLines, cms);
-        TowedDecoyWash = Make(cfg, Plugin.TowedDecoyWash, cmShipSub);
         GameLookCountermeasures = Make(cfg, Plugin.GameLookCountermeasures, cms);
     }
 

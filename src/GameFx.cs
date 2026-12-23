@@ -34,6 +34,8 @@ internal static partial class Scene
         var rend = ps.GetComponent<ParticleSystemRenderer>();
         Material src = rend != null ? rend.sharedMaterial : null;
         if (src == null) return false;
+        // (a layer the game keeps out of sight: the ship fires' "fireemitter" runs with its renderer off, and stood here as tall red flames, user 2026-12-23)
+        if (!rend.enabled || rend.renderMode == ParticleSystemRenderMode.None) return true;
         if (ps.particleCount == 0) return true;
         if (_fxMesh == null) _fxMesh = new Mesh { hideFlags = HideFlags.HideAndDontSave };
         rend.BakeMesh(_fxMesh, cam, ParticleSystemBakeMeshOptions.BakeRotationAndScale | ParticleSystemBakeMeshOptions.BakePosition);
@@ -194,13 +196,14 @@ internal static partial class Scene
         GameFiresDrawn.Clear();
         if (cam == null || GameDrawsItself) return;
         bool look = GameLook;
-        bool fires = Plugin.ShowFires.Value && Features.Ours(Feature.Fires);
+        bool fires = Plugin.ShowFires.Value && Features.Ours(Feature.Fires), flames = Layers.On(SensorViewLayers.WeaponEffects);
         // per section (LookSettings): the countermeasure's / missile's own section decides
         for (int i = 0; i < contacts.Count; i++)
         {
             Contact c = contacts[i];
             if (c.Obj == null || Runner.HiddenUnit(c.Obj)) continue;
-            Vector3 shift = c.Pos - c.Obj.transform.position;
+            // (a unit's fires stand on its model, wherever that is)
+            Vector3 shift = c.Obj.isUnit() && Views.Now == null ? DrawnOff(c.Obj) : c.Pos - c.Obj.transform.position;
             try
             {
                 if (c.IsCountermeasure)
@@ -219,7 +222,7 @@ internal static partial class Scene
                 }
                 else if (c.Obj is Missile m)
                 {
-                    if (look && !c.Dead && LookSettings.GameLookJets.Of(Cats.Of(c.Obj))) MissileFlames(m, cam, shift, c.Color);
+                    if (flames && look && !c.Dead && LookSettings.GameLookJets.Of(Cats.Of(c.Obj))) MissileFlames(m, cam, shift, c.Color);
                 }
                 // fires on board (ships, submarines, land units): the game's own fire and smoke as they are (to-do 123)
                 else if (fires && !(c.Obj is WeaponBase) && !c.Obj.IsAirUnit && GameFires(c.Obj, cam, shift)) GameFiresDrawn.Add(c.Obj);

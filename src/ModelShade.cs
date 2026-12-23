@@ -6,14 +6,14 @@ namespace SensorView;
 
 /// <summary>
 /// Model shading (to-do 58, option 2; user 2026-11-09, look picked in SensorView/demos/model-shading.html). Each model part is drawn
-/// from a copy of its mesh with a colour per vertex: the side colour made lighter or darker by the surface's angle to a light that
-/// follows the camera ([Models] ShadeLightAngle / ShadeLightHeight round the view), a soft wrap-around falloff (ShadeSoftness), a dark
-/// side that never goes black (ShadeDark), a surface glow in the side colour running toward white (ShadeGlow / ShadeGlowWhite), an
-/// optional sheen, a rim light on the outline (ShadeRim / ShadeRimWidth), then contrast and saturation. Same formula as the demo.
+/// from a copy of its mesh with a colour per vertex. Since 2026-12-23 the look is War Thunder's sensor view (user, five pictures: "right now it is just slightly better plastic look"): matte, a light
+/// that stands still in the world ([Models] ShadeLightFixed, ShadeLightAngle from north, ShadeLightHeight), the side colour near full toward it, running a little toward white (ShadeGlowWhite), and about a
+/// third as bright away from it (ShadeDark), where a faint light from below keeps the shape; then contrast and saturation. Glow, sheen and rim are still there, 0 by default. Models.DrawOne adds the
+/// silhouette line (ShadeOutline); the style has its own opacity (ShadeOpacity). The surface is plain: panel lines and markings from the paint were tried and taken out again (user, 2026-12-23).
 /// The colours are worked out on the CPU in the part's own axes, again only when the part, the camera or a setting has changed by a
 /// noticeable amount, within a vertex budget per frame; a part whose mesh is still being copied back from the graphics card (locked
-/// base-game meshes, MeshReader) is drawn flat until it is ready. Normals come from the triangles (the game's meshes split vertices at
-/// hard edges, so those stay hard).
+/// base-game meshes, MeshReader) is drawn flat until it is ready. Normals are the model's own, else from the triangles (the game's
+/// meshes split vertices at hard edges, so those stay hard).
 /// </summary>
 internal static class ModelShade
 {
@@ -49,7 +49,7 @@ internal static class ModelShade
     private const int BudgetPerFrame = 100000;   // vertices reshaded per frame at most (one model may run over it)
     private static int _budgetFrame = -1, _budget;
     private static int _version;
-    private static float[] _last = new float[12];
+    private static float[] _last = new float[14];
 
     internal static bool On => Plugin.ModelShading != null && Plugin.ModelShading.Value;
 
@@ -61,7 +61,7 @@ internal static class ModelShade
         _budget = BudgetPerFrame;
         float[] now = { Plugin.ShadeLightAngle.Value, Plugin.ShadeLightHeight.Value, Plugin.ShadeSoftness.Value, Plugin.ShadeDark.Value,
             Plugin.ShadeGlow.Value, Plugin.ShadeGlowWhite.Value, Plugin.ShadeSheen.Value, Plugin.ShadeSheenSize.Value, Plugin.ShadeRim.Value,
-            Plugin.ShadeRimWidth.Value, Plugin.ShadeContrast.Value, Plugin.ShadeSaturation.Value };
+            Plugin.ShadeRimWidth.Value, Plugin.ShadeContrast.Value, Plugin.ShadeSaturation.Value, Plugin.ShadeLightFixed.Value ? 1f : 0f, Plugin.ShadeBounce.Value };
         for (int i = 0; i < now.Length; i++)
             if (now[i] != _last[i]) { _last = now; _version++; break; }
     }
@@ -96,8 +96,10 @@ internal static class ModelShade
         if (i.State == 0 && _inFlight < MaxInFlight)
         {
             Vector3 camPos = cam.transform.position, camFwd = cam.transform.forward;
-            bool due = !have || i.Version != _version || i.Base != baseCol || Turned(i.M, m) || Vector3.Angle(i.CamFwd, camFwd) > 1f
-                       || (i.CamPos - camPos).sqrMagnitude > 0.0009f * Mathf.Max(1e-6f, (camPos - m.GetColumn(3).ToV3()).sqrMagnitude);
+            // (with a light that stands still and neither sheen nor rim, what a surface looks like does not depend on the camera - only which side of a thin sheet one sees)
+            bool still = Plugin.ShadeLightFixed.Value && Plugin.ShadeSheen.Value <= 0f && Plugin.ShadeRim.Value <= 0f;
+            bool due = !have || i.Version != _version || i.Base != baseCol || Turned(i.M, m) || !still && Vector3.Angle(i.CamFwd, camFwd) > 1f
+                       || (i.CamPos - camPos).sqrMagnitude > (still ? 0.03f : 0.0009f) * Mathf.Max(1e-6f, (camPos - m.GetColumn(3).ToV3()).sqrMagnitude);
             if (due) Queue(s, i, m, baseCol, cam, camPos, camFwd);
         }
         if (!have) return false;   // not shaded yet: flat this frame
@@ -150,6 +152,10 @@ internal static class ModelShade
                 n[a] += f; n[b] += f; n[c] += f;
             }
             for (int k = 0; k < n.Length; k++) n[k] = n[k].sqrMagnitude > 1e-20f ? n[k].normalized : Vector3.up;
+            // the model's own where it has them: triangles that lie inside a nose or a corner pull the ones worked out here off, dark smudges on a smooth surface (2026-12-23)
+            Vector3[] own = d.Normals;
+            if (own != null && own.Length == n.Length)
+                for (int k = 0; k < n.Length; k++) if (own[k].sqrMagnitude > 0.25f && !float.IsNaN(own[k].x)) n[k] = own[k].normalized;
             var copy = new Mesh { hideFlags = HideFlags.HideAndDontSave, name = mesh.name + " (Sensor View shaded)" };
             if (v.Length > 65535) copy.indexFormat = IndexFormat.UInt32;
             copy.MarkDynamic();
@@ -178,12 +184,15 @@ internal static class ModelShade
     {
         float az = Plugin.ShadeLightAngle.Value * Mathf.Deg2Rad, el = Plugin.ShadeLightHeight.Value * Mathf.Deg2Rad;
         Transform ct = cam.transform;
-        Vector3 lw = -ct.forward * (Mathf.Cos(el) * Mathf.Cos(az)) + ct.right * (Mathf.Cos(el) * Mathf.Sin(az)) + ct.up * Mathf.Sin(el);
+        Vector3 lw = Plugin.ShadeLightFixed.Value ? new Vector3(Mathf.Cos(el) * Mathf.Sin(az), Mathf.Sin(el), Mathf.Cos(el) * Mathf.Cos(az))
+            : -ct.forward * (Mathf.Cos(el) * Mathf.Cos(az)) + ct.right * (Mathf.Cos(el) * Mathf.Sin(az)) + ct.up * Mathf.Sin(el);
         Matrix4x4 inv = m.inverse;
         var p = new Params
         {
+            // (what the sea and the sky throw back, from below on the side away from the light: the shaded side keeps its shape)
+            F = inv.MultiplyVector(new Vector3(-lw.x, -0.55f, -lw.z)).normalized,
             L = inv.MultiplyVector(lw).normalized, C = inv.MultiplyPoint3x4(camPos),
-            Wrap = Plugin.ShadeSoftness.Value, Dark = Plugin.ShadeDark.Value, Glow = Plugin.ShadeGlow.Value, White = Plugin.ShadeGlowWhite.Value,
+            Bounce = Plugin.ShadeBounce.Value, Wrap = Plugin.ShadeSoftness.Value, Dark = Plugin.ShadeDark.Value, Glow = Plugin.ShadeGlow.Value, White = Plugin.ShadeGlowWhite.Value,
             Spec = Plugin.ShadeSheen.Value, Sp = Mathf.Lerp(64f, 2f, Plugin.ShadeSheenSize.Value),
             Rim = Plugin.ShadeRim.Value, Rp = Mathf.Lerp(8f, 1f, Plugin.ShadeRimWidth.Value),
             Con = Plugin.ShadeContrast.Value, Sat = Plugin.ShadeSaturation.Value, Base = baseCol,
@@ -209,16 +218,16 @@ internal static class ModelShade
 
     private struct Params
     {
-        internal Vector3 L, C;
-        internal float Wrap, Dark, Glow, White, Spec, Sp, Rim, Rp, Con, Sat;
+        internal Vector3 L, C, F;
+        internal float Bounce, Wrap, Dark, Glow, White, Spec, Sp, Rim, Rp, Con, Sat;
         internal Color Base;
     }
 
     /// <summary>The demo's formula per vertex, in the part's own axes (light and camera taken into them). Runs on a worker thread: no Unity calls.</summary>
     private static void Shade(Vector3[] V, Vector3[] N, Color32[] cols, Params q)
     {
-        Vector3 L = q.L, C = q.C;
-        float wrap = q.Wrap, dark = q.Dark, glow = q.Glow, white = q.White, spec = q.Spec, sp = q.Sp, rim = q.Rim, rp = q.Rp, con = q.Con, sat = q.Sat;
+        Vector3 L = q.L, C = q.C, F = q.F;
+        float bounce = q.Bounce, wrap = q.Wrap, dark = q.Dark, glow = q.Glow, white = q.White, spec = q.Spec, sp = q.Sp, rim = q.Rim, rp = q.Rp, con = q.Con, sat = q.Sat;
         float br = q.Base.r, bg = q.Base.g, bb = q.Base.b;
         for (int i = 0; i < V.Length; i++)
         {
@@ -226,12 +235,15 @@ internal static class ModelShade
             float vl = (float)System.Math.Sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
             if (vl > 1e-9f) { v.x /= vl; v.y /= vl; v.z /= vl; }
             float ndv = n.x * v.x + n.y * v.y + n.z * v.z;
-            if (ndv < 0f) { n.x = -n.x; n.y = -n.y; n.z = -n.z; ndv = -ndv; }   // two-sided
+            // two-sided: a thin sheet seen from behind; not a corner that only just turns away, or the edge of every round shape would be lit from the wrong side
+            if (ndv < -0.25f) { n.x = -n.x; n.y = -n.y; n.z = -n.z; }
+            ndv = System.Math.Abs(ndv);
             float ndl = n.x * L.x + n.y * L.y + n.z * L.z;
-            float d = Clamp01((ndl + wrap) / (1f + wrap)), lit = d * (float)System.Math.Sqrt(d);   // d^1.5
+            float d = Clamp01((ndl + wrap) / (1f + wrap)), lit = d * (1.45f - 0.45f * d);   // (matte: every facet has its own tone, those toward the light near full)
             // (max: ndv can round to just over 1 -> Pow of a negative = NaN, a black vertex)
-            float k = dark + (1f - dark) * lit + glow * (0.3f + 0.7f * lit) + rim * (float)System.Math.Pow(System.Math.Max(0f, 1f - ndv), rp);
-            float add = white * glow * lit * 0.5f;
+            float back = n.x * F.x + n.y * F.y + n.z * F.z;
+            float k = dark * (1f + bounce * System.Math.Max(0f, back)) + (1f - dark) * lit + glow * (0.3f + 0.7f * lit) + rim * (float)System.Math.Pow(System.Math.Max(0f, 1f - ndv), rp);
+            float add = 0f, pale = white * lit * 0.4f;
             if (spec > 0f)
             {
                 float hx = L.x + v.x, hy = L.y + v.y, hz = L.z + v.z;
@@ -239,7 +251,8 @@ internal static class ModelShade
                 float ndh = hl > 1e-9f ? (n.x * hx + n.y * hy + n.z * hz) / hl : 0f;
                 add += spec * 0.6f * (float)System.Math.Pow(System.Math.Max(0f, ndh), sp);
             }
-            float r = br * k + add, g = bg * k + add, b = bb * k + add;
+            float r = br * k, g = bg * k, b = bb * k;
+            r += (1f - r) * pale + add; g += (1f - g) * pale + add; b += (1f - b) * pale + add;   // (lit parts run toward white, as sunlit paint does)
             float lum = 0.299f * r + 0.587f * g + 0.114f * b;
             r = lum + (r - lum) * sat; g = lum + (g - lum) * sat; b = lum + (b - lum) * sat;
             cols[i] = new Color32(Byte((r - 0.5f) * con + 0.5f), Byte((g - 0.5f) * con + 0.5f), Byte((b - 0.5f) * con + 0.5f), 255);

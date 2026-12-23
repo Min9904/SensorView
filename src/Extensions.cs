@@ -258,7 +258,7 @@ internal static class Extensions
         internal string Refused;           // not loaded (needs a newer API), for the Mods tab
         internal SensorViewSettings Settings;
         internal bool WantsFrame, WantsLabel, WantsDraw, WantsScreen, WantsEvents;
-        internal bool WantsLighting, WantsIlluminator, WantsTracking, WantsGuidance, WantsDatalink, WantsFilter;   // API 4 (Truth)
+        internal bool WantsLighting, WantsIlluminator, WantsTracking, WantsGuidance, WantsSymbol, WantsDatalink, WantsFilter;   // API 4 (Truth)
         internal bool WantsColour, WantsNotch, WantsLook, WantsCause, WantsChaff;                                  // API 8 (Truth)
         internal bool WantsSection;        // API 5 (cross-sections)
         internal bool Core;                // one of Sensor View's own features built as a module: runs without the "Mod extensions" switch
@@ -360,6 +360,7 @@ internal static class Extensions
                     typeof(SensorSystemRadar).MakeByRefType(), typeof(ObjectBase).MakeByRefType());
                 entry.WantsTracking = Overrides(t, nameof(SensorViewModule.SeekerTracking), typeof(WeaponBase));
                 entry.WantsGuidance = Overrides(t, nameof(SensorViewModule.GuidanceState), typeof(WeaponBase));
+                entry.WantsSymbol = Overrides(t, nameof(SensorViewModule.GuidanceSymbol), typeof(WeaponBase), typeof(string));
                 entry.WantsDatalink = Overrides(t, nameof(SensorViewModule.DatalinkOnly), typeof(SensorSystemRadar));
                 entry.WantsFilter = Overrides(t, nameof(SensorViewModule.FilterShape), typeof(SensorViewShape));
                 entry.WantsColour = Overrides(t, nameof(SensorViewModule.GuidanceColour), typeof(WeaponBase), typeof(string));

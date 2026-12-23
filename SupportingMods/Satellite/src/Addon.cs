@@ -25,9 +25,9 @@ public sealed class SatelliteGuidance : SensorViewModule
 {
     private const float SatelliteAboveNm = 50f;
 
-    public override int MinApi => 8;
+    public override int MinApi => 11;
     public override string Name => "Euromod support";   // was "Satellite guidance support" (renamed 2026-11-12); ids unchanged
-    public override string Description => "Euromod SATCOM and satellite stand-ins: named, no beam, datalink line.";
+    public override string Description => "Euromod SATCOM and satellite stand-ins: named, with a symbol of their own (a ground dish), no beam, datalink line.";
 
     private static bool IsSatcom(AmmunitionParameters.MidCourseCorrection mcc) =>
         mcc != null && (mcc.Index == 4 || mcc.GetType().Name == "SATCOMMCC");
@@ -46,6 +46,11 @@ public sealed class SatelliteGuidance : SensorViewModule
         if ((mcc.IsRadioCommand || mcc.IsDatalink) && IsSatellite(weapon._guidingRadarSystem)) return "satellite link";
         return null;
     }
+
+    /// <summary>A satellite receiver's dish (user 2026-12-23), in the label styles with symbols.</summary>
+    private const string Dish = "S1.5:11.40 9.05 10.28 9.54 9.09 9.78 7.87 9.75 6.68 9.46 5.59 8.92 4.64 8.16 3.88 7.21 3.34 6.12 3.05 4.93 3.02 3.71 3.26 2.52 3.75 1.40;S1.5:11.40 9.05 3.75 1.40/7.6 5.4 10.6 2.6/4.4 12.2 10.4 12.2/7.2 9.8 7.4 12.2;F:10 1.7 11.7 1.7 11.7 3.4 10 3.4 10 1.7";
+
+    public override string GuidanceSymbol(WeaponBase weapon, string state) => state == "SATCOM" || state == "satellite link" ? Dish : null;
 
     public override bool? DatalinkOnly(SensorSystemRadar radar) => IsSatellite(radar) ? true : (bool?)null;
 }

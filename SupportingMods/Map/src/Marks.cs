@@ -9,8 +9,9 @@ using UnityEngine;
 namespace SensorViewMap;
 
 /// <summary>
-/// What the map itself draws over Sensor View's picture: the game's error ellipses, what is not known about a contact's height, your own
-/// units' height above or below the sea, your courses and the attack being aimed (Orders). (The brackets on the selected unit are Sensor View's.)
+/// What the map itself draws over Sensor View's picture, each only where the game's own lines - flat on the sea - do not say it already: the error ellipses at a contact's height, what is
+/// not known about that height, your own units' height above or below the sea, your course and the attack being aimed (Orders) at theirs; brackets round the unit under the
+/// mouse. (Those on the selected unit are Sensor View's.)
 ///
 /// The rule for heights (user 2026-12-22: the flat map gives where a contact may be, x and z, never y - and this one can be tilted): the 3D
 /// map never knows more than the flat one. In the fair modes (SensorViewCameraView.FlatContacts) another side's contact stands at the height
@@ -45,44 +46,94 @@ internal static class Marks
         Game.Lie(pic.Centre, out float unitsPerMetre, out _);
         _perDegree = unitsPerMetre * 111319.49f;
         _thick = (cam.transform.right + cam.transform.up) * (_range / Mathf.Max(1, pic.Height) * 0.7f);
+        _px = _range / Mathf.Max(1, pic.Height);
+        _at.Clear();
+        if (fair && tilted) for (int i = 0; i < view.Count; i++) _at[view.ObjectAt(i)] = view.PlaceAt(i);
         GL.Begin(GL.LINES);
         try
         {
-            // the game's map draws an ellipse for every track that has one; its numbers are read as they are now, so it grows as there
-            if (Game.Map.MapKnownUnits != null && Game.Map.DisplayMap.DisplayState.IsLayerVisible("CONTACT_ELLIPSE"))
-                foreach (MapUnitViewModel m in Game.Map.MapKnownUnits.AllUnits)
-                {
-                    ObjectBase o = m?.Unit?.BaseObject;
-                    ErrorEllipseViewModel e = o != null && o._taskforce != Globals._playerTaskforce ? m.Unit.ErrorEllipse : null;
-                    if (e == null) continue;
-                    bool known = SensorViewCameraView.KnownHeight(o, out float h);
-                    Ellipse(e, fair && tilted ? known ? h : HeightOf(o) : 0f, known, pic.Ellipses);
-                }
-            if (tilted)
+            bool signs = (view.Layers & SensorViewLayers.Symbols) != 0;
+            if (tilted && signs)
+            {
+                // the game's map draws an ellipse for every track that has one, on the sea; here it goes up to the contact. Its numbers are read as they are now, so it grows as there
+                if (fair && Game.Map.MapKnownUnits != null && Chart.LayerOn("CONTACT_ELLIPSE"))
+                    foreach (MapUnitViewModel m in Game.Map.MapKnownUnits.AllUnits)
+                    {
+                        ObjectBase o = m?.Unit?.BaseObject;
+                        ErrorEllipseViewModel e = o != null && o._taskforce != Globals._playerTaskforce ? m.Unit.ErrorEllipse : null;
+                        if (e == null) continue;
+                        bool known = SensorViewCameraView.KnownHeight(o, out float h);
+                        if (known && _at.TryGetValue(o, out Vector3 drawn)) h = drawn.y;
+                        Ellipse(e, Ahead(o, e), known ? h : HeightOf(o), known);
+                    }
                 for (int i = 0; i < view.Count; i++)
                 {
                     ObjectBase o = view.ObjectAt(i);
+                    if (view.StandsFor(o) == 0) continue;
                     Vector3 at = view.PlaceAt(i);
                     bool own = o._taskforce == Globals._playerTaskforce;
                     if (own || !fair || at.y > 0.001f) Stem(at, own ? _own : _ellipse);
                     else if (HeightOf(o) != 0f && !(Entry(o)?.ErrorEllipse != null)) Line(at, at + Vector3.up * HeightOf(o), Fade(_ellipse, 0.45f), Fade(_ellipse, 0f));
                 }
-            ObjectBase sel = MapWindow.Selected;
-            if (sel != null && pic.Courses && sel._taskforce == Globals._playerTaskforce && view.PlaceOf(sel, out Vector3 s)) Way(pic, cam, sel, s, tilted, pic.Ellipses);
-            try { Aimed(pic, cam, pal, tilted, pic.Ellipses); }
+            }
+            ObjectBase sel = Game.Selected;
+            if (signs && Rows.Webs.Value && Chart.LayerOn("FORMATION_ELEMENTS")) Webs(view, Light(Of(pal.ColorOf(MapColor.FormationMembershipLine))));
+            // (the unit the game shows below stays when nothing is selected on the map any more: then its course goes, as the game's does, user 2026-12-23)
+            if (sel != null && sel._taskforce == Globals._playerTaskforce && Chart.Of(sel)?.Selected == true && view.PlaceOf(sel, out Vector3 s)) Way(pic, cam, sel, s, tilted);
+            if (signs && pic.Hover != null && pic.Hover != sel && view.PlaceOf(pic.Hover, out Vector3 under)) Brackets(cam, under, view.SymbolPixels * 1.125f * _px);
+            try { Aimed(pic, cam, pal, tilted); }
             catch (Exception e) { Mod.LogOnce("attack-preview", e); }
         }
         finally { GL.End(); }
-        if (Mod.Pivot.Value && pic.Moved > 0f) Pivot(pic, cam);
+        try { Warnings(pic, cam, pal); }
+        catch (Exception e) { Mod.LogOnce("warnings", e); }
+        if (Rows.Pivot.Value && pic.Moved > 0f) Pivot(pic, cam);
     }
 
-    /// <summary>The point the map turns and tilts about (user 2026-12-22: "a center dot indicating the pivot"): on the sea, in the middle of the picture,
-    /// only while the map is moved ("make the center dot only appear when moving").</summary>
+    /// <summary>From each unit of a formation to its leader, yours and your allies' (user 2026-12-23: "fleet webbing to indicate which group they are in"). The game's map ties its
+    /// labels together so; those are left out here, and the lines went with them.</summary>
+    private static void Webs(SensorViewCameraView view, Color c)
+    {
+        c.a = 0.4f;
+        for (int i = 0; i < view.Count; i++)
+        {
+            ObjectBase o = view.ObjectAt(i);
+            if (o == null || o.IsFormationLeader || view.StandsFor(o) == 0 || Chart.FormationOf(o) == null) continue;
+            ObjectBase leader = o.Formation.LeaderStation?.UnitObject;
+            if (leader != null && leader != o && view.PlaceOf(leader, out Vector3 at)) Line(view.PlaceAt(i), at, c, c);
+        }
+    }
+
+    /// <summary>Round what the mouse is on, as on the game's map: what a click would take.</summary>
+    private static void Brackets(Camera cam, Vector3 at, float half)
+    {
+        Vector3 x = cam.transform.right * half, y = cam.transform.up * half;
+        var c = new Color(1f, 1f, 1f, 0.75f);
+        const float arm = 2f / 3f;
+        for (int i = 0; i < 4; i++)
+        {
+            Vector3 sx = i < 2 ? x : -x, sy = i % 2 == 0 ? y : -y, corner = at + sx + sy;
+            Thick(corner, corner - sx * arm, c, c);
+            Thick(corner, corner - sy * arm, c, c);
+        }
+    }
+
+    /// <summary>The point the map turns and tilts about (user 2026-12-22: "a center dot indicating the pivot"): in the middle of the picture, on the sea or
+    /// as high or deep as it was taken (then with a line to the sea and its height); only while the map is moved ("make the center dot only appear when moving").</summary>
     private static void Pivot(Picture pic, Camera cam)
     {
-        Vector3 at = Game.ToWorld(pic.Centre);
+        Vector3 sea = Game.ToWorld(pic.Centre), at = sea + Vector3.up * pic.Lift;
         float px = _range / Mathf.Max(1, pic.Height) * Picture.Scale;
         Vector3 x = cam.transform.right * px, y = cam.transform.up * px;
+        if (Mathf.Abs(pic.Lift) > 30f * Foot)
+        {
+            var l = new Color(1f, 1f, 1f, 0.7f * pic.Moved);
+            GL.Begin(GL.LINES);
+            Thick(at, sea, l, Fade(l, 0.5f));
+            Diamond(sea, px * 6f, l);
+            GL.End();
+            pic.View.Text(pic.Width * 0.5f + 12f * Picture.Scale, pic.Height * 0.5f - 18f * Picture.Scale, (Mathf.Round(pic.Lift / Foot / 100f) * 100f).ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " ft", new Color(1f, 1f, 1f, pic.Moved));
+        }
         GL.Begin(GL.TRIANGLES);
         Disc(at, x * 4.5f, y * 4.5f, new Color(0f, 0f, 0f, 0.7f * pic.Moved));
         Disc(at, x * 3f, y * 3f, new Color(1f, 1f, 1f, pic.Moved));
@@ -101,6 +152,59 @@ internal static class Marks
         }
         GL.End();
     }
+
+    /// <summary>
+    /// Radar warning and jamming of your own units, where the game's map has flat signs (user 2026-12-23: "RWR is still in 2d so it can be invisible when turning sideways"): the same
+    /// outlines turned about their bearing, a cone and a horn. Straight from above that is the game's picture, from the side it is as large, along the bearing it is a disc. Level: a
+    /// warning receiver gives a bearing, no height.
+    /// </summary>
+    private static void Warnings(Picture pic, Camera cam, MapPalette pal)
+    {
+        if (!Chart.LayerOn("UNASSIGNED_INFO")) return;
+        Color radar = Of(pal.ColorOf(MapColor.Rwr)), jam = Of(pal.ColorOf(MapColor.Jammed));
+        radar.a = jam.a = 0.95f;
+        float px = _px * Picture.Scale;
+        GL.Begin(GL.TRIANGLES);
+        try
+        {
+            for (int i = 0; i < pic.View.Count; i++)
+            {
+                ObjectBase o = pic.View.ObjectAt(i);
+                if (o == null || !o.IsPlayerObject) continue;
+                Vector3 at = pic.View.PlaceAt(i);
+                foreach (float yaw in o._jamBearings) Horn(cam, at, yaw, 15f * px, 8f * px, 36f * px, 20f * px, jam);
+                foreach (float yaw in o._rwrBearings) Horn(cam, at, yaw, 15f * px, 0f, 55f * px, 8f * px, radar)   /* (the game's is 5: end on that was lost behind the symbol) */;
+            }
+        }
+        finally { GL.End(); }
+    }
+
+    /// <summary>A solid round a line from a unit: so wide where it begins, so wide where it ends. Only the faces turned to the camera, so it needs no depth.</summary>
+    private static void Horn(Camera cam, Vector3 from, float yaw, float near, float nearWide, float far, float farWide, Color c)
+    {
+        const int sides = 20;
+        Vector3 d = new Vector3(Mathf.Sin(yaw * Mathf.Deg2Rad), 0f, Mathf.Cos(yaw * Mathf.Deg2Rad)), right = new Vector3(d.z, 0f, -d.x), eye = -cam.transform.forward;
+        Vector3 a = from + d * near, b = from + d * far;
+        bool front = Vector3.Dot(d, eye) > 0f;   // (which of its two ends is seen)
+        Vector3 Out(int i) { float t = i * Mathf.PI * 2f / sides; return right * Mathf.Cos(t) + Vector3.up * Mathf.Sin(t); }
+        for (int i = 0; i < sides; i++)
+        {
+            Vector3 r0 = Out(i), r1 = Out(i + 1);
+            float lit = Vector3.Dot(((r0 + r1).normalized * (far - near) - d * (farWide - nearWide)).normalized, eye);
+            if (lit > 0f)
+            {
+                GL.Color(Shade(c, lit));
+                GL.Vertex(a + r0 * nearWide); GL.Vertex(b + r0 * farWide); GL.Vertex(b + r1 * farWide);
+                GL.Vertex(a + r0 * nearWide); GL.Vertex(b + r1 * farWide); GL.Vertex(a + r1 * nearWide);
+            }
+            Vector3 end = front ? b : a;
+            float wide = front ? farWide : nearWide;
+            GL.Color(Shade(c, Mathf.Abs(Vector3.Dot(d, eye))));
+            GL.Vertex(end); GL.Vertex(end + r0 * wide); GL.Vertex(end + r1 * wide);
+        }
+    }
+
+    private static Color Shade(Color c, float lit) { float k = Mathf.Lerp(0.65f, 1f, lit); return new Color(c.r * k, c.g * k, c.b * k, c.a); }
 
     private static void Disc(Vector3 at, Vector3 x, Vector3 y, Color c)
     {
@@ -131,26 +235,35 @@ internal static class Marks
         }
     }
 
-    private static void Ellipse(ErrorEllipseViewModel e, float height, bool known, bool flat)
+    private static float _px;                        // a pixel of the picture in world units
+    private static readonly Dictionary<ObjectBase, Vector3> _at = new Dictionary<ObjectBase, Vector3>();   // where the contacts are drawn (fair, tilted)
+
+    /// <summary>How far a contact has gone since the game last moved its ellipse: one with a fix is drawn every frame, at its real place (nothing for an
+    /// estimate, whose ellipse says where it may be). Without this a second line stood beside every aircraft on the tilted map.</summary>
+    private static Vector3 Ahead(ObjectBase o, ErrorEllipseViewModel e)
     {
-        if (!flat && height == 0f) return;   // (the game draws the ellipse on the sea itself)
+        if (!_at.TryGetValue(o, out Vector3 at)) return Vector3.zero;
+        Vector3 real = o.transform.position, c = Game.ToWorld(e.Center);
+        float x = at.x - real.x, z = at.z - real.z;
+        return x * x + z * z > 1e-6f ? Vector3.zero : new Vector3(at.x - c.x, 0f, at.z - c.z);
+    }
+
+    private static void Ellipse(ErrorEllipseViewModel e, Vector3 ahead, float height, bool known)
+    {
+        if (height == 0f) return;
         float a = e.SemiMajorAxis * _perDegree, b = e.SemiMinorAxis * _perDegree;
-        if (!(a > 0f) || a > 1e5f) return;
-        Vector3 c = Game.ToWorld(e.Center);
+        if (!(a > 0f) || a > 1e5f || known && a < 3f * _px) return;   // (no more than a dot: the contact's own line to the sea is there)
+        Vector3 c = Game.ToWorld(e.Center) + ahead;
         float yaw = Utils.TrueHeadingToUnityYaw(e.Heading, e.Center) * Mathf.Deg2Rad;
         Vector3 major = new Vector3(Mathf.Sin(yaw), 0f, Mathf.Cos(yaw)) * a, minor = new Vector3(Mathf.Cos(yaw), 0f, -Mathf.Sin(yaw)) * b;
         Vector3 up = Vector3.up * height, last = c + major;
+        float rim = known ? 0.6f : 0.10f;
         for (int i = 1; i <= Round; i++)
         {
             float t = i * Mathf.PI * 2f / Round;
             Vector3 p = c + major * Mathf.Cos(t) + minor * Mathf.Sin(t);
-            if (flat) Line(last, p, _ellipse, _ellipse);
-            if (height != 0f)
-            {
-                float rim = known ? 0.6f : 0.10f;
-                Line(last + up, p + up, Fade(_ellipse, rim), Fade(_ellipse, rim));
-                if (known ? i % 9 == 0 : i % 4 == 0) Line(p, p + up, Fade(_ellipse, known ? 0.2f : 0.32f), Fade(_ellipse, known ? 0.2f : 0.02f));
-            }
+            Line(last + up, p + up, Fade(_ellipse, rim), Fade(_ellipse, rim));
+            if (known ? i % 9 == 0 : i % 4 == 0) Line(p, p + up, Fade(_ellipse, known ? 0.2f : 0.32f), Fade(_ellipse, known ? 0.2f : 0.02f));
             last = p;
         }
     }
@@ -167,54 +280,47 @@ internal static class Marks
     }
 
     /// <summary>
-    /// The selected unit's course: through its waypoints at the height or depth they send it to, each with a line to the sea, and the game's own note
-    /// beside it (arrival time, change of height, speed ...: in the game's map a label, and ours takes the labels' place).
+    /// The selected unit's course on the tilted map: the way the game has worked out for it, turns and all, lifted to the heights its waypoints send it to, with a line to the sea at each
+    /// waypoint. On the sea the game's own map draws it. The game's note beside each waypoint (arrival time, change of height, speed ...) stands where the waypoint is: ours
+    /// takes the labels' place.
     /// </summary>
-    private static void Way(Picture pic, Camera cam, ObjectBase o, Vector3 from, bool raised, bool sea)
+    private static void Way(Picture pic, Camera cam, ObjectBase o, Vector3 from, bool raised)
     {
-        List<Orders.Point> way = Orders.Course(o);
-        if (way.Count == 0) return;
+        List<Orders.Point> points = Orders.Course(o);
+        if (points.Count == 0) return;
         float r = _range * 0.006f;
         Color c = _course;
-        Vector3 last = from;
-        MapDisplayState layers = Game.Map.DisplayMap.DisplayState;
-        foreach (Orders.Point w in way)
+        if (raised && Chart.LayerOn("WAYPOINT_PATH"))
+        {
+            List<Vector3> way = Orders.Route(o, from, points);
+            for (int i = 1; i < way.Count; i++)
+                if (Mathf.Abs(way[i].y) > 100f * Foot || Mathf.Abs(way[i - 1].y) > 100f * Foot) Thick(way[i - 1], way[i], c, c);
+        }
+        foreach (Orders.Point w in points)
         {
             Vector3 p = w.At, foot = new Vector3(p.x, 0f, p.z);
-            bool high = raised && (Mathf.Abs(p.y) > 100f * Foot || Mathf.Abs(last.y) > 100f * Foot);
-            if (sea || high)
-            {
-                Thick(last, p, c, c);   // (on the sea the game's own map draws it)
-                if (high) Line(new Vector3(last.x, 0f, last.z), foot, Fade(c, 0.3f), Fade(c, 0.3f));
-            }
-            if (high && Mathf.Abs(p.y) > 30f * Foot)
+            if (raised && Mathf.Abs(p.y) > 30f * Foot)
             {
                 Line(p, foot, Fade(c, 0.7f), Fade(c, 0.35f));
                 Diamond(foot, r * 0.6f, Fade(c, 0.5f));
             }
-            if (sea) Diamond(p, r, c);   // (there its handle stands in for it, raised as well: TacMap)
-            if (!string.IsNullOrEmpty(w.Text) && w.Text != "N/A" && layers.IsLayerVisible(w.Current ? "WAYPOINT_CURRENT_TEXT" : "WAYPOINT_OTHER_TEXT")) Note(pic, cam, p, w.Text, c);
-            last = p;
+            // (not where the unit is already, on its station in a formation: only the label would suffer)
+            Vector3 off = cam.WorldToScreenPoint(p) - cam.WorldToScreenPoint(from);
+            if (off.x * off.x + off.y * off.y < 900f * Picture.Scale * Picture.Scale) continue;
+            if (!string.IsNullOrEmpty(w.Text) && w.Text != "N/A" && Chart.LayerOn(w.Current ? "WAYPOINT_CURRENT_TEXT" : "WAYPOINT_OTHER_TEXT")) Note(pic, cam, raised ? p : foot, w.Text, c);
         }
     }
 
     // ---- the attack being aimed ----
 
     /// <summary>
-    /// The way the weapon will take to what the mouse is on, at its height, with a fence down to the sea; the seeker's area at the height it comes
-    /// on. The game's own map draws the flat version itself; in the window of its own (sea) that and the weapon's ranges are drawn here.
+    /// The way the weapon will take to what the mouse is on, at its height; the seeker's area at the height it comes on. The weapon's ranges, and all of it on the
+    /// flat map, are the game's own.
     /// </summary>
-    private static void Aimed(Picture pic, Camera cam, MapPalette pal, bool tilted, bool sea)
+    private static void Aimed(Picture pic, Camera cam, MapPalette pal, bool tilted)
     {
         Orders.Attack a = Orders.Aimed(pic);
         if (a == null) return;
-        if (sea)
-        {
-            a.From.y = 0f;
-            Ring(a.From, a.Min, Of(pal.ColorOf(MapColor.WeaponMinRange)));
-            Ring(a.From, a.Max, Of(pal.ColorOf(MapColor.WeaponMaxRange)));
-            Ring(a.From, a.NoEscape, Of(pal.ColorOf(MapColor.WeaponNoEscapeRange)));
-        }
         if (a.Way.Count < 2) return;
         Color c = Light(Of(pal.ColorOf(a.Good ? MapColor.WeaponVectorAllied : MapColor.WeaponMaxRange))), area = Light(Of(pal.ColorOf(MapColor.DrawingLine)));
         // one line, the way it flies; tilted also its shadow on the sea and a line down from its end (user 2026-12-22: "clean up")
@@ -236,7 +342,7 @@ internal static class Marks
             Cone(a, area);
             Orders.AreaDrawn = true;
         }
-        else if (sea || tilted && off > AreaOff)
+        else if (tilted && off > AreaOff)
         {
             Orders.AreaDrawn = true;
             foreach (var (at, degrees) in a.Circles) Ring(at + Vector3.up * a.Seeker, degrees, area);
@@ -246,7 +352,6 @@ internal static class Marks
                 for (int i = 1; i < line.Count; i++) Line(Game.ToWorld(line[i - 1]) + Vector3.up * a.Seeker, Game.ToWorld(line[i]) + Vector3.up * a.Seeker, l, l);
             }
         }
-        if (sea && !string.IsNullOrEmpty(a.Note)) Note(pic, cam, a.To, a.Note, c);
     }
 
     /// <summary>What the seeker sees: a cone as long as its range, cut off where it meets the ground - the patch it looks at there. Solid, no lines (user). Its far

@@ -1,0 +1,168 @@
+using System;
+using System.Collections.Generic;
+using SeaPower;
+using Seapower;
+using UnityEngine;
+
+namespace SensorViewMap;
+
+/// <summary>
+/// What the ground looks like in the game, for the map's terrain "As in the game" (to-do 155, user 2026-12-23): the average colour of each of the game's ground textures (they
+/// change with the region and the season) and the rules by which its shader puts them on the ground (TerrainBiomeParameters). Where what grows is on the game's own ground cover maps
+/// (TerrainManager.splatMapArray: bare, plants, fields, lasting snow; splat2MapArray: towns, water, snow line), on the same points as its heights: nothing about units in them.
+/// </summary>
+internal sealed class Cover
+{
+    internal readonly List<(string name, Color colour)> Layers = new List<(string, Color)>();
+    internal TerrainBiomeParameters Rules;
+    internal Color Tint = Color.white, Lake = new Color(0.26f, 0.27f, 0.2f);
+    internal Seasons Season;
+
+    private static Cover _now;
+    private static float _readAt = -100f;
+
+    /// <summary>The textures of the game now (looked at again now and then: they change with the region the game shows); null: none.</summary>
+    internal static Cover Now()
+    {
+        if (Time.unscaledTime - _readAt < 5f) return _now;
+        _readAt = Time.unscaledTime;
+        try { _now = Read()?.Same(_now) ?? _now; }
+        catch (Exception e) { Mod.LogOnce("ground-colours", e); }
+        return _now;
+    }
+
+    private Cover Same(Cover o)
+    {
+        if (o == null || o.Layers.Count != Layers.Count || o.Season != Season || o.Rules != Rules) return this;
+        for (int i = 0; i < Layers.Count; i++) if (Layers[i].name != o.Layers[i].name) return this;
+        return o;   // (nothing new: the ground there is need not be painted again)
+    }
+
+    private Color Of(string layer)
+    {
+        foreach (var (name, colour) in Layers) if (colour.a > 0f && name.StartsWith(layer + " =", StringComparison.Ordinal)) return colour;
+        return new Color(0.15f, 0.16f, 0.1f);
+    }
+
+    /// <summary>
+    /// The land's colour at each point: the shader's order and thresholds (grass; forest; fields and towns on flat ground; rock on slopes; bare soil; lakes; snow), as bright as its
+    /// sun makes them. bright: 1 as in the game, less = darker and grayer, as the other colours. Any thread.
+    /// </summary>
+    internal Color32[] Paint(SensorView.SensorViewGround.Source s, Color32[] bare, Color32[] town, float bright)
+    {
+        if (Rules == null) return null;
+        const float sunlit = 2.3f;               // (measured: the game's grass, fields and towns in the sun against their textures)
+        Color grass = Of("Grass"), forest = Of("Forest"), farm = Of("Farmland"), city = Of("City"), soil = Of("Desert"), hill = Of("Hill") * _mountain * 2f, snow = new Color(0.47f, 0.48f, 0.5f), lake = _lake;
+        float gray = Mathf.Lerp(0.35f, 1f, bright), light = Mathf.Lerp(0.3f, 1f, bright) * sunlit, toDegrees = 1f / (2f * s.Step);
+        int w = s.Width, h = s.Height;
+        var to = new Color32[w * h];
+        // (beside the game's cover maps, on the world's coarse heights: what grows there is not known - grass)
+        bool map = bare != null && town != null;
+        System.Threading.Tasks.Parallel.For(0, h, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Mathf.Clamp(System.Environment.ProcessorCount / 2, 1, 6) }, y =>
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int i = y * w + x;
+                float H(int px, int py) { float v = s.Heights[Mathf.Clamp(py, 0, h - 1) * w + Mathf.Clamp(px, 0, w - 1)]; return float.IsNegativeInfinity(v) ? 0f : Mathf.Max(0f, v); }
+                float gx = (H(x + 1, y) - H(x - 1, y)) * toDegrees, gz = (H(x, y + 1) - H(x, y - 1)) * toDegrees, slope = Mathf.Atan(Mathf.Sqrt(gx * gx + gz * gz)) * Mathf.Rad2Deg;
+                Color c = grass;
+                if (map)
+                {
+                    Color b = bare[i], t = town[i];
+                    c = Color.Lerp(c, forest, Between(_forest, b.g));
+                    c = Color.Lerp(c, farm, Between(_farm, b.b) * Between(_farmSlope, slope));
+                    c = Color.Lerp(c, city, Between(_city, t.r) * Between(_citySlope, slope));
+                    c = Color.Lerp(c, hill, Between(_hill, slope));
+                    c = Color.Lerp(c, soil, Between(_desert, b.r));
+                    c = Color.Lerp(c, lake, Between(_water, t.g));
+                    c = Color.Lerp(c, snow, Between(_snow, b.a));
+                }
+                else c = Color.Lerp(c, hill, Between(_hill, slope));
+                float mean = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f;
+                to[i] = new Color((mean + (c.r - mean) * gray) * light, (mean + (c.g - mean) * gray) * light, (mean + (c.b - mean) * gray) * light, 1f);
+            }
+        });
+        return to;
+    }
+
+    // the shader's thresholds, taken over on the main thread: (none of it, all of it)
+    private (float, float) _forest, _farm, _farmSlope, _city, _citySlope, _hill, _desert, _water, _snow = (0.6f, 0.95f);   // (snow: that channel is 0.51 where there is none)
+    private Color _mountain, _lake;
+
+    private void TakeRules()
+    {
+        TerrainBiomeParameters r = Rules;
+        if (r == null) return;
+        // (a pair that runs down is one that fades out: the forest from 0.28 to 0.1)
+        _forest = (Mathf.Min(r._ForestSplatStart, r._ForestSplatEnd), Mathf.Max(r._ForestSplatStart, r._ForestSplatEnd));
+        _farm = (r._FarmlandSplatStart, r._FarmlandSplatEnd);
+        _farmSlope = (r._FarmlandSlopeFadeStart, r._FarmlandSlopeFadeEnd);
+        _city = (r._CitySplatStart, r._CitySplatEnd);
+        _citySlope = (r._CitySlopeFadeStart, r._CitySlopeFadeEnd);
+        _hill = (r._HillSlopeFadeStart, r._HillSlopeFadeEnd);
+        _desert = (r._DesertSplatStart, r._DesertSplatEnd);
+        _water = (r._LakeSplatStart, r._LakeSplatEnd);
+        _mountain = r._MountainTint;
+        _lake = Lake * 0.16f;
+    }
+
+    private static float Between((float none, float all) p, float v)
+    {
+        float t = Mathf.Abs(p.all - p.none) < 1e-4f ? v >= p.all ? 1f : 0f : Mathf.Clamp01((v - p.none) / (p.all - p.none));
+        return t * t * (3f - 2f * t);
+    }
+
+    private static Cover Read()
+    {
+        if (!Singleton<AutogenManager>.InstanceExists()) return null;
+        AutogenParameters p = Singleton<AutogenManager>.Instance._autogenParameters;
+        if (p == null || p._TerrainDiffuseTextures == null) return null;
+        var c = new Cover { Tint = p._TerrainDiffuseTint, Lake = p._TerrainInlandWaterTint, Season = Singleton<SeaPower.Environment>.Instance.Season };
+        for (int i = 0; i < p._TerrainDiffuseTextures.Length; i++)
+        {
+            GeoSeasonalAsset a = p._TerrainDiffuseTextures[i];
+            string name = i < p._TerrainLayerNames.Length ? p._TerrainLayerNames[i] : i.ToString();
+            Texture2D t = a != null ? a.GetAsset<Texture2D>() : null;
+            c.Layers.Add((name + (t != null ? " = " + t.name : ""), t != null ? Average(t) : Color.clear));
+        }
+        var rules = HarmonyLib.AccessTools.Field(typeof(AutogenParameters), "_GeoTerrainParameters")?.GetValue(p) as GeoSeasonalAsset;
+        c.Rules = rules?.GetPrefabAsset()?.GetComponent<TerrainBiomeParameters>();
+        c.TakeRules();
+        return c;
+    }
+
+    private static readonly Dictionary<Texture2D, Color> _average = new Dictionary<Texture2D, Color>();
+    private static Texture2D _read;
+
+    /// <summary>A texture's average colour: its smallest size, read back from the graphics card.</summary>
+    private static Color Average(Texture2D t)
+    {
+        if (_average.TryGetValue(t, out Color c)) return c;
+        RenderTexture small = RenderTexture.GetTemporary(4, 4, 0, RenderTextureFormat.ARGB32), was = RenderTexture.active;
+        try
+        {
+            Graphics.Blit(t, small);
+            RenderTexture.active = small;
+            if (_read == null) _read = new Texture2D(4, 4, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+            _read.ReadPixels(new Rect(0, 0, 4, 4), 0, 0, false);
+            c = default;
+            foreach (Color32 p in _read.GetPixels32()) c += (Color)p;
+            c /= 16f;
+            c.a = 1f;
+        }
+        finally { RenderTexture.active = was; RenderTexture.ReleaseTemporary(small); }
+        return _average[t] = c;
+    }
+
+    /// <summary>For tests: all of it, and the ground cover of a place.</summary>
+    internal static string Tell(string file)
+    {
+        Cover c = Now();
+        if (c == null) return "none";
+        var b = new System.Text.StringBuilder($"season {c.Season} space {QualitySettings.activeColorSpace} tint {c.Tint} lake {c.Lake}\n");
+        for (int i = 0; i < c.Layers.Count; i++) b.Append($"  {i} {c.Layers[i].name}: {c.Layers[i].colour.r * 255f:0} {c.Layers[i].colour.g * 255f:0} {c.Layers[i].colour.b * 255f:0}\n");
+        if (c.Rules != null) foreach (var f in typeof(TerrainBiomeParameters).GetFields()) b.Append($"  {f.Name}={f.GetValue(c.Rules)}");
+        System.IO.File.WriteAllText(file, b.ToString());
+        return c.Layers.Count + " layers";
+    }
+}

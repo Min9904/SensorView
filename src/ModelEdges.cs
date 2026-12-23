@@ -75,6 +75,9 @@ internal static class ModelEdges
 
         bool shading = Plugin.EdgeUseShading.Value;
         float cosAngle = Mathf.Cos(Mathf.Clamp(angleDeg, 1f, 89f) * Mathf.Deg2Rad);
+        // the key of an edge: i * np + j. With i << 32 | j the hash is i ^ j, nearly the same for all edges of neighbouring points: the first look at a big ship froze the
+        // game for up to half a second (Slava's hull 528 ms, now 13; the lines are the same)
+        long np = pos.Count;
         var edges = new Dictionary<long, EdgeInfo>();
         for (int t = 0; t + 2 < tris.Length; t += 3)
         {
@@ -85,9 +88,9 @@ internal static class ModelEdges
             Vector3 n = Vector3.Cross(pos[b] - pos[a], pos[c] - pos[a]);
             if (n.sqrMagnitude < 1e-12f) continue;
             n.Normalize();
-            AddEdge(edges, a, b, ia, ib, n, cosAngle, shading);
-            AddEdge(edges, b, c, ib, ic, n, cosAngle, shading);
-            AddEdge(edges, a, c, ia, ic, n, cosAngle, shading);
+            AddEdge(edges, a, b, ia, ib, n, cosAngle, shading, np);
+            AddEdge(edges, b, c, ib, ic, n, cosAngle, shading, np);
+            AddEdge(edges, a, c, ia, ic, n, cosAngle, shading, np);
         }
 
         // keep the outline: open edges, non-manifold ones and hard creases
@@ -97,8 +100,8 @@ internal static class ModelEdges
             EdgeInfo e = kv.Value;
             if (e.Count == 1 || e.Count > 2 || e.Sharp)
             {
-                pairs.Add((int)(kv.Key >> 32));
-                pairs.Add((int)(kv.Key & 0xffffffff));
+                pairs.Add((int)(kv.Key / np));
+                pairs.Add((int)(kv.Key % np));
             }
         }
         if (pairs.Count == 0) return null;
@@ -162,11 +165,11 @@ internal static class ModelEdges
     /// SAME mesh vertices is smooth-shaded by the modeller and never sharp, whatever the angle - round domes, dishes and cylinders are
     /// many flat facets 20-40 deg apart and drew a spiky "cactus" (user 2026-11-02); hard edges have their vertices split.
     /// </summary>
-    private static void AddEdge(Dictionary<long, EdgeInfo> edges, int i, int j, int oi, int oj, Vector3 n, float cosAngle, bool shading)
+    private static void AddEdge(Dictionary<long, EdgeInfo> edges, int i, int j, int oi, int oj, Vector3 n, float cosAngle, bool shading, long np)
     {
         if (i == j) return;
         if (i > j) { int tmp = i; i = j; j = tmp; }
-        long key = ((long)i << 32) | (uint)j;
+        long key = i * np + j;
         if (edges.TryGetValue(key, out EdgeInfo info))
         {
             info.Count++;

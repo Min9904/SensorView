@@ -9,7 +9,7 @@ namespace SensorView;
 /// that rule"): no contact is ever without one, so what gives way is what a label says and where it stands. Works on boxes only, no game types
 /// (tools/LabelTest runs it alone).
 ///  1. Everyone gets at least its name, the most important first: a missile or torpedo is counted in with a like-named one close by ("3x ..."; its symbol and
-///     vector stay its own); else at its symbol, on the side that is free; else to the right of its symbol over whatever is there, as the game's own map has all of its labels
+///     vector stay its own); else at its symbol, at its right - level with it, above or below, where it is free (user 2026-12-23: "label should always be on the right"); else over whatever is there, as the game's own map has all of its labels
 ///     (user, of a version that moved them away with lines to their symbols: "not great, maybe base it on the actual map"). Those are drawn
 ///     fainter and under the others: zooming in parts them.
 ///  2. What room is left goes to longer labels, in the same order.
@@ -22,8 +22,10 @@ internal sealed class LabelField
     {
         internal object Key;               // whose it is
         internal string Group;             // null: never counted in with others (units; user: "only missile / torpedo should be grouped")
+        internal float Link;               // with a Group: how close the next one of its chain has to be (pixels; at least Together)
         internal Vector2 At;               // its symbol (pixels from the top left)
         internal float Beside;             // half the symbol
+        internal float Low;                // how far below the symbol's middle a label under it starts at least (what hangs there: a count)
         internal float Priority;           // the lowest first
         internal Vector2 Name, Short, Full; // sizes; x = 0: there is none
         internal int Most;                 // how long it may be: 0 name, 1 short, 2 full
@@ -43,7 +45,7 @@ internal sealed class LabelField
     }
 
     private const float Gap = 4f, Cell = 64f, Together = 60f, StillTogether = 80f, CountWidth = 24f, GrowAfter = 0.6f;
-    private const int Sides = 8;           // right, left, over, under, and the corners
+    private const int Sides = 1;           // always at the right, level with the symbol (user 2026-12-23, again after above / below it was tried too: "the label isn't at the right")
 
     private readonly Dictionary<object, Spot> _spots = new Dictionary<object, Spot>();
     private readonly Dictionary<(int, int), List<int>> _boxCells = new Dictionary<(int, int), List<int>>(), _symbolCells = new Dictionary<(int, int), List<int>>();
@@ -51,7 +53,7 @@ internal sealed class LabelField
     private readonly List<Rect> _boxes = new List<Rect>(), _symbols = new List<Rect>();
     private readonly List<int> _order = new List<int>(), _leaders = new List<int>();
     private readonly List<object> _gone = new List<object>();
-    private float _width, _height;
+    private float _height;
     private int _solve;
 
     internal bool TryGet(object key, out Spot s) => _spots.TryGetValue(key, out s);
@@ -60,7 +62,7 @@ internal sealed class LabelField
 
     internal void Solve(List<Want> wants, float width, float height, float now)
     {
-        _width = width; _height = height;
+        _height = height;
         _solve++;
         Empty(_boxCells); Empty(_symbolCells);
         _boxes.Clear(); _symbols.Clear(); _order.Clear(); _leaders.Clear();
@@ -75,7 +77,9 @@ internal sealed class LabelField
         }
         _order.Sort((a, b) => { int c = wants[a].Priority.CompareTo(wants[b].Priority); return c != 0 ? c : a.CompareTo(b); });
 
-        foreach (int i in _order) First(wants, i, now);
+        Chains(wants);
+        foreach (int i in _order) if (_headOf[i] == i) First(wants, i, now);
+        foreach (int i in _order) if (_headOf[i] != i) First(wants, i, now);   // (counted in with one that has its place)
         foreach (int i in _order) Grow(wants, i, now);
         foreach (int i in _order)
         {
@@ -104,40 +108,84 @@ internal sealed class LabelField
         bool forced = had && s.Forced;
         s.Forced = false;
         if (w.Now) s.Level = level;
-        if (!w.Now && Join(wants, i, s, with)) return;
+        if (!w.Now && Join(wants, i, s)) return;
         if (had && with == null && !forced && Free(w, i, s.Side, size, true)) { Take(w, i, s, s.Side, size); return; }
         int side = -1;
         for (int k = 0; k < Sides && side < 0; k++) if (Free(w, i, k, size, true)) side = k;
         for (int k = 0; k < Sides && side < 0; k++) if (Free(w, i, k, size, false)) side = k;   // (over a symbol rather than over another label)
         if (side >= 0) { Take(w, i, s, side, size); return; }
+        // no room: where it covers least, and there it stays unless another place is a good deal better
         s.Forced = true;
-        Take(w, i, s, 0, size);
+        float least = float.MaxValue;
+        for (int k = 0; k < Sides; k++)
+        {
+            Rect b = Box(w, k, size);
+            float over = Hit(_boxCells, _boxes, b, i) + (b.y < 0f || b.yMax > _height ? size.x * size.y : 0f) + (k == 0 ? 0f : 40f);
+            if (forced && k == s.Side) over *= 0.7f;
+            if (over < least) { least = over; side = k; }
+        }
+        Take(w, i, s, side, size);
     }
 
-    /// <summary>Counts it in with a like-named label close by, the one it was with before any other; false: there is none.</summary>
-    private bool Join(List<Want> wants, int i, Spot s, object before)
+    private readonly List<int> _headOf = new List<int>(), _chain = new List<int>();
+    private readonly Dictionary<string, List<int>> _alike = new Dictionary<string, List<int>>();
+
+    /// <summary>
+    /// Who is counted in with whom: like-named ones that hang together, each close to the next one, not all to the first (user 2026-12-23: "x nm away from cluster counts as being in cluster so literally it can
+    /// count straight line as one cluster"). The label stays at the one that had it, else at the most important. Those that hung together before may be a little further apart.
+    /// </summary>
+    private void Chains(List<Want> wants)
     {
-        Want w = wants[i];
-        if (w.Group == null) return false;
-        int best = -1;
-        float near = float.MaxValue;
-        foreach (int l in _leaders)
+        _headOf.Clear();
+        for (int i = 0; i < wants.Count; i++) _headOf.Add(i);
+        foreach (List<int> l in _alike.Values) l.Clear();
+        foreach (int i in _order)                          // (the most important first)
         {
-            Want o = wants[l];
-            if (o.Group != w.Group || o.Now) continue;
-            bool same = before != null && (ReferenceEquals(o.Key, before) || o.Key.Equals(before));
-            float d = (o.At - w.At).magnitude;
-            if (d > (same ? StillTogether : Together)) continue;
-            if (same) d = -1f;
-            if (d < near) { near = d; best = l; }
+            if (wants[i].Group == null || wants[i].Now) continue;
+            if (!_alike.TryGetValue(wants[i].Group, out List<int> l)) _alike[wants[i].Group] = l = new List<int>();
+            l.Add(i);
         }
-        if (best < 0) return false;
+        foreach (List<int> left in _alike.Values)
+            while (left.Count > 0)
+            {
+                _chain.Clear();
+                _chain.Add(left[0]);
+                left.RemoveAt(0);
+                for (int c = 0; c < _chain.Count; c++)
+                {
+                    int a = _chain[c];
+                    object with = Head(wants[a].Key);
+                    for (int k = left.Count - 1; k >= 0; k--)
+                    {
+                        int b = left[k];
+                        float near = Mathf.Max(Together, Mathf.Max(wants[a].Link, wants[b].Link));
+                        if (with != null && with.Equals(Head(wants[b].Key))) near *= StillTogether / Together;
+                        if ((wants[a].At - wants[b].At).sqrMagnitude > near * near) continue;
+                        _chain.Add(b);
+                        left.RemoveAt(k);
+                    }
+                }
+                int head = _chain[0], had = 0;
+                foreach (int c in _chain)
+                    if (_spots.TryGetValue(wants[c].Key, out Spot s) && s.With == null && s.Count > had && s.Count > 1) { had = s.Count; head = c; }
+                foreach (int c in _chain) _headOf[c] = head;
+            }
+        if (_alike.Count > 200) _alike.Clear();
+    }
+
+    /// <summary>Whose label it was counted in with at the last look (its own when it had others with it); null: it was alone.</summary>
+    private object Head(object key) => !_spots.TryGetValue(key, out Spot s) ? null : s.With ?? (s.Count > 1 ? key : null);
+
+    /// <summary>Counts it in with its chain's label; false: it has its own.</summary>
+    private bool Join(List<Want> wants, int i, Spot s)
+    {
+        int best = _headOf[i];
+        if (best == i) return false;
         Spot to = _spots[wants[best].Key];
         if (to.Count++ == 1)
         {
             Rect wide = _boxes[best];
             wide.width += CountWidth;
-            if (to.Side is 1 or 5 or 7) wide.x -= CountWidth;
             to.Off = wide.position - wants[best].At;
             to.Size = wide.size;
             Set(best, wide);
@@ -173,13 +221,8 @@ internal sealed class LabelField
         switch (side)
         {
             case 0: return new Rect(w.At.x + r, w.At.y - line, size.x, size.y);
-            case 1: return new Rect(w.At.x - r - size.x, w.At.y - line, size.x, size.y);
-            case 2: return new Rect(w.At.x - size.x * 0.5f, w.At.y - r - size.y, size.x, size.y);
-            case 3: return new Rect(w.At.x - size.x * 0.5f, w.At.y + r, size.x, size.y);
-            case 4: return new Rect(w.At.x + r * 0.6f, w.At.y - r * 0.6f - size.y, size.x, size.y);
-            case 5: return new Rect(w.At.x - r * 0.6f - size.x, w.At.y - r * 0.6f - size.y, size.x, size.y);
-            case 6: return new Rect(w.At.x + r * 0.6f, w.At.y + r * 0.6f, size.x, size.y);
-            default: return new Rect(w.At.x - r * 0.6f - size.x, w.At.y + r * 0.6f, size.x, size.y);
+            case 1: return new Rect(w.At.x + r * 0.6f, w.At.y - r * 0.6f - size.y, size.x, size.y);
+            default: return new Rect(w.At.x + r * 0.6f, w.At.y + Mathf.Max(r * 0.6f, w.Low), size.x, size.y);
         }
     }
 
@@ -187,7 +230,7 @@ internal sealed class LabelField
 
     private bool FreeBox(Rect b, int i, bool symbols)
     {
-        if (b.x < 0f || b.y < 0f || b.xMax > _width || b.yMax > _height) return false;
+        if (b.y < 0f || b.yMax > _height) return false;   // (at the right edge it runs out of the picture rather than change sides)
         return Hit(_boxCells, _boxes, b, i, true) == 0f && (!symbols || Hit(_symbolCells, _symbols, b, i, true) == 0f);
     }
 

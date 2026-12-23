@@ -20,7 +20,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 - **Loaded check:** `BepInEx/LogOutput.log` → `Sensor View 0.1.0 loaded. Config: ...StreamingAssets\SensorView\SensorView.cfg`.
 - **Camera takeover check:** `Camera swapped: mask ... effects switched off: ...` each time the view takes a camera.
 - **Errors:** each drawing step is wrapped; its first exception is logged once as `[SensorView] <key>: ...`. Keys:
-  `precull`, `restore`, `beams`, `vds`, `decoy-cable`, `plans`, `grid`, `terrain-copy`, `terrain-grid-draw`, `noise`, `seabed`,
+  `precull`, `restore`, `beams`, `vds`, `decoy-cable`, `plans`, `grid`, `terrain-copy`, `noise`, `seabed`,
   `fresh-sensors`, `esm-signal`, `watts`, plus others named after their feature.
 - **Build:** `<scratchpad>/dotnet/dotnet build SensorView/src/SensorView.csproj -c Release --no-incremental` → `SensorView/build/SensorView.dll`.
   Install by copying it over the installed dll **with the game closed**.
@@ -34,11 +34,24 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 - Toggle with `]`; Shift + `]` opens / closes the options menu — **[General] ToggleKey** — Runner.Toggle, OptionsMenu.Toggle.
 - Salvo symbols (2026-12-22, to-do 130): nearby missiles of one displayed type, side and course as one symbol with a count, per view
   (main / top view) — **[Display] GroupSalvos, SalvoRadiusPixels** — SalvoGroups.cs.
-- Map: an addon since 2026-12-22 (SupportingMods/Map/README.md), on the camera views of API 9 — Views.cs. In 3D: waypoints at
-  their height or depth, the attack preview along the weapon's flight, models at true scale, every symbol and label always
-  (LabelField.cs; the main view with [Display] EveryLabel).
+- **Layers** of the view in the world (2026-12-23; options menu, Tactical view, first block): terrain, sea grid, 3D models, symbols, labels, trails, beams (with jamming), seeker cones, guidance lines,
+  weapon effects, decoys, underwater gear. Terrain, models and grid alone = a plain 3D map — **[Menu] Symbols, WeaponEffects, UnderwaterGear**, the others by their existing settings — Layers.cs,
+  asked in Features.Ours; a camera view has its own list (SensorViewCameraView.Layers).
+- Map: an addon since 2026-12-22 (SupportingMods/Map/README.md), on the camera views of API 9 / 10 — Views.cs. Since 2026-12-23 in as many of the game's own tactical displays as wanted, with its settings
+  in their menu; painted ground (SensorViewGround.Paint, TerrainBake.cs), symbols of the game map's size (SceneStrokes.cs), its own label style and the flat map's texts. In 3D: waypoints and courses at
+  their height or depth, the attack preview along the weapon's flight, models at true scale, every label always, at its symbol's right (LabelField.cs; the main view with [Display] EveryLabel).
+- Overlapping symbols of one formation as one with their number, on the map (2026-12-23; the game's Auto Label Placement) — **the map's "Merge overlapping symbols"** — SymbolStacks.cs.
+- CPU model style: matte, sun fixed in the world, silhouette line (2026-12-23) — **[Models] ShadeLightFixed, ShadeOutline, Shade...** — ModelShade.cs.
+- Towed gear is its wire and the game's model of it, glowing in its colour (2026-12-23) — **[Menu] TowedDecoys, TowedArrays, Vds, DippingSonar, Mad, TowCables** — SceneCables.DrawTow, Models.DrawBodies.
+- Crowded trails fade out sooner (2026-12-23) — **[Menu] ShortenCrowdedTrails** — Trails.MakeRoom.
+- Halo round seeker cones on / off (2026-12-23) — **[Menu] ConeGlow** — SceneUnits.Frustum (_ofSeeker).
+- The chart's (✓), seconds or wait behind a contact's name (2026-12-23) — **[Menu] CrewReaction** — Reaction.cs.
+- Terrain as in the game (2026-12-23) — **[Menu] Terrain = Game**, the map's "Terrain colours" — TerrainGame.cs, the map's Cover.cs.
+- A key for the next label style (2026-12-23) — **[General] LabelStyleKey** — Runner.Update.
 - Contacts with a fix move every frame in Fair and Strict (2026-12-22) — **[Visibility] SteadyContacts** — Runner.Collect.
-- Land-site ground plates left out (2026-12-22, to-do 143) — **[Models] SkipLandGroundPlates** — Models.IsGroundPlate.
+- Fixed land sites with the game's own ground, fence and building textures (2026-12-22), in every model style (Plastic: 2026-12-23) — **[Models] LandSiteDetail** — Models.SiteList / PictureOf /
+  IsGround (what is ground: judged by the part's triangles since 2026-12-23) / LitDepth.
+- Land-site ground plates left out while LandSiteDetail is off (2026-12-22, to-do 143) — **[Models] SkipLandGroundPlates** — Models.IsGround.
 - Main button, top right (2026-11-02: with a gear beside it, the old switch panel gone; 2026-11-03: plain six-tooth gear, fold
   arrow): button = view on / off, gear = options menu, arrow at the right end folds it all down to the arrow and back; drag the
   button (or the arrow) to move it — **[General] ShowButton, ButtonCollapsed, ButtonOffsetX/Y, PanelOpacity** — Runner.BuildControls,
@@ -122,6 +135,8 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   frame, game / ExtendedGuidance rules as the fallback) and cosmetic display filters on beams, cones and links (FilterShape).
   API 5 (2026-11-04): cone and beam cross-sections (`CrossSection`, Rectangle = flat-ended pyramid), `[Guidance:name]` sections
   for new guidance types without code, module "?" previews, and two-colour lines / triangles / horizon fade on the canvas.
+- **Label styles** (2026-12-23): short labels in words (Labels), symbols with units (Symbols) or without (SymbolsOnly), 2 / 3 / 4 rows, speed / relative speed / both; Classic = the layouts
+  below, the default (**[Menu] LabelStyle, LabelRows, LabelSpeed**) - LabelStyle.cs, LabelSymbols.cs; design and symbols: tools/LabelViewer.
 - **Label layouts and text table** (2026-11-03): every label is drawn from a layout (rows of {field} values; Layout.cs, defaults in
   Layouts.Defaults) that SensorViewLayout.ini in our folder or any mod can replace per label type or per unit / weapon file, with
   colours, offset and row spacing; every word (labels, end markers, notes, button, the whole options menu) has a key a
@@ -143,7 +158,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 - Waits for the terrain's first load so the normal view does not flash through — — Runner.OnPreCull.
 - Everything is drawn with GL in `Camera.onPostRender`, so the game's own windows and panels stay on top — — Runner.OnPostRender,
   DrawWorld; TextGL (its own text renderer with the built-in font, no OnGUI).
-- Draw order: terrain (depth-tested) → sea grid + land grid (depth-tested, so land hides them) → depth cleared → models → lines,
+- Draw order: terrain (depth-tested) → sea grid (depth-tested, so land hides it) → depth cleared → models → lines,
   symbols, labels — — Runner.DrawWorld.
 
 ## 2. What is shown (visibility)
@@ -167,6 +182,8 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   (time to impact, decoyed, jammed, why it missed). Menu: General > View "Mode" (Cheat / Fair / Strict fair); choosing Strict turns the game's Hide Unidentified In 3D on,
   leaving it puts that option back (**[Visibility] StrictReturn** = on / off before Strict); the option never forces the mode — Runner.StrictOutsider, FollowHideOption, Contact.LabelOnly;
   LabelFields.StrictHidden; Scene.LinkEnd.
+- Fair and Strict: beams, seeker and receive cones, jammer and salvo lines start and end where a contact is drawn (its symbol at the map's 5,000 ft; the model of a followed one at its
+  real place), never at a height the map does not show (2026-12-22) — Scene.LinkEnd, DrawnOff. Another side's torpedo shows no plan (aim point, seeker enable, search pattern) — Scene.Draw.
 - Horizon limit (a switch of "Show all units, enemy", listed only while that is on and reset to on when it is turned off; never in fair mode): a contact must be inside the camera's horizon plus its own (3 nm floor); no limit while the camera is under
   water; since 2026-10-26 only with Show all units on (fair mode draws your side's tracks wherever they are) — **[Visibility] HorizonLimit**
   — Plugin.Horizon, Runner.WithinHorizon, HorizonMeters.
@@ -228,14 +245,14 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 - Own units can be hidden (the selected one stays) — **[Display] OwnUnits**.
 - Weapons going for one of your aircraft are shown even with no track on them (the crew sees them) — — Runner.Collect, AtOwnAircraft.
 - Countermeasures: your own, and those dropped by a unit your side tracks — **[Ship|Submarine|Air.Countermeasures] Countermeasures** (per launching unit kind, 2026-11-03) — Runner.Collect.
-- Fair-mode links (2026-10-24): every beam, illuminator, seeker / receive cone is drawn from and to where things really are, tracked or not (the far unit itself stays hidden); datalink and wire lines only for your own munitions — — Scene.LinkShown.
-- Fair mode shows every anti-air missile in flight (AAM, SAM at an air target; not a dual-mode SAM at a ship / land) — — Runner.AntiAir, Visible, Collect.
+- Fair-mode links: every beam, illuminator, seeker / receive cone is drawn from and to where its units are drawn (section 2, 2026-12-22; 2026-10-24 to then: where they really are), none to a unit your side does not hold; datalink and wire lines only for your own munitions — — Scene.LinkEnd, DrawnOff; LinkShown (datalinks, wires).
+- Fair mode shows every anti-air missile in flight (AAM, SAM at an air target; not a dual-mode SAM at a ship / land) — — Runner.AntiAir, Visible, Collect. Since 2026-12-23 one your side has not detected is its model only (Contact.Bare), and so are the undetected members of a tracked salvo.
 - Fair mode: a missile group is drawn whole when one member is tracked; untracked anti-ship missiles within 5 nm of the camera are drawn as a bare model; beams of a unit drawn at an estimated spot start from its stand-in (2026-10-24) — — Runner._seenGroups, ModelOnly, DrawnShift; Models.DrawOne; Scene.SensorBeam.
 - Other sides' surface tracks are drawn at sea level; land units keep their ground height (real spot: own height; estimated spot: Terrain.HeightAt) — — Runner.Add.
 - Bearing-only tracks (passive sonar / ESM with no fix) drawn as the game's bearing fan from the sensor — **[Visibility] BearingFans** — Runner.AddFan, Scene.DrawFans.
   2026-12-21 (to-do 128): with a map estimate the track is also drawn there (dashed, yellow ring, its own label, always from the map's
   estimate - never the true spot) and the fan has no label; a fan with no estimate (or a weapon's) keeps its label.
-- Tracks with a position drawn at the real position, every frame — — Runner.Collect.
+- (Until 2026-12-17, now Map positions above) Tracks with a position drawn at the real position, every frame — — Runner.Collect.
 - Fresh sensor flags only: the game keeps a stale "detected by" set, so the view rebuilds it from tracks within their max age (about 4 s) — — Runner.FreshSensors.
 - Class names in fair mode: what your side classified it as (right class → the unit's short name, else the game's name for that class) — — Runner.ClassDisplayName.
 
@@ -290,7 +307,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   own units and weapons at the spectated unit, end markers, tow labels, then the rest nearest first — — Runner.DrawLabels, Candidate.
 - Unit trails (2026-10-26): a fading line behind each ship, submarine, aircraft and land unit through where the view drew it over the
   last TrailSeconds of game time (fair mode: the track's drawn positions); about 120 points per trail; recorded while the view is on
-  even with trails off — **[Display] Trails, TrailSeconds (300)** — Trails.cs.
+  even with trails off; other sides' start over when the view mode changes (2026-12-22) — **[Display] Trails, TrailSeconds (300)** — Trails.cs.
 - **Unit label** (with **[Display] UnitStats**): name (+ `(lost)` / `(est)`), `DESTROYED`, `SPD: n kts   RTS: ±n kts`,
   `n dB` (+ inline `Emission: <W>`), `Depth: n ft` / `Alt: n ft`, then orange `Active Sonar`, `Cavitating` — Runner.Add.
 - RTS = speed relative to the followed munition when you follow one, else to the selected unit; closing positive, opening negative; not on the reference or the spectated object —
@@ -308,7 +325,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   `On Wire` / red `WIRE OUT` inline with the stage (Cruising, searching, decoy run, re-attack (straight) …) and flags
   (`SPOOFED`, `NO LINK`) — **[Weapons] WeaponStates** — Runner.TorpedoLines, TimeToImpact, EtaReliable, PhaseText.
 - **Missile label** (2026-10-23; guided bombs and rockets too; since 2026-10-27 also missiles with no seeker and no link, e.g. Tomahawk land attack, Scud, Trident): name, speed row, `Alt`, own / Everything: `Impact in`, stage + `seeker on`, guidance (`illuminated`, `datalink`, `radar command`, none in the launch / first turn, `inertial` …, red `NO LINK: <the game's reason>` e.g. `below radar horizon`, after 2 s lost), red problems line — Runner.MissileLines, StageReference, GuidanceText.
-- **Other weapon labels** (not missiles or torpedoes): name, speed, `t n s d n nm` (time and distance flown), `DESTROYED`, `SPOOFED` / `NO LINK`, owner-only
+- **Other weapon labels** (not missiles or torpedoes): name, speed, `t n s d n nm` (time and distance flown since the launch: the game's own count, WeaponBase._traveledDistance; bombs straight from the release), `DESTROYED`, `SPOOFED` / `NO LINK`, owner-only
   flags (run left, set depth, malfunctions, jamming, wire); unguided munitions show only their name —
   **[Display] WeaponData**, **[Weapons] WeaponStates** — Runner.Add, WeaponFlags, IsSpoofed.
 - Plain two-line labels: chaff / noisemaker names, sonobuoy (`active` / `passive` / `falling`, hydrophone depth), mine (depth),
@@ -328,11 +345,14 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   "no beam until the seeker is on" rule of 2026-10-30 was removed 2026-11-02).
 - **Radio-command link line** (2026-12-16, to-do 126): dashed, colour **[Sensors] RadioCommand** (green), from the guiding unit's model
   centre to each radio-command missile (ships, land, aircraft); datalink missiles keep the light-blue dashed **Datalink** line — Scene.cs.
-- **Sensor points from the model's shape** (2026-12-16, to-do 125, untested in game): seeker cones from the nose-cone end (missiles,
+- **Sensor points from the model's shape** (2026-12-16, to-do 125): seeker cones from the nose-cone end (missiles,
   torpedoes), aircraft weapons radars / designators / tail radars from named parts, bulges and nose faces, ground tracking radars
   without a mount point from the guided weapon's mount, twin-dish radars (Head Light, Hawk HPI) from the dish pair / transmit dish.
   Radar role from game data: Track / Search+Track / Search (SceneUnits.RoleOf) — **[Display] ShapeRules** off = old rules —
   Radome, ShapeCore, SceneUnits.GroundRadar / TurretRadar / TwinShape.
+  Always from the most detailed model (2026-12-23), so it no longer matters how far away a unit was first seen: the game shows simpler models with distance (aircraft from about 0.5 nm),
+  and those have no laser turret or pod. Locked parts are copied back from the graphics card for it. A-6E: laser from the turret under the nose; F-111C: from the Pave Tack pod;
+  Su-24M: no sensor on its model, average place under the nose — Models.DetailedOf / DetailedUnder, Radome.Read.
 - **Afterburner / motor flames are not drawn** (2026-11-10, to-do 100; before: drawn as lit, Models.FlameLevel, removed): aircraft
   (AircraftParameters._afterburnerObject) and weapons, also munitions still on a launcher (WeaponInstance sub-models of type
   AFTERBURNER, e.g. the P-700 Shipwreck) — Models.AddWeaponFlames, UnderFlame.
@@ -357,13 +377,14 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   base Ticonderoga / Bunker Hill / Alaska, Euromod Burke), else 3+ hit boxes, else the module point as before; one "Array faces" log
   line per type — Arrays.cs; Scene.BeamStart, UplinkStart.
 - **Locked models read from the graphics card** (2026-10-31): ~45 % of base-game meshes are not CPU-readable (Bunker Hill, Japanese /
-  Chinese ships ...); their vertices are copied back once per mesh (AsyncGPUReadback) for the shape rules (array faces, dish size).
+  Chinese ships ...); their vertices are copied back once per mesh (AsyncGPUReadback) for the shape rules (array faces, dish size; since 2026-12-23 also aircraft lasers, radar bulges, tail
+  radars and missile seekers).
   Mods' OBJ models are readable anyway — MeshReader.cs.
 - CIWS radar beams (2026-10-29): a beam onto the target a firing CIWS mount engages, from its working director's dish (AK-630 + Bass
   Tilt) or the top of the mount (Phalanx); none under local control. Ships and shore only: aircraft / helicopter guns get no beam
   since 2026-10-30 (the game ties no radar to them, many have none) — **[Display] CiwsRadarBeams** — Scene.CiwsBeams, CiwsDome.
 - Aircraft radar beams start behind the radome, found from each model's shape (one rule for all: nose-cone base where the body
-  stops growing fast; rotor blades left out; old 90 % / 10 % rule only when the mesh is not readable) (2026-10-30) — Radome.cs.
+  stops growing fast; rotor blades left out; models with locked parts by their drawn outline) (2026-10-30) — Radome.cs.
   Radars elsewhere: **exceptions [Unit:<ini>] RadarPosition = Chin | Belly | Top** (biggest bulge there; base game: Tu-16K Chin).
 - Missile seeker cones start from the missile's nose shape, same rule (2026-10-30; since 2026-11-02 15 % of the nose cone's length behind its base) — **[Display] SeekerFromShape** (off: SeekerFramePosition) — Radome.SeekerStart.
 - Radar search / targeting systems: frustum from the radar to what it tracks; target end wide enough to hold the whole target. Start
@@ -416,7 +437,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 - `Active Sonar` orange line on pinging units (hull or dipping sonar) — — Runner.HullPinging.
 - Tow cables along the game's own cable points: towed arrays, VDS, dipping sonar, towed decoys, towed MAD; end mark by kind;
   label with "above / below layer" for sonars and `Active Sonar` for pinging towed sonars — **[Display] TowedCables** —
-  SceneCables.TowedCables, DrawTow, TowEnd, LayerSide, TowedPinging.
+  SceneCables.TowedCables, DrawTow, LayerSide, TowedPinging.
 - MAD: stadium mark at the towed bird and at tail-boom MADs (P-3C, S-3A, Il-38, Tu-142) while on, labelled — **[Display] TowedCables** — SceneCables.MadGlyph, FixedMad.
 - Fair mode: an enemy VDS is drawn (cable + `Active Sonar`) when its mothership is on your sonar and the VDS is pinging — — SceneCables.DetectedVds.
 - Cavitation: since 2026-12-21 (to-do 101 change) the game's own cavitation particles as the game draws them (its texture and
@@ -429,8 +450,8 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   full sensor view — **[Display] ShockCones** — SceneUnits.DrawShockCones, ConeSystem.
 - Seabed column: spectated sub / torpedo and the spectated unit's torpedoes (Full mode: every one), down to the sea bed, `n ft to seabed`, only within 300 ft of the bottom —
   **[Display] SeabedColumns** — Scene.Draw.
-- Wake-homing torpedo: the wake bubble it locks, its turn-delay run, and the target ship's wake band — **[Display] WakeBubbles**
-  (wake band only for ships a wake homer runs at; "Wakes of every ship" removed 2026-12-22) — Scene.WakeHomer, DrawWakes; Runner.CollectWake, FindWakeTargets, PingPong.
+- Wake-homing torpedo: the wake bubble it locks, its turn-delay run, and the target ship's wake as dots, one per bubble, in the ship's colour — **[Display] WakeBubbles**
+  (only for ships a wake homer runs at; "Wakes of every ship" removed 2026-12-22) — Scene.WakeHomer, DrawWakes; Runner.CollectWake, FindWakeTargets.
 
 
 ## 7. Weapons and torpedoes
@@ -441,7 +462,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   **[Weapons] WeaponPlans, FullView** — SceneWeapons.WeaponPlan, MissilePlan, BuildRoute, DrawRoute, DrawTicks.
   SAM / AAM (TargetType AAW): only the followed missile — Scene.Draw (airMissile).
 - Anti-ship / land-attack missile plans: only the followed missile or those at the followed / selected unit — Scene.Draw (AtSelected).
-- Datalinks only for the munitions of the unit you follow / whose munition you follow / have selected — Scene.FromLinkUnit.
+- Datalinks only for the munitions of the unit you follow / whose munition you follow / have selected (Guidance lines: Selected; All = everyone's) — Scene.FromLinkUnit.
 - (Removed 2026-10-23, see Removed) Predicted flight path (missiles, guided bombs / rockets, torpedo run-out): loft by climb / descent angles, coarse steps drawn as an eased Catmull-Rom curve; dual-mode SAMs at ships as ASMs (IsAirShot); height profile from the game's waypoints for surface targets, nothing drawn when it will miss, curve flown by the game's steering rules, `intercept Ns` cross, dashed target run, ticks on the curve — ScenePredict.PredictPath, DrawPredicted; SceneWeapons.GuidedPlan.
 - Torpedo route at torpedo depth (not on the sea bed) and the seeker switch-on mark — — SceneWeapons.TorpedoPlan, EnableZone.
 - Torpedo search areas, fixed in the world, from the game's own search states:
@@ -493,17 +514,19 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 ## 9. Countermeasures
 - 2026-11-10 (to-do 109): ship chaff = 3D cumulus cloud (flat base, one outline) built from the game's puffs; aircraft chaff/flare
 - The game's own effects in Sensor View colours (2026-11-10): missile jets, chaff / flares, noisemaker and towed decoy bubbles, Mach vapour cone - [Display] GameLookEffects, GameLookJets, GameLookCountermeasures, GameLookTint - GameFx.cs.
-  bundle = dipole dot smear + flare diamond on a dashed falling track; noisemakers = bubbles radiating in every direction; towed
-  decoys = bubble cone behind, away from the ship (**[Weapons] TowedDecoyWash**); no text labels unless **[Weapons] CountermeasureLabels** —
-  SceneCountermeasures.CumulusChaff, AirBundle, Bubbles, WashCone. Fires = the game's own fire and smoke as they are (GameFx.GameFires, 2026-12-15); heat cells only where the game has no effect — CoreModules FiresModule.FireAt. Chaff and flares: the game's own effect only, no marks or labels (2026-12-15). Noisemakers, towed decoys, towed MAD birds, dipping sonars: their model glowing see-through (yellow / orange / sonar blue), labels kept (2026-12-15). Trails stay 5 s after their object is gone (2026-12-15).
+  bundle = dipole dot smear + flare diamond on a dashed falling track; noisemakers = bubbles radiating in every direction;
+  no text labels unless **[Weapons] CountermeasureLabels** —
+  SceneCountermeasures.CumulusChaff, AirBundle, Bubbles. Fires = the game's own fire and smoke as they are (GameFx.GameFires, 2026-12-15); heat cells only where the game has no effect — CoreModules FiresModule.FireAt. Chaff and flares: the game's own effect only, no marks or labels (2026-12-15). Noisemakers, towed decoys, towed MAD birds, dipping sonars: their model glowing see-through (yellow / orange / sonar blue), labels kept (2026-12-15). Trails stay 5 s after their object is gone (2026-12-15).
 
 - Chaff and noisemakers: double ring + two rings pulsing out in turn (each on its own beat), labelled — **[Ship|Submarine|Air.Countermeasures] Countermeasures** — Scene.Draw, SceneUnits.Pulse.
-- Decoy torpedoes (MOSS, MG-44, MG-74 …) pulse in their side's colour and show a straight run — — SceneUnits.IsDecoyTorpedo.
+- Decoy torpedoes (MOSS, MG-44, MG-74 …) pulse in their side's colour and show a straight run (another side's in Fair / Strict: pulse only once identified, no run; 2026-12-22) — — SceneUnits.IsDecoyTorpedo.
 - Towed decoys: with their cable while streamed (not when retracted); enemy ones in fair mode when your side holds them; pulsing like the other decoys while the game runs them (Noisemaker._hasControl) — **[Display] TowedCables** — Runner.TowedDecoyOut, SceneCables.DetectedDecoyCable, DrawTow.
 - `SPOOFED` on weapons locked on a countermeasure — — Runner.IsSpoofed.
 
 ## 10. Environment
 
+- Overlapping units of one formation as one symbol with their number — view in the world **[Display] GroupUnits** (off), map "Group units" — SymbolStacks.cs. Munitions: **[Display] GroupSalvos**, map "Group munitions".
+- Map addon: tilt from straight down to straight up from below, a pivot that can leave the sea (Ctrl + middle drag), radar warning and jamming as solids — SupportingMods/Map: Skin, Picture, Marks.Warnings.
 - Sea grid, locked to the spectated unit (only zooming changes it, not tilting), faded to the horizon — **[Display] Grid** — Scene.DrawGridPass, DrawGrid, Fade, HorizonFactor.
 - Terrain: the game's visible terrain chunks recoloured by height, deepest sea bed into the background — **[Display] Terrain** — Terrain.cs.
   Since 2026-11-10 (to-do 17) **[Display] TerrainLook**: Topographic (colours + hill-shading rule of the Topographic Map mod, MIT,
@@ -511,7 +534,6 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   **TerrainHillshade**, **TerrainRelief** (height exaggeration), cast shadows **TerrainShadows** (height grid over the loaded area,
   rays to the sun), sun **TerrainSunAzimuth / TerrainSunHeight**; contour lines **TerrainContours / TerrainContourFeet** (every fifth
   and the coast bold; sea-bed depth contours 50 … 20000 ft) — TerrainLook.cs.
-- Grid laid on the land like a decal, resampled when the grid moves or chunks load — **[Display] TerrainGrid** — Scene.DrawTerrainGrid.
 
 ## 11. Test / QA
 
@@ -566,4 +588,4 @@ shadow zone, sub masts / snorkel, crush and periscope depth, torpedo min / max d
 - "?" previews in the options menu (2026-11-03: sea-skimmer search cone, surface search fan ceiling): a live 3D picture drawn with the view's own shapes and the live settings, orbit / zoom, the setting's rows and preview-only controls — MenuItem.HelpTopic, OptionsMenu.PreviewPage, Scene.RenderPreview (ScenePreview.cs).
 - World relocation (2026-11-11, to-do 112): when the game moves the world back to the origin, stored trails, end markers and explosions move with it — Relocation.cs.
 - Terrain shadows are soft and read from the blended height grid; stepped bands colour each grid square as one (2026-11-11, to-do 115) — TerrainLook.Shadow, Terrain.BuildCore.
-- Grid on land ([Display] TerrainGrid) is off by default since 2026-11-11; contour lines show the land's shape.
+- (Removed 2026-12-22) Grid on land ([Display] TerrainGrid): contour lines show the land's shape, and it cost 10 ms a frame, 27 with the map open.

@@ -19,6 +19,8 @@ internal static class Models
         internal readonly List<MeshFilter> Filters = new List<MeshFilter>();
         internal readonly List<MeshFilter> Pilots = new List<MeshFilter>();  // aircraft crew ([Crew] / *pilot*): drawn black (to-do 110)
         internal readonly List<MeshFilter> Glass = new List<MeshFilter>();   // canopy glass, windshields, windows: drawn see-through after the body
+        internal readonly List<MeshFilter> Ground = new List<MeshFilter>(), Fences = new List<MeshFilter>(), Lattice = new List<MeshFilter>();   // a fixed land site's
+        internal bool Site;
         // munitions still on the pylons / rails / launchers (unlaunched WeaponBase objects the game parents to the station): drawn with
         // the unit, not part of its size or shape (nose, radome rules) - user 2026-11-03: "aircraft ... look like they carry nothing"
         internal readonly List<MeshFilter> Carried = new List<MeshFilter>();
@@ -37,6 +39,8 @@ internal static class Models
     private static readonly Dictionary<ObjectBase, Cache> _caches = new Dictionary<ObjectBase, Cache>();
     /// <summary>Units whose model was drawn this frame (their symbol is left out).</summary>
     internal static readonly HashSet<ObjectBase> Drawn = new HashSet<ObjectBase>();
+    /// <summary>The followed contact whose model stood at its real place this frame, not at the map's (fair modes); what ends on it ends there (Scene.DrawnOff).</summary>
+    internal static ObjectBase AtRealPlace;
     private static readonly List<MeshFilter> _scratch = new List<MeshFilter>();
     private static Material _material;
     private static bool _materialTried;
@@ -51,9 +55,10 @@ internal static class Models
     {
         if (!_preCull) Drawn.Clear();
         if (!_preCull) _bodiesDrawn.Clear();   // (models off: the towed gear keeps its end marks)
+        else { _lit.Clear(); _litFrame = Time.frameCount; }
         _wroteDepth = false;
         _cam = cam;
-        if (!Plugin.ModelsBy.Any || !Features.Ours(Feature.Models)) return;
+        if (!Views.Map && !Plugin.ModelsBy.Any || !Features.Ours(Feature.Models)) return;   // (a camera view has its own Models switch)
         if (_material == null)
         {
             if (_materialTried) return;
@@ -64,6 +69,7 @@ internal static class Models
         bool everything = Plugin.Visibility.Value == Plugin.VisibilityMode.Everything;
         Vector3 camPos = cam.transform.position, fwd = cam.transform.forward;
         float wppScale = 2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, cam.pixelHeight);
+        if (!_preCull) LitDepth();
 
         for (int i = 0; i < contacts.Count; i++)
         {
@@ -98,14 +104,18 @@ internal static class Models
             // fair modes: an identified track you spectate has its model where it really is - at the map's spot it jumps with every
             // plot update (user 2026-12-17: "looks choppy"); its symbol and label stay at the map's spot. Strict: outsiders have no
             // model, so only an ally or neutral is snapped
-            Vector3 at = !Views.Map && !everything && !c.Own && c.Identified && c.Obj == Runner.Spectated ? c.Obj.transform.position : c.Pos;
+            bool real = !Views.Map && !everything && !c.Own && c.Identified && c.Obj == Runner.Spectated;
+            Vector3 at = real ? c.Obj.transform.position : c.Pos;
             // a ship keeps its own height (only moved sideways to the map's spot): pinned to sea level, a sinking ship was pushed
             // back up every frame (user 2026-12-17: "like superman trying to push ship down"); a ship's height gives nothing away
             // (ground units too: their symbol sits at sea level, the model stays on its own ground rather than inside a hill)
             if (c.Domain == 0) at.y = c.Obj.transform.position.y;
             _level = Views.Flat && !c.Own;
             if (DrawOne(c.Obj, at, c.Color, a, camPos, fwd, wppScale, Views.Map && Views.Now.ModelMinPixels > 0f ? Views.Now.ModelMinPixels : Plugin.ModelMinPixelsBy.Get(cat), Mathf.Max(0.1f, Plugin.ModelGlowBy.Get(cat) * M.StyleGain), cat, fade))
+            {
                 Drawn.Add(c.Obj);
+                if (real && !_preCull) AtRealPlace = c.Obj;
+            }
             _level = false;
         }
         // fair mode: anti-ship / land-attack missiles nobody tracks, close to the camera - the model alone (Runner.ModelOnly)
@@ -134,24 +144,23 @@ internal static class Models
     /// <summary>The units' model glow (the ship setting), so the gear glows like the rest.</summary>
     private static float GlowGain() => Mathf.Max(0.1f, Plugin.ModelGlowBy.Get(new Cat(Kind.Ship, Role.Unit)) * M.StyleGain);
 
-    private static readonly List<(GameObject go, Color col)> _bodiesNext = new List<(GameObject, Color)>(), _bodiesNow = new List<(GameObject, Color)>();
+    private static readonly List<(GameObject go, Color col, Vector3 at, float least)> _bodiesNext = new List<(GameObject, Color, Vector3, float)>(), _bodiesNow = new List<(GameObject, Color, Vector3, float)>();
     private static readonly HashSet<GameObject> _bodiesDrawn = new HashSet<GameObject>();
     private static readonly Dictionary<GameObject, (List<MeshFilter> parts, int frame)> _bodyParts = new Dictionary<GameObject, (List<MeshFilter>, int)>();
 
     /// <summary>A towed body (SceneCables.DrawTow) to draw as a glowing model; queued in the scene pass, drawn with the models of the
-    /// next frame (its transform is read then, so it sits where it is).</summary>
-    internal static void QueueBody(GameObject go, Color col)
+    /// next frame (its transform is read then, so it sits where it is). at: the cable's end, least: how long it is drawn at least (world units; a Nixie is 6 ft long),
+    /// growing out from there. Maps have it at true size.</summary>
+    internal static void QueueBody(GameObject go, Color col, Vector3 at, float least)
     {
         if (go == null || _bodiesNext.Count >= 200) return;
         // (the top view window draws the scene too: one entry per body)
-        for (int i = 0; i < _bodiesNext.Count; i++) if (_bodiesNext[i].go == go) return;
-        _bodiesNext.Add((go, col));
+        for (int i = 0; i < _bodiesNext.Count; i++)
+            if (_bodiesNext[i].go == go) { if (_bodiesNext[i].least <= 0f && !Views.Map) _bodiesNext[i] = (go, col, at, least); return; }
+        _bodiesNext.Add((go, col, at, Views.Map ? 0f : least));
     }
 
     private static int _bodiesFrame = -1;
-
-    /// <summary>The body was drawn as a model this frame: its end mark is left out (the label stays).</summary>
-    internal static bool BodyDrawn(GameObject go) => go != null && _bodiesDrawn.Contains(go);
 
     private static void DrawBodies(Vector3 camPos, Vector3 fwd, float wppScale)
     {
@@ -167,16 +176,38 @@ internal static class Models
         }
         if (_material == null) return;
         float gain = GlowGain();
-        foreach (var (go, col) in _bodiesNow)
+        bool fronts = FrontMaterials();
+        foreach (var (go, col, at, least) in _bodiesNow)
         {
             if (go == null || !go.activeInHierarchy || _bodiesDrawn.Contains(go)) continue;
             List<MeshFilter> parts = BodyParts(go, out Bounds b);
             if (parts.Count == 0) continue;
             float depth = Vector3.Dot(b.center - camPos, fwd);
-            if (depth <= 0.001f || b.extents.magnitude * 2f / (wppScale * depth) < GlowMinPixels) continue;
-            _material.color = new Color(col.r * gain, col.g * gain, col.b * gain, GlowOpacity);
-            _material.SetPass(0);
-            DrawList(parts, false, Matrix4x4.identity);
+            if (depth <= 0.001f) continue;
+            float size = Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)), grow = least > 0f && size > 1e-6f && !Views.Map ? Mathf.Max(1f, least / size) : 1f;
+            if (size * grow / (wppScale * depth) < GlowMinPixels) continue;
+            Matrix4x4 move = grow > 1f ? Matrix4x4.Translate(at) * Matrix4x4.Scale(new Vector3(grow, grow, grow)) * Matrix4x4.Translate(-at) : Matrix4x4.identity;
+            // its nearest surface, then its edges brighter over it: the units' holographic look, which the game's bloom makes glow
+            if (fronts)
+            {
+                _depthMat.SetPass(0);
+                DrawList(parts, grow > 1f, move);
+                _frontMat.color = new Color(col.r * gain * GlowOpacity, col.g * gain * GlowOpacity, col.b * gain * GlowOpacity, GlowOpacity);
+                _frontMat.SetPass(0);
+                DrawList(parts, grow > 1f, move);
+                _edgeMat.SetInt("_ZTest", (int)CompareFunction.LessEqual);
+                float bright = gain * 1.5f;
+                _edgeMat.color = new Color(col.r * bright, col.g * bright, col.b * bright, 1f);
+                _edgeMat.SetPass(0);
+                EdgeList(parts, grow > 1f, move);
+                _wroteDepth = true;
+            }
+            else
+            {
+                _material.color = new Color(col.r * gain, col.g * gain, col.b * gain, GlowOpacity);
+                _material.SetPass(0);
+                DrawList(parts, grow > 1f, move);
+            }
             _bodiesDrawn.Add(go);
         }
         if (_bodyParts.Count > 200) _bodyParts.Clear();
@@ -247,10 +278,25 @@ internal static class Models
         // front surface only: lay the model's depth down first, then its colour only where it is the nearest surface - still
         // see-through, but decks and inner parts no longer stack into a bright blob (user 2026-11-02)
         int mode = ShadeMode();
+        // (the CPU style has an opacity of its own, solid by default: at the 30 % of the glowing styles it was mostly the dark behind it)
+        if (mode == 1) shown = a = fade * (Views.Map || obj is WeaponBase && LookSettings.MunitionsOpaque.Of(Cats.Of(obj)) ? 1f : Mathf.Clamp(Plugin.ShadeOpacity.Value, 0.05f, 1f));
+        // (behind a see-through model the line's own copies would show)
+        bool outlined = mode == 1 && Plugin.ShadeOutline.Value && a > 0.95f * fade && pixels >= Plugin.EdgeMinPixels.Value && FrontMaterials();
+        if (outlined && _cam != null)
+        {
+            // its silhouette: the model a pixel off to four sides in a bright tone, before itself
+            Color line = Color.Lerp(color, Color.white, 0.35f);
+            _frontMat.color = new Color(line.r * a, line.g * a, line.b * a, a);
+            _frontMat.SetPass(0);
+            float px = Mathf.Clamp(Plugin.ShadeOutlineWidth.Value, 0.5f, 5f) * wppScale * depth;
+            Vector3 r = _cam.transform.right * px, u = _cam.transform.up * px;
+            for (int k = 0; k < 4; k++) DrawParts(cache, true, Matrix4x4.Translate((k < 2 ? r : -r) + (k % 2 == 0 ? u : -u)) * move);
+        }
+        if (cache.Ground.Count > 0 && !_preCull) SiteList(cache.Ground, shifted, move, color, fade * 0.9f, 0.15f, -fwd * Mathf.Max(0.5f * wppScale * depth, 0.3f / Runner.MetersPerUnit));
         if (mode == 3)
         {
             // game lighting: the body goes into the camera's own render pass (submitted in OnPreCull); here only the extras below
-            if (_preCull) { SubmitLit(cache, shifted, move, color, a); return true; }
+            if (_preCull) { _lit.Add((cache, shifted, move)); SubmitLit(cache, shifted, move, color, a); return true; }
         }
         else if (mode == 0)
         {
@@ -288,6 +334,12 @@ internal static class Models
                 DrawParts(cache, shifted, move);
             }
         }
+        // a fixed site: its buildings' own textures over the side colour (only over a depth pass, else hidden walls would show), then the fences
+        if (cache.Site && Plugin.LandSiteDetail.Value && mode != 3 && _wroteDepth && (Views.Map || Plugin.FrontOnlyBy.On(cat)))
+            SiteList(cache.Filters, shifted, move, color, fade * SiteTexture, SiteSide, Vector3.zero);
+        if (cache.Fences.Count > 0) SiteList(cache.Fences, shifted, move, color, fade, SiteSide, Vector3.zero);
+        // antennas and other cut-out equipment: only the holes from the texture, the colour is the body's (2026-12-22: radar antennas stood nearly black)
+        if (cache.Lattice.Count > 0) SiteList(cache.Lattice, shifted, move, mode == 0 ? color : color * 0.6f, fade, 1f, Vector3.zero, holesOnly: true);
         // edge lines (the outline): with the flat look, or always ([Models] EdgeLines)
         var em = Plugin.ModelEdges.Value;
         if (em != Plugin.EdgeMode.Off && (em == Plugin.EdgeMode.Always || ShadeMode() == 0) && pixels >= Plugin.EdgeMinPixels.Value && FrontMaterials())
@@ -497,6 +549,37 @@ internal static class Models
         _preCull = true;
         try { Draw(cam, contacts); }
         finally { _preCull = false; }
+    }
+
+    private static readonly List<(Cache cache, bool shifted, Matrix4x4 move)> _lit = new List<(Cache, bool, Matrix4x4)>();   // the bodies this frame's camera pass drew
+    private static int _litFrame = -1;
+
+    /// <summary>
+    /// Game lighting: the camera drew the bodies before the terrain, and their depth went when the terrain's was cleared. What is drawn after that is tested
+    /// against it - a land site's ground, fences and antennas, edge lines - so it is laid down again first, for every body in the picture (2026-12-23: the
+    /// ground was painted over the site's launchers, trucks and roofs, and over an aircraft in front of it). Only when there is such a thing: it is one more
+    /// pass over all models.
+    /// </summary>
+    private static void LitDepth()
+    {
+        if (_litFrame != Time.frameCount || _lit.Count == 0 || ShadeMode() != 3) return;
+        bool wanted = Plugin.ModelEdges.Value == Plugin.EdgeMode.Always && Plugin.EdgeOpacity.Value > 0.005f;
+        for (int i = 0; i < _lit.Count && !wanted; i++)
+        {
+            Cache c = _lit[i].cache;
+            wanted = c.Ground.Count > 0 || c.Fences.Count > 0 || c.Lattice.Count > 0;
+        }
+        if (!wanted || !FrontMaterials()) return;
+        _minPart = 0f;
+        _depthMat.SetPass(0);
+        foreach (var (cache, shifted, move) in _lit)
+        {
+            DrawParts(cache, shifted, move);
+            // (canopies and crew are the camera's too: a canopy stands out over its hull)
+            if (cache.Glass.Count > 0) DrawList(cache.Glass, shifted, move);
+            if (cache.Pilots.Count > 0) DrawList(cache.Pilots, shifted, move);
+        }
+        _wroteDepth = true;
     }
 
     private static void SubmitLit(Cache cache, bool shifted, Matrix4x4 move, Color color, float a)
@@ -890,9 +973,78 @@ internal static class Models
     /// <summary>The unit's drawn parts right now (Radome reads their shape).</summary>
     internal static List<MeshFilter> FiltersOf(ObjectBase obj) => obj == null ? null : Get(obj).Filters;
 
-    /// <summary>The unit's glass parts (canopies, windshields, sensor windows), kept out of <see cref="FiltersOf"/>; to-do 125: an
-    /// F-35's EOTS is a small glass part under the nose.</summary>
-    internal static List<MeshFilter> GlassOf(ObjectBase obj) => obj == null ? null : Get(obj).Glass;
+    /// <summary>
+    /// The unit's parts as its most detailed model has them, whatever level of detail the game shows now - for rules that look at the shape once and keep the
+    /// answer (Radome). The game swaps in simpler models with distance: the A-6E's from 0.5 nm on has no laser turret, so its beam came out of the nose for the
+    /// rest of the mission when it was first drawn from afar; the S-3A's lies turned, its radar came out amidships (2026-12-23). All levels stay loaded, the
+    /// game only switches their holders. Empty while the unit is not shown at all. DetailedGlassOf: its glass parts (canopies,
+    /// windshields, sensor windows - an F-35's EOTS is one under the nose), which FiltersOf leaves out.
+    /// </summary>
+    internal static List<MeshFilter> DetailedOf(ObjectBase obj) => obj == null ? null : MostDetailed(obj).Filters;
+    internal static List<MeshFilter> DetailedGlassOf(ObjectBase obj) => obj == null ? null : MostDetailed(obj).Glass;
+
+    private static (ObjectBase obj, int frame, Cache cache) _detail;
+
+    private static Cache MostDetailed(ObjectBase obj)
+    {
+        Cache now = Get(obj);
+        if (now.Filters.Count == 0 || !HasLevels(obj)) return now;
+        if (_detail.obj == obj && _detail.frame == Time.frameCount) return _detail.cache;
+        var cache = new Cache();
+        Refresh(obj, cache, detailed: true);
+        if (cache.Radius < 0.6f * now.Radius) cache = now;   // (a model whose detailed body is not made of plain meshes: as it is shown)
+        _detail = (obj, Time.frameCount, cache);
+        return cache;
+    }
+
+    /// <summary>The meshes under one part of a unit (a radar's mount, a dish, a propeller) as its most detailed model has them; the ones shown for a unit with one level.</summary>
+    internal static void DetailedUnder(Transform part, ObjectBase owner, List<MeshFilter> into)
+    {
+        into.Clear();
+        bool levels = HasLevels(owner);
+        part.GetComponentsInChildren(levels, into);
+        if (!levels) return;
+        int n = 0;
+        for (int i = 0; i < into.Count; i++) if (into[i] != null && OnInDetail(into[i].transform, owner)) into[n++] = into[i];
+        into.RemoveRange(n, into.Count - n);
+    }
+
+    private static bool HasLevels(ObjectBase obj) => obj != null && obj._obp != null && obj._obp._lodLevels > 0 && obj._obp._meshesObject != null;
+
+    /// <summary>The part would show if the game showed the most detailed level: all above it is on - the holders of the levels aside - and it is not a simpler level's.</summary>
+    private static bool OnInDetail(Transform part, ObjectBase obj)
+    {
+        // (the game's own naming, ObjectBaseLoader: a simpler copy is called like the part + "_lod1", "_lod2" - for copies kept outside the holders)
+        string n = part.name;
+        int at = n.LastIndexOf("_lod", StringComparison.OrdinalIgnoreCase);
+        if (at >= 0 && at + 4 < n.Length && n[at + 4] >= '1' && n[at + 4] <= '9') return false;
+        for (Transform t = part; t != null && t != obj.transform; t = t.parent)
+        {
+            int level = LevelOf(t.gameObject, obj._obp);
+            if (level > 0 || level < 0 && !t.gameObject.activeSelf) return false;
+        }
+        return true;
+    }
+
+    /// <summary>The level of detail (0 = the most detailed) this object holds the parts of; -1 for any other object.</summary>
+    private static int LevelOf(GameObject go, ObjectBaseParameters obp)
+    {
+        for (int i = 0; i < obp._meshesObject.Length; i++) if (obp._meshesObject[i] == go) return i;
+        if (obp._damagedMeshesObject != null)
+            for (int i = 0; i < obp._damagedMeshesObject.Length; i++) if (obp._damagedMeshesObject[i] == go) return i;
+        return -1;
+    }
+
+    /// <summary>A part's box in the world, also while the game hides it (a hidden renderer's own box may be an old one).</summary>
+    internal static Bounds BoxOf(MeshFilter mf, MeshRenderer mr)
+    {
+        if (mf.gameObject.activeInHierarchy) return mr.bounds;
+        Bounds b = mf.sharedMesh.bounds;
+        Matrix4x4 m = mf.transform.localToWorldMatrix;
+        Vector3 e = b.extents, x = m.MultiplyVector(new Vector3(e.x, 0f, 0f)), y = m.MultiplyVector(new Vector3(0f, e.y, 0f)), z = m.MultiplyVector(new Vector3(0f, 0f, e.z));
+        return new Bounds(m.MultiplyPoint3x4(b.center), 2f * new Vector3(Mathf.Abs(x.x) + Mathf.Abs(y.x) + Mathf.Abs(z.x), Mathf.Abs(x.y) + Mathf.Abs(y.y) + Mathf.Abs(z.y),
+                                                                       Mathf.Abs(x.z) + Mathf.Abs(y.z) + Mathf.Abs(z.z)));
+    }
 
     /// <summary>Half the size of the unit as the renderers show it right now, in world units (0 if it has no active mesh).</summary>
     internal static float RadiusOf(ObjectBase obj)
@@ -1027,11 +1179,15 @@ internal static class Models
     }
 
     /// <summary>Collects the renderers that are active right now (the game switches level of detail and damage models by activating objects).</summary>
-    private static void Refresh(ObjectBase obj, Cache cache)
+    private static void Refresh(ObjectBase obj, Cache cache, bool detailed = false)
     {
         cache.Frame = Time.frameCount;
         cache.Filters.Clear();
         cache.Glass.Clear();
+        cache.Ground.Clear();
+        cache.Fences.Clear();
+        cache.Lattice.Clear();
+        cache.Site = false;
         cache.Pilots.Clear();
         cache.Carried.Clear();
         cache.CarriedCats.Clear();
@@ -1048,7 +1204,8 @@ internal static class Models
         _scratch.Clear();
         // the whole unit, not only its model root: a mod may re-parent parts beside it (the Resolute's walls and plating sat outside
         // _visibleObjectsParent and were not drawn)
-        obj.transform.GetComponentsInChildren(false, _scratch);
+        obj.transform.GetComponentsInChildren(detailed, _scratch);
+        if (detailed) _scratch.RemoveAll(mf => mf == null || !OnInDetail(mf.transform, obj));
         // towed arrays and decoys (TowedSystem._attachedObject, stowed or streamed out on the cable) are not part of the unit's model
         // or size: a cone or beam on the ship would be stretched to take in the tow (the stowed SLQ-25 sat 312 nm away)
         _towRoots.Clear();
@@ -1069,7 +1226,7 @@ internal static class Models
             if (child is WeaponBase cw && cw._launchTime <= 0.0 && !Runner.IsCountermeasureType(cw)) { _carriedRoots.Add(child.transform); _carriedWeapons.Add(cw); AddWeaponFlames(cw); }
             else _towRoots.Add(child.transform);
         }
-        bool skipGroundPlates = Plugin.ModelSkipGroundPlates.Value && obj is LandUnit land && !land._isMobile
+        bool site = obj is LandUnit land && !land._isMobile
                                 && obp is LandUnitParameters lp && lp._landUnitSubType is not (
                                     LandUnitParameters.LandUnitSubType.MobileUnit or LandUnitParameters.LandUnitSubType.Bridge
                                     or LandUnitParameters.LandUnitSubType.OilRig);
@@ -1095,7 +1252,7 @@ internal static class Models
             // within 10 km (2026-10-28: something under a Spruance far away made it ~160 nm across, and every cone and beam on it with it)
             bool outside = root != obj.transform && !mf.transform.IsChildOf(root);
             float limit = outside ? NearPart : FarPart;
-            Bounds pb = mr.bounds;
+            Bounds pb = detailed ? BoxOf(mf, mr) : mr.bounds;
             float away = (pb.center - obj.transform.position).magnitude;
             if (away > limit || pb.extents.magnitude > limit) { FarReport(obj, mf, away); continue; }
             if (_carriedRoots.Count > 0 && CarriedBy(mf.transform) is WeaponBase cw2)
@@ -1110,19 +1267,30 @@ internal static class Models
             if (mf.sharedMesh.subMeshCount > 1) multi++;
             if (outside && _outsideNames.Count < 12) _outsideNames.Add(mf.name);
             if (UnderFlame(mf.transform)) continue;
-            if (skipGroundPlates && IsGroundPlate(mf, pb, obj.transform.position.y)) continue;
+            // a fixed site's ground (roads, pads, runways) and its fences: drawn with the game's own textures (SiteGround / SiteFences)
+            if (site && (Plugin.LandSiteDetail.Value || Plugin.ModelSkipGroundPlates.Value) && IsGround(mf, pb, obj.transform.position.y))
+            { if (Plugin.LandSiteDetail.Value && HasPicture(mf)) cache.Ground.Add(mf); SiteReport(obj, mf, mr, pb, "ground"); continue; }
+            if (site && Plugin.LandSiteDetail.Value && (IsCutout(mr) || IsSeeThrough(mr)) && HasPicture(mf))
+            {
+                // a fence runs round the site; what is no wider than a piece of equipment is one (the same 60 m as Scene.HitBoxRadius)
+                bool piece = Mathf.Max(pb.size.x, pb.size.z) <= 60f / Runner.MetersPerUnit;
+                (piece ? cache.Lattice : cache.Fences).Add(mf);
+                SiteReport(obj, mf, mr, pb, piece ? "lattice" : "fence");
+                continue;
+            }
+            if (site) { cache.Site = true; SiteReport(obj, mf, mr, pb, "body"); }
             // glass (canopies, windshields, windows): see-through after the body, not part of the solid model
             if (IsGlass(mf, mr)) { cache.Glass.Add(mf); continue; }
             // railings, nets, hull numbers: flat cards the game cuts out with a texture - drawn solid they are panels (user
             // 2026-11-09 "guardrails"); left out
             if (Plugin.ModelSkipCutouts.Value && IsCutout(mr)) continue;
             cache.Filters.Add(mf);
-            if (!any) { bounds = mr.bounds; any = true; }
-            else bounds.Encapsulate(mr.bounds);
+            if (!any) { bounds = pb; any = true; }
+            else bounds.Encapsulate(pb);
         }
         cache.Radius = any ? bounds.extents.magnitude : 0f;
-        PartsReport(obj, root, cache.Filters.Count, noMesh, noRenderer, off, shadowOnly, crew, multi);
-        if (cache.Filters.Count == 0 && DrawLog.On) EmptyReport(obj, noMesh, noRenderer, off, shadowOnly, crew);
+        if (!detailed) PartsReport(obj, root, cache.Filters.Count, noMesh, noRenderer, off, shadowOnly, crew, multi);
+        if (!detailed && cache.Filters.Count == 0 && DrawLog.On) EmptyReport(obj, noMesh, noRenderer, off, shadowOnly, crew);
         _outsideNames.Clear();
 
         // the nose: front-most point of all meshes in the unit's own axes, centred across
@@ -1154,24 +1322,137 @@ internal static class Models
         _scratch.Clear();
     }
 
-    /// <summary>A site footprint is a broad, ground-level sheet with terrain materials on every submesh.</summary>
-    private static bool IsGroundPlate(MeshFilter mf, Bounds bounds, float groundY)
+    /// <summary>
+    /// A fixed site's ground (roads, pads, runways, the picture under the whole site): a broad sheet at the height the site stands on whose surface looks up
+    /// nearly everywhere. Judged by its triangles, not by its box (2026-12-23): the SA-5's flat square has one stray triangle 62 ft up, the NATO early warning
+    /// station's lies over a low hill (both were solid slabs), while an air base's blast walls, barrels and lamps fill a box as low as a road's (they were
+    /// painted flat, or left out). By shape only - no names, and no shader: ports draw gravel heaps up to 88 ft high with the game's ground shader. Measured on
+    /// the base game's 160 fixed sites: the 84 sheets are 98.9 % level or more with 0.8 % walls at most, the next part (a boat quay) 93.7 % with 6.3 % walls.
+    /// </summary>
+    private static bool IsGround(MeshFilter mf, Bounds bounds, float groundY)
     {
-        const float minWidth = 50f / Runner.MetersPerUnit;
-        const float maxThickness = 1f / Runner.MetersPerUnit;
-        const float maxHeightAboveBase = 3f / Runner.MetersPerUnit;
-        if (Mathf.Min(bounds.size.x, bounds.size.z) < minWidth || bounds.size.y > maxThickness
-            || Mathf.Abs(bounds.center.y - groundY) > maxHeightAboveBase) return false;
-
-        Material[] materials = PartMaterials(mf);
-        if (materials.Length == 0) return false;
-        foreach (Material mat in materials)
+        const float metre = 1f / Runner.MetersPerUnit, near = 3f * metre;
+        float narrow = Mathf.Min(bounds.size.x, bounds.size.z);
+        if (narrow < 25f * metre || bounds.size.y > 0.1f * narrow || bounds.min.y - near > groundY || bounds.max.y + near < groundY) return false;
+        Mesh mesh = mf.sharedMesh;
+        if (_ground.TryGetValue(mf, out var known) && known.mesh == mesh) return known.ground;
+        bool ground = bounds.size.y <= Mathf.Max(metre, 0.004f * narrow) && Mathf.Abs(bounds.center.y - groundY) <= near;   // by its box, until (or if never) its triangles are read
+        if (!MeshReader.Get(mesh, out MeshReader.Data d) || d.Verts == null || d.Tris == null) return ground;
+        Matrix4x4 m = mf.transform.localToWorldMatrix;
+        // all / level (under 25 degrees) / standing (over 60 degrees) / at the site's height
+        float all = 0f, level = 0f, wall = 0f, there = 0f;
+        for (int i = 0; i + 2 < d.Tris.Length; i += 3)
         {
-            if (mat == null) return false;
-            if (mat.shader != null && mat.shader.name.IndexOf("/Terrain/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-            if (mat.name.IndexOf("decal", StringComparison.OrdinalIgnoreCase) < 0) return false;
+            Vector3 a = m.MultiplyPoint3x4(d.Verts[d.Tris[i]]), b = m.MultiplyPoint3x4(d.Verts[d.Tris[i + 1]]), c = m.MultiplyPoint3x4(d.Verts[d.Tris[i + 2]]);
+            Vector3 n = Vector3.Cross(b - a, c - a);
+            float area = n.magnitude;
+            if (area <= 0f) continue;
+            float up = Mathf.Abs(n.y) / area;
+            all += area;
+            if (up > 0.9f) level += area;
+            else if (up < 0.5f) wall += area;
+            if (Mathf.Abs((a.y + b.y + c.y) / 3f - groundY) <= near) there += area;
         }
-        return true;
+        if (all > 0f) ground = level >= 0.9f * all && wall <= 0.03f * all && there >= 0.5f * all;   // (half: the rest may be a hill)
+        _ground[mf] = (mesh, ground);
+        return ground;
+    }
+
+    private static readonly Dictionary<MeshFilter, (Mesh mesh, bool ground)> _ground = new Dictionary<MeshFilter, (Mesh, bool)>();   // a site's broad low parts, once read; until the mission ends
+
+    // ---- fixed land sites with the game's own textures ([Models] LandSiteDetail) ----------------------------------------------------
+
+    private const float SiteTexture = 0.6f;      // how much of a building's texture covers its side colour
+    private const float SiteSide = 0.45f;        // how far buildings and fences lean to the side colour (the ground less: roads must stay readable)
+    private static Material _siteMat;
+    private static bool _siteTried;
+
+    private static bool IsSeeThrough(MeshRenderer mr) => mr.sharedMaterial != null && mr.sharedMaterial.renderQueue >= 2450;
+
+    private static Texture PictureOf(Material m, out string name)
+    {
+        name = null;
+        if (m == null) return null;
+        if (_pictures.TryGetValue(m, out name)) return name != null ? m.GetTexture(name) : null;
+        if (FirstTexture(m, AlbedoNames, out name) == null)
+            // a shader with names of its own (the game's terrain decals: _Texture0 / _Texture1 beside splat maps, masks and normals): the
+            // property that is called a texture or a colour and is no helper map
+            foreach (string n in m.GetTexturePropertyNames())
+            {
+                bool Has(string part) => n.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!(Has("texture") || Has("albedo") || Has("diffuse") || Has("color")) || Has("mask") || Has("detail") || Has("normal") || Has("_nm") || Has("bump")
+                    || m.GetTexture(n) == null) continue;
+                name = n;
+                break;
+            }
+        _pictures[m] = name;
+        return name != null ? m.GetTexture(name) : null;
+    }
+
+    private static readonly Dictionary<Material, string> _pictures = new Dictionary<Material, string>();   // each game material's colour texture (null = none)
+
+    private static bool HasPicture(MeshFilter mf)
+    {
+        foreach (Material m in PartMaterials(mf)) if (PictureOf(m, out _) != null) return true;
+        return false;
+    }
+
+    /// <summary>Parts with their game textures, tinted toward the side colour (holesOnly: in the side colour itself, the texture only cuts); parts
+    /// without a texture are left out.</summary>
+    private static void SiteList(List<MeshFilter> list, bool shifted, Matrix4x4 move, Color side, float a, float lean, Vector3 lift, bool holesOnly = false)
+    {
+        if (!_siteTried)
+        {
+            _siteTried = true;
+            Shader sh = Shader.Find("UI/Default");   // (textured with tiling and a depth test; the fill cap uses it too)
+            if (sh == null) Plugin.Log.LogWarning("Shader UI/Default not found: land sites are drawn without textures.");
+            else
+            {
+                _siteMat = new Material(sh) { hideFlags = HideFlags.HideAndDontSave };
+                _siteMat.SetVector("_TextureSampleAdd", Vector4.zero);
+                _siteMat.SetInt("unity_GUIZTestMode", (int)CompareFunction.LessEqual);
+            }
+        }
+        if (_siteMat == null || a <= 0.005f) return;
+        Color tint = Color.Lerp(Color.white, side, lean);
+        tint.a = Mathf.Clamp01(a);
+        _siteMat.color = tint;
+        // (added to the texture before the tint: white here leaves only its holes)
+        _siteMat.SetVector("_TextureSampleAdd", holesOnly ? new Vector4(1f, 1f, 1f, 0f) : Vector4.zero);
+        Matrix4x4 up = Matrix4x4.Translate(lift);
+        foreach (MeshFilter mf in list)
+        {
+            if (mf == null || !mf.gameObject.activeInHierarchy || mf.sharedMesh == null) continue;
+            Material[] own = PartMaterials(mf);
+            if (own.Length == 0) continue;
+            Matrix4x4 local = mf.transform.localToWorldMatrix;
+            Matrix4x4 m = up * (shifted ? move * local : local);
+            Mesh mesh = mf.sharedMesh;
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                Material game = own[Mathf.Min(s, own.Length - 1)];
+                Texture t = PictureOf(game, out string name);
+                if (t == null) continue;
+                _siteMat.mainTexture = t;
+                _siteMat.mainTextureScale = game.GetTextureScale(name);
+                _siteMat.mainTextureOffset = game.GetTextureOffset(name);
+                _siteMat.SetPass(0);
+                Graphics.DrawMeshNow(mesh, m, s);
+            }
+        }
+    }
+
+    private static readonly HashSet<string> _siteReported = new HashSet<string>();
+
+    /// <summary>Draw log on: how each part of a fixed site is drawn, once per type and part.</summary>
+    private static void SiteReport(ObjectBase obj, MeshFilter mf, MeshRenderer mr, Bounds b, string how)
+    {
+        if (!DrawLog.On || _siteReported.Count > 400 || !_siteReported.Add(obj.ClassNameShort + "/" + mf.name)) return;
+        Material m = mr.sharedMaterial;
+        Texture t = PictureOf(m, out string name);
+        Vector3 s = b.size * Runner.MetersPerUnit;
+        Plugin.Log.LogInfo($"Site part {obj.ClassNameShort} '{mf.name}' {how}: {s.x:0} x {s.z:0} m, {s.y:0.0} m high; {(m != null ? m.name + " / " + m.shader?.name + " / queue " + m.renderQueue : "no material")}; " +
+                           $"texture {(t != null ? name + " = " + t.name : "none of [" + (m != null ? string.Join(", ", m.GetTexturePropertyNames()) : "") + "]")}");
     }
 
     // once per unit type (to find why a mod's model draws incomplete): parts drawn, skipped by reason, and what lies outside the model root
@@ -1277,9 +1558,14 @@ internal static class Models
 
     internal static void Forget()
     {
+        AtRealPlace = null;
+        _detail = default;
+        _lit.Clear();
         ModelShade.Forget();
         ModelEdges.Forget();
         _caches.Clear();
+        _pictures.Clear();
+        _ground.Clear();
         _details.Clear();    // keyed by the mission's own materials (2026-11-10: was kept across missions)
         _partMats.Clear();
     }

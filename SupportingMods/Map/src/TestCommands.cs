@@ -32,62 +32,75 @@ internal static class TestCommands
             {
                 switch (w[0])
                 {
-                    case "open": MapWindow.Open(); break;
-                    case "close": MapWindow.Close(); break;
-                    case "swap": Mod.Replace.Value = w[1] == "on"; break;
-                    case "turn": TacMap.Set(F(1), F(2)); break;
-                    case "tac": r = TacMap.TestMouse(F(1), F(2), (MouseButton)Enum.Parse(typeof(MouseButton), w[3]), w.Length > 4 ? F(4) : -1f, w.Length > 5 ? F(5) : -1f); break;
-                    case "tacon": r = TacMap.TestOn(w[1], (MouseButton)Enum.Parse(typeof(MouseButton), w[2])); break;
-                    case "hover": r = TacMap.TestHover(F(1), F(2)); break;
-                    case "hoveron": r = TacMap.TestHover(w[1]); break;
+                    // which map the commands after it are for: 0 = the game's own, 1 ... = our windows
+                    case "map": _on1 = (int)F(1); r = It?.Pic.View.Active.ToString() ?? "none"; break;
+                    case "open": Windows.Open(); break;
+                    case "close": Windows.Toggle(); break;
+                    case "x": SeapowerUI.WindowHostCommands.CloseWindowCommand.Execute(It.Map, SeapowerUI.MainGameView.Instance); break;
+                    case "swap": Rows.Replace.Value = w[1] == "on"; break;
+                    case "set": r = Set(w[1], l.Substring(l.IndexOf(w[1], StringComparison.Ordinal) + w[1].Length).Trim()); break;
+                    case "menus": r = WindowMenu.Tell(); break;
+                    case "menu": r = WindowMenu.Open((int)F(1), w.Length > 2 ? w[2] : null); break;
+                    case "shut": WindowMenu.Shut(); break;
+                    case "turn": It.TurnTo(F(1), F(2)); break;
+                    case "lift": It.LiftTo(F(1) * Orders.Foot); break;
+                    case "warn": { foreach (string b in w[1].Split(',')) { Game.Selected._rwrBearings.Add(float.Parse(b, CultureInfo.InvariantCulture)); if (w.Length > 2) Game.Selected._jamBearings.Add(F(2)); } break; }
+                    case "lean": It.Lean(w[1] == "on"); break;
+                    case "follow": It.Follow = w[1] == "on"; break;
+                    case "zoom": It.ZoomTo(F(1)); break;
+                    case "centre": It.CentreOn(Game.Selected); break;
+                    case "full": It.Map.ToggleFullScreen(); break;
+                    case "size": { var f = Skin.Above<SeapowerUI.Window>(It.Control); f.Width = F(1); f.Height = F(2); if (w.Length > 4) { f.X = F(3); f.Y = F(4); } break; }
+                    case "tac": r = It.TestMouse(F(1), F(2), (MouseButton)Enum.Parse(typeof(MouseButton), w[3]), w.Length > 4 ? F(4) : -1f, w.Length > 5 ? F(5) : -1f); break;
+                    case "tacon": r = It.TestOn(w[1], (MouseButton)Enum.Parse(typeof(MouseButton), w[2])); break;
+                    case "press": r = Press(F(1), F(2), w.Length > 3 ? F(3) : -1f, w.Length > 4 ? F(4) : -1f); break;
+                    case "hover": r = It.TestHover(F(1), F(2)); break;
+                    case "hoveron": r = It.TestHover(w[1]); break;
+                    case "wheel": r = It.TestWheel(F(1), F(2), (int)F(3)); break;
+                    case "compare": r = It?.Compare() ?? "none"; break;
                     case "attack": r = Attack(w.Length > 1 ? l.Substring(7) : ""); break;
-                    case "keep": r = Flown.Keep(TacMap.Covered ? TacMap.Pic : MapWindow.Pic); break;
+                    case "keep": r = Flown.Keep(It.Pic); break;
                     case "flown": r = Flown.Tell(); break;
                     case "everyshot": Flown.Everyone = w[1] == "on"; break;
-                    case "aim": r = Orders.Tell(TacMap.Covered ? TacMap.Pic : MapWindow.Pic); break;
+                    case "aim": r = Orders.Tell(It.Pic); break;
                     case "course":
                         r = "";
-                        foreach (Orders.Point p in Orders.Course(MapWindow.Selected)) r += $" [{p.At.y / Orders.Foot:0} ft '{p.Text?.Replace("\n", " / ")}']";
-                        r += " handles " + TacMap.Handles();
+                        foreach (Orders.Point p in Orders.Course(Game.Selected)) r += $" [{p.At.y / Orders.Foot:0} ft '{p.Text?.Replace("\n", " / ")}']";
+                        r += " handles " + It.Handles();
                         break;
-                    case "depth": ((SeaPower.Submarine)MapWindow.Selected).setPresetDepth((int)F(1)); break;
-                    case "height": MapWindow.Selected.DesiredAltitude.Value = F(1) * Orders.Foot; break;
+                    case "depth": ((SeaPower.Submarine)Game.Selected).setPresetDepth((int)F(1)); break;
+                    case "height": Game.Selected.DesiredAltitude.Value = F(1) * Orders.Foot; break;
                     case "select":
+                        r = "nobody";
                         foreach (var o in SeaPower.Singleton<SeaPower.ObjectsManager>.Instance._listOfAllObjects)
-                            if (o != null && o._taskforce == SeaPower.Globals._playerTaskforce && o.ClassNameShort.IndexOf(w[1], StringComparison.OrdinalIgnoreCase) >= 0 && Game.EntryOf(o) is SeapowerUI.MapUnitViewModel m) { m.Selected = true; r = o.ClassNameShort; break; }
+                            if (o != null && o._taskforce == SeaPower.Globals._playerTaskforce && (o.ClassNameShort + " " + o.DisplayNameShort).IndexOf(w[1], StringComparison.OrdinalIgnoreCase) >= 0 && Chart.Of(o) is SeapowerUI.MapUnitViewModel m) { m.Selected = true; r = o.ClassNameShort; break; }
                         break;
                     case "steady": r = Steady(); break;
                     case "mods": SeaPower.Singleton<SeapowerUI.ViewModels.MenuSystemViewModel>.Instance.CurrentWindow = new SeapowerUI.ModMenuView(); break;
                     case "modset": r = ModSettings.SettingsPage.TestOpen(); break;
-                    case "key": TacMap.TestKey = w.Length > 1 ? w[1] : null; break;
-                    case "centre": TacMap.Centre(MapWindow.Selected); break;
-                    case "view": MapWindow.Set(F(1), F(2), F(3)); break;
-                    case "zoommap": Game.Map.DisplayMap.Zoom = F(1); break;
-                    case "full": Game.Map.ToggleFullScreen(); break;
-                    case "click": r = MapWindow.TestMouse(F(1), F(2), (MouseButton)Enum.Parse(typeof(MouseButton), w[3])); break;
-                    case "clickon": r = MapWindow.TestOn(w[1], (MouseButton)Enum.Parse(typeof(MouseButton), w[2])); break;
-                    case "drag": r = MapWindow.TestMouse(F(1), F(2), (MouseButton)Enum.Parse(typeof(MouseButton), w[3]), F(4), F(5)); break;
-                    case "shot": ScreenCapture.CaptureScreenshot(w[1]); break;
+                    case "cover": r = Cover.Tell(w[1] + ".txt") + "; " + Land.Dump(It.Pic.Centre, F(2) * Game.UnitsPerNm, w[1]); break;
+                    case "key": Skin.TestKey = w.Length > 1 ? w[1] : null; break;
+                    case "shot": ScreenCapture.CaptureScreenshot(w[1], w.Length > 2 ? (int)F(2) : 1); break;   // (2 = twice the size)
                     case "list":
                         r = "";
-                        for (int i = 0; i < MapWindow.View.Count; i++)
+                        for (int i = 0; i < It.Pic.View.Count; i++)
                         {
-                            SeaPower.ObjectBase o = MapWindow.View.ObjectAt(i);
+                            SeaPower.ObjectBase o = It.Pic.View.ObjectAt(i);
                             var v = SeaPower.Globals._playerTaskforce.PlottingTable.VehicleForObject(o);
                             var e = v?.ErrorEllipse;
-                            r += $"\n  {o.ClassNameShort} {o._type} own {o._taskforce == SeaPower.Globals._playerTaskforce} place {MapWindow.View.PlaceAt(i)} real {o.transform.position} alt {(v?.Altitude.HasValue == true ? (v.Altitude.Value.Value.Estimate * 220.47f).ToString("0") + " ft" : "-")} identified {v?.Identified.Value} ellipse {(e != null ? (e.SemiMajorAxis * 60f).ToString("0.0") + " x " + (e.SemiMinorAxis * 60f).ToString("0.0") + " nm" : "-")} fan {v?.BearingFan != null}";
+                            r += $"\n  {o.ClassNameShort} {o._type} own {o._taskforce == SeaPower.Globals._playerTaskforce} name '{Chart.NameOf(o, true)}' head '{Chart.Head(o)}' foot '{Chart.Foot(It.Pic, o)}' alt {(v?.Altitude.HasValue == true ? (v.Altitude.Value.Value.Estimate * 220.47f).ToString("0") + " ft" : "-")} identified {v?.Identified.Value} ellipse {(e != null ? (e.SemiMajorAxis * 60f).ToString("0.0") + " x " + (e.SemiMinorAxis * 60f).ToString("0.0") + " nm" : "-")} fan {v?.BearingFan != null}";
                         }
                         break;
-                    case "compare": r = TacMap.Compare().Replace("\n", " |"); break;
-                    case "icons": r = TacMap.Icons(); break;
-                    case "wheel": r = TacMap.Wheel(F(1), F(2), (int)F(3)); break;
                     case "ruler": Game.Map.EnterRulerMode.Execute(null); r = Game.State?.GetType().Name; break;
                     case "loading": r = Loading(); break;
+                    case "route": { var way = Orders.Route(Game.Selected, Game.Selected.transform.position, Orders.Course(Game.Selected)); r = way.Count + " points"; for (int i = 0; i < way.Count; i += Mathf.Max(1, way.Count / 8)) r += $" {way[i].y / Orders.Foot:0}"; break; }
                     case "sv": r = HarmonyLib.AccessTools.Method(HarmonyLib.AccessTools.TypeByName("SensorView.QA"), "RunCommand").Invoke(null, new object[] { l.Substring(3) })?.ToString(); break;
-                    case "land": r = MapWindow.Pic.LandNote + "; " + Land.Check(MapWindow.Centre, F(1) * Game.UnitsPerNm); break;
-                    case "follow": Mod.Follow.Value = w[1] == "on"; break;
+                    case "land": r = It.Pic.LandNote + "; " + Land.Check(It.Pic.Centre, F(1) * Game.UnitsPerNm); break;
                     case "speed": SeaPower.GameTime.TimeCompression = F(1); break;
-                    case "state": r = $"open {MapWindow.IsOpen} active {MapWindow.View.Active} drawn {MapWindow.View.Count} range {Mod.RangeNm.Value} rt {MapWindow.Pic.Width}x{MapWindow.Pic.Height} fps {1f / Time.smoothDeltaTime:0} state {Game.State?.GetType().Name}"; break;
+                    case "lose": { var h = (SeapowerUI.WindowHost)SeapowerUI.MainGameView.Instance.FindName("WindowHost"); var shown = Skin.Find<Noesis.ItemsControl>(SeapowerUI.MainGameView.Instance.OverlayCanvasNew); Skin.Find<SeapowerUI.Window>((Noesis.DependencyObject)shown.ItemContainerGenerator.ContainerFromIndex(h.Windows.Count - 1)).X = 9000f; break; }
+                    case "windows": r = Windows.Tell(); break;
+                    case "status": SeaPower.Globals._mainGameViewModel.ShowUnitStatus((SeapowerUI.ViewModels.UnitStatusTab)Enum.Parse(typeof(SeapowerUI.ViewModels.UnitStatusTab), w[1])); r = "asked"; break;
+                    case "state": r = $"windows {Windows.Any} frame {Time.smoothDeltaTime * 1000f:0.0} ms, state {Game.State?.GetType().Name}, selected {Game.Selected?.DisplayNameShort}"; break;
                     default: r = "?"; break;
                 }
             }
@@ -96,10 +109,40 @@ internal static class TestCommands
         }
     }
 
+    private static int _on1;
+    private static Skin It => _on1 == 0 ? Windows.Main : Skin.All.FindAll(x => Windows.Has(x.Map)) is var own && own.Count >= _on1 ? own[_on1 - 1] : null;
+
+    /// <summary>One of the map's settings by the beginning of its label, as the menus change it.</summary>
+    private static string Set(string label, string value)
+    {
+        foreach (Rows.Section s in Rows.All)
+            foreach (Rows.Row r in s.Rows)
+            {
+                if (r.Get == null || !r.Label.Replace(" ", "").StartsWith(label, StringComparison.OrdinalIgnoreCase)) continue;
+                object now = r.Get();
+                r.Set(now is bool ? value == "on" : now is int ? Array.FindIndex(r.Names, n => n.Replace(" ", "").Equals(value, StringComparison.OrdinalIgnoreCase)) : (object)float.Parse(value, CultureInfo.InvariantCulture));
+                return $"{s.Title} / {r.Label}: {now} -> {r.Get()}";
+            }
+        return "no such row";
+    }
+
+    /// <summary>A click with the left button at a place of the screen (0..1 from the top left), or a drag from there.</summary>
+    private static string Press(float x, float y, float toX, float toY)
+    {
+        View v = SeapowerUI.MainGameView.Instance.View;
+        int X(float f) => (int)(f * Screen.width);
+        int Y(float f) => (int)(f * Screen.height);
+        v.MouseMove(X(x), Y(y));
+        v.MouseButtonDown(X(x), Y(y), MouseButton.Left);
+        if (toX >= 0f) for (int k = 1; k <= 6; k++) v.MouseMove(X(Mathf.Lerp(x, toX, k / 6f)), Y(Mathf.Lerp(y, toY, k / 6f)));
+        v.MouseButtonUp(X(toX >= 0f ? toX : x), Y(toX >= 0f ? toY : y), MouseButton.Left);
+        return $"at {X(x)},{Y(y)}";
+    }
+
     /// <summary>The selected unit's weapons, or the order to attack with one whose name has this in it.</summary>
     private static string Attack(string with)
     {
-        SeaPower.ObjectBase o = MapWindow.Selected;
+        SeaPower.ObjectBase o = Game.Selected;
         if (o == null) return "nothing selected";
         string all = "";
         foreach (string a in new System.Collections.Generic.List<string>(o.AmmunitionNameToAmmunitionDictionary.Keys))
@@ -118,7 +161,7 @@ internal static class TestCommands
     private static string Steady()
     {
         string s = "";
-        SensorView.SensorViewCameraView v = TacMap.Covered ? TacMap.Pic.View : MapWindow.View;
+        SensorView.SensorViewCameraView v = It.Pic.View;
         for (int i = 0; i < v.Count; i++)
         {
             SeaPower.ObjectBase o = v.ObjectAt(i);

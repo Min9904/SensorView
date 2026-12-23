@@ -22,6 +22,8 @@ internal sealed class Viewer : IFillView
     public UVec Right => _r;
     public UVec Up => _u;
     public UVec CamPos => _pos;
+    public UVec CamFwd => _f;
+    public float PxPerDepth => MathF.Tan(_fov * 0.5f * MathF.PI / 180f) / (Raylib.GetScreenHeight() * 0.5f);
 
     private static NVec N(UVec v) => new NVec(v.x, v.y, -v.z);
     private static Color C(UCol c) => new Color((byte)(Math.Clamp(c.r, 0f, 1f) * 255), (byte)(Math.Clamp(c.g, 0f, 1f) * 255), (byte)(Math.Clamp(c.b, 0f, 1f) * 255), (byte)(Math.Clamp(c.a, 0f, 1f) * 255));
@@ -157,6 +159,8 @@ internal sealed class Viewer : IFillView
         public UVec Right => UVec.right;
         public UVec Up => UVec.up;
         public UVec CamPos => UVec.zero;
+        public UVec CamFwd => UVec.forward;
+        public float PxPerDepth => 0.001f;
         public float Px(UVec p, float pixels) => pixels * 0.001f;
         public void Line(UVec a, UVec b, UCol ca, UCol cb) { }
         public void Tri(UVec a, UVec b, UVec c, UCol col) { }

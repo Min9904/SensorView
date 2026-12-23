@@ -151,7 +151,10 @@ internal static partial class OptionsMenu
             if (Plugin.Cfg != null) Plugin.Cfg.SaveOnConfigSet = false;
             Style.SetSaveOnSet(false);
             ExtConfig.SetSaveOnSet(false);
-            _scale = Mathf.Max(0.4f, Screen.height / 1080f * Mathf.Clamp(Plugin.MenuScale.Value, 0.5f, 2f));
+            // (not while something in it is dragged or typed in: the Menu size slider moved away under the mouse, 50 % <-> 200 %)
+            // (and never wider than the screen: the slider that makes it smaller again would be out of reach)
+            if (GUIUtility.hotControl == 0 && !_textFocus)
+                _scale = Mathf.Max(0.4f, Mathf.Min(Screen.width / W, Screen.height / 1080f * Mathf.Clamp(Plugin.MenuScale.Value, 0.5f, 2f)));
             float sw = Screen.width / _scale, sh = Screen.height / _scale;
             if (!_winPlaced)
             {
@@ -213,7 +216,13 @@ internal static partial class OptionsMenu
         {
             Event ev = Event.current;
             // a click anywhere takes the keyboard from a text box (a text box under the mouse takes it back)
+            // and so does Enter
             if (ev.type == EventType.MouseDown) GUIUtility.keyboardControl = 0;
+            if (ev.type == EventType.KeyDown && (ev.keyCode == KeyCode.Return || ev.keyCode == KeyCode.KeypadEnter) && GUIUtility.keyboardControl != 0)
+            {
+                GUIUtility.keyboardControl = 0;
+                ev.Use();
+            }
             _bodyOrigin = GUIUtility.GUIToScreenPoint(Vector2.zero);
             _bodyUnit = Mathf.Max(0.01f, (GUIUtility.GUIToScreenPoint(new Vector2(100f, 0f)).x - _bodyOrigin.x) / 100f);
             // the problems list changes at most once a second; keep one copy per layout pass so Layout and Repaint agree
@@ -615,18 +624,22 @@ internal static partial class OptionsMenu
             }
             rows.RemoveAll(q => q.Page != null && q.Page != page);
         }
-        if (rows.Any(q => q.Kind == MenuItem.Shape.Cells))
-        {
-            Rect r = GUILayoutUtility.GetRect(w, 18f, GUILayout.Width(w), GUILayout.Height(18f));
-            GUI.Label(new Rect(r.xMax - 2f * CellW, r.y, CellW, 18f), S.MenuSearchCone.T, _dimCentre);
-            GUI.Label(new Rect(r.xMax - CellW, r.y, CellW, 18f), S.MenuTrackingCone.T, _dimCentre);
-        }
+        CellHeads(rows, w);
         bool col = ColourColumn(rows);
         foreach (MenuItem it in rows) Item(it, col, w);
         GUILayout.EndVertical();
         Rect box = GUILayoutUtility.GetLastRect();
         if (Repaint) GUI.DrawTexture(new Rect(box.x, box.y, 2f, box.height), _barTex);
         GUILayout.Space(RowGap + 2f);
+    }
+
+    /// <summary>"Search" and "Tracking" over the two switches of each seeker type, where there are any.</summary>
+    private static void CellHeads(List<MenuItem> rows, float w)
+    {
+        if (!rows.Any(q => q.Kind == MenuItem.Shape.Cells)) return;
+        Rect r = GUILayoutUtility.GetRect(w, 18f, GUILayout.Width(w), GUILayout.Height(18f));
+        GUI.Label(new Rect(r.xMax - 2f * CellW, r.y, CellW, 18f), S.MenuSearchCone.T, _dimCentre);
+        GUI.Label(new Rect(r.xMax - CellW, r.y, CellW, 18f), S.MenuTrackingCone.T, _dimCentre);
     }
 
     // ---- one row ------------------------------------------------------------------------------------------------------------------
@@ -653,6 +666,7 @@ internal static partial class OptionsMenu
     private static float ControlW(MenuItem it)
     {
         if (it.Cells != null) return it.Cells.Length * CellW;
+        if (it.Press != null) return SmallW(PressText(it)) + 8f;
         if (it.Entry == null) return CheckW;
         if (it.Colour) return 0f;
         Type t = it.Entry.SettingType;
@@ -672,8 +686,12 @@ internal static partial class OptionsMenu
     {
         string text = it.Note == null ? it.LabelText : it.LabelText + "  <color=#6B7077>(" + it.NoteText + ")</color>";
         string by = Features.HandledBy(it);
+        // (its layer is off in the view in the world: the setting still counts for maps, so it stays open to change)
+        if (by == null && it.Layer != SensorViewLayers.None && (Layers.Main & it.Layer) == 0) return text + "  <color=#6B7077>(" + S.MenuLayerOff.T + ")</color>";
         return by == null ? text : text + "  <color=#D5A876>(" + S.MenuHandledBy.F(by) + ")</color>";
     }
+
+    private static string PressText(MenuItem it) => Tx.Get(it.Key + ".button", it.PressText);
 
     private static float LabelHeight(string text, float w)
     {
@@ -744,6 +762,11 @@ internal static partial class OptionsMenu
             }
             return r;
         }
+        if (it.Press != null)
+        {
+            if (GUI.Button(new Rect(cx, r.y + (h - 20f) * 0.5f, l.ControlW, 20f), PressText(it), _sbtn)) Defer(it.Press);
+            return r;
+        }
         if (it.Entry == null)
         {
             bool on = it.Get();
@@ -754,7 +777,10 @@ internal static partial class OptionsMenu
         }
         ConfigEntryBase e = it.Entry;
         bool own = it.SharedHex != null && !IsDefault(it.ColourEntry);   // (a seeker's own colour and opacity share the arrow)
-        if ((own || !IsDefault(e)) && GUI.Button(resetAt, GUIContent.none, _resetBtn))
+        // the arrow is always asked for, unseen and of no size at the default: Unity numbers the controls in the order they are asked for, and one that
+        // came and went with the default took the drag, or the typing, away from the slider and the number box after it (2026-12-22)
+        bool changed = own || !IsDefault(e);
+        if (GUI.Button(changed ? resetAt : default, GUIContent.none, changed ? _resetBtn : GUIStyle.none) && changed)
         {
             ResetEntry(e);
             if (own) ResetEntry(it.ColourEntry);
@@ -1182,6 +1208,7 @@ internal static partial class OptionsMenu
         {
             GUILayout.BeginVertical(_card, GUILayout.Width(ContentW));
             CardTitle(c.Title, ContentW - 2f * CardPadX);
+            CellHeads(c.Items, ContentW - 2f * CardPadX);
             bool col = ColourColumn(c.Items);
             foreach (MenuItem it in c.Items) Item(it, col, ContentW - 2f * CardPadX, gear: false);
             GUILayout.EndVertical();

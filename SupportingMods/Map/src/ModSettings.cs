@@ -11,8 +11,8 @@ namespace ModSettings;
 
 /// <summary>
 /// A "Settings" button in this mod's row of the game's own Mods screen (main menu, Mods) and the window it opens (user 2026-12-22: "in mod section,
-/// your mod, add menu, it is indep from sensor view"). Needs nothing but the game: the same file is in Faster Loading and in the map, and each only
-/// touches the row with its own name. Changes count at once and are saved by whoever owns the setting.
+/// your mod, add menu, it is indep from sensor view"). Needs nothing but the game: the same file is in Faster Loading (this one also has rows with a choice), and
+/// each only touches the row with its own name. Changes count at once and are saved by whoever owns the setting.
 /// </summary>
 internal sealed class SettingsPage : MonoBehaviour
 {
@@ -23,6 +23,7 @@ internal sealed class SettingsPage : MonoBehaviour
         internal Action<object> Set;
         internal object Default;
         internal float Min, Max, Step;
+        internal string[] Names;                 // the texts of a choice, by value
     }
 
     private static readonly List<Row> _rows = new List<Row>();
@@ -39,6 +40,13 @@ internal sealed class SettingsPage : MonoBehaviour
         _heading = null;
     }
 
+    /// <summary>One of an enum's values.</summary>
+    internal static void Add(string label, string help, Func<Enum> get, Action<Enum> set, Enum standard, string[] names)
+    {
+        _rows.Add(new Row { Label = label, Help = help, Heading = _heading, Get = () => get(), Set = v => set((Enum)v), Default = standard, Names = names });
+        _heading = null;
+    }
+
     internal static void Add<T>(string label, ConfigEntry<T> e) => Add(label, e.Description.Description, () => e.Value, v => e.Value = v, (T)e.DefaultValue);
 
     /// <summary>modName: as in the mod's _info.ini, the name the Mods screen shows.</summary>
@@ -48,9 +56,10 @@ internal sealed class SettingsPage : MonoBehaviour
         _failed = failed;
         var go = new GameObject(modName + " settings") { hideFlags = HideFlags.HideAndDontSave };
         DontDestroyOnLoad(go);
-        go.AddComponent<SettingsPage>();
+        _page = go.AddComponent<SettingsPage>();
     }
 
+    private static SettingsPage _page;
     private float _next;
     private FrameworkElement _window;
     private ModMenuView _in;
@@ -181,6 +190,23 @@ internal sealed class SettingsPage : MonoBehaviour
                 };
                 into.Children.Add(bar);
             }
+            else if (now is Enum)
+            {
+                var g = new Grid { Margin = new Thickness(0f, 6f, 0f, 0f) };
+                TextBlock name = Text(r.Label, 13f, "Brush.Foreground.Normal", new Thickness(0f));
+                name.VerticalAlignment = VerticalAlignment.Center;
+                g.Children.Add(name);
+                var all = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+                foreach (Enum v in Enum.GetValues(now.GetType()))
+                {
+                    int i = Convert.ToInt32(v);
+                    var b = new Noesis.ToggleButton { Content = i < r.Names.Length ? r.Names[i] : v.ToString(), IsChecked = v.Equals(now), Focusable = false, Padding = new Thickness(8f, 2f, 8f, 2f), Margin = new Thickness(3f, 0f, 0f, 0f) };
+                    b.Click += (s, e) => { Put(r, v); Fill(); };
+                    all.Children.Add(b);
+                }
+                g.Children.Add(all);
+                into.Children.Add(g);
+            }
             else if (now is KeyboardShortcut)
             {
                 var g = new Grid { Margin = new Thickness(0f, 6f, 0f, 0f) };
@@ -260,7 +286,7 @@ internal sealed class SettingsPage : MonoBehaviour
 
     internal static string TestOpen()
     {
-        var p = FindFirstObjectByType<SettingsPage>();
+        SettingsPage p = _page;
         if (p == null) return "no page";
         p._next = 0f;
         p.Update();

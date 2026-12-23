@@ -359,22 +359,6 @@ internal static class Looks
             }
     }
 
-    /// <summary>The towed decoy's mark at the cable end: an open pyramid, four edges from the tip spreading back along the cable
-    /// ('trail' points back up the cable), no base. h = symbol size.</summary>
-    internal static void TowedDecoyMark(ILookSink s, Vector3 end, Vector3 trail, float h, Color col)
-    {
-        Vector3 a = Vector3.Cross(trail, Vector3.up);
-        if (a.sqrMagnitude < 1e-8f) a = Vector3.right;
-        a.Normalize();
-        Vector3 b = Vector3.Cross(trail, a).normalized;
-        Vector3 back = end + trail * (h * 0.55f);
-        float w = h * 0.25f;
-        Seg(s, end, back + (a + b) * w, col);
-        Seg(s, end, back + (a - b) * w, col);
-        Seg(s, end, back + (-a + b) * w, col);
-        Seg(s, end, back + (-a - b) * w, col);
-    }
-
     // ---- aircraft chaff / flare bundle ------------------------------------------------------------------------------------
 
     internal static readonly Color FlareColor = new Color(1f, 0.59f, 0.24f, 1f);
@@ -418,27 +402,6 @@ internal static class Looks
             Color bc = A(col, col.a * 0.8f * (1f - ph));
             if (bc.a < 0.02f) continue;
             Circle(s, p, right, up, h * (0.05f + 0.05f * ph), bc, 8);
-        }
-    }
-
-    /// <summary>A towed decoy's wash: bubbles streaming out behind it (along 'away') in a ~24 degree cone, like a propeller's.</summary>
-    internal static void WashCone(ILookSink s, Vector3 at, Vector3 away, int seed, Vector3 right, Vector3 up, float h, Color col, float time)
-    {
-        if (away.sqrMagnitude < 1e-10f) return;
-        Vector3 dir = away.normalized;
-        Vector3 a1 = Vector3.Cross(dir, Vector3.up);
-        if (a1.sqrMagnitude < 1e-8f) a1 = Vector3.right;
-        a1.Normalize();
-        Vector3 b1 = Vector3.Cross(dir, a1).normalized;
-        const float tanHalf = 0.45f;
-        for (int k = 0; k < 20; k++)
-        {
-            float ph = Mathf.Repeat(time / (1.6f + Hash(seed + k) * 0.8f) + Hash(seed + k * 5 + 2), 1f);
-            float L = h * 2.2f * ph, ang = Hash(seed + k * 9) * Mathf.PI * 2f, rad = Mathf.Sqrt(Hash(seed + k * 9 + 4));
-            Vector3 p = at + dir * L + (a1 * Mathf.Cos(ang) + b1 * Mathf.Sin(ang)) * (tanHalf * L * rad) + Vector3.up * (h * 0.15f * ph);
-            Color bc = A(col, col.a * 0.8f * (1f - ph));
-            if (bc.a < 0.02f) continue;
-            Circle(s, p, right, up, h * (0.04f + 0.04f * ph), bc, 8);
         }
     }
 
@@ -834,56 +797,32 @@ internal static class Looks
     }
 
     /// <summary>
-    /// One ship's wake band through its bubbles (pos / life from the stern back, newest first; life 1 = new, 0 = gone): a border each
-    /// side, a faint fill, a tick per bubble, an end line; it starts one beam wide and spreads to three as the bubbles age. pingPong:
-    /// the swing lines of a wake-homing torpedo on it (swing either side, in pingCol).
+    /// A ship's wake as the game's own map shows it (WakebubbleLayerViewModel, user 2026-12-23): a solid round dot for each wake bubble, WakeDotPx wide at every distance (px = pixels of
+    /// the picture per pixel of the game's layout), in the ship's colour, not fading with age. fwd / right / up: the camera's; wppScale = world units per pixel at depth 1.
     /// </summary>
-    internal static void Wake(ILookSink s, List<Vector3> pos, List<float> lifeOf, Vector3 forward, float beam, bool pingPong, float swing,
-                              Color col, Color pingCol, Vector3 camPos, float horizonUnits)
+    internal static void Wake(ILookSink s, List<Vector3> bubbles, Color col, Vector3 camPos, Vector3 fwd, Vector3 right, Vector3 up, float wppScale, float px, float horizonUnits)
     {
-        Vector3 prevL = default, prevR = default, prevPL = default, prevPR = default;
-        float prevA = 0f;
-        int n = pos.Count;
-        for (int i = 0; i < n; i++)
+        const int sides = 8;
+        foreach (Vector3 p in bubbles)
         {
-            Vector3 p = pos[i];
-            Vector3 dir = i + 1 < n ? pos[i + 1] - p : p - pos[i - 1 < 0 ? 0 : i - 1];
-            if (i > 0 && i + 1 < n) dir = pos[i + 1] - pos[i - 1];
-            dir.y = 0f;
-            if (dir.sqrMagnitude < 1e-8f) dir = forward;
-            dir.Normalize();
-            Vector3 nrm = new Vector3(dir.z, 0f, -dir.x);
-            float life = lifeOf[i];
-            float half = beam * 0.5f * (1f + 2f * (1f - life));
-            Vector3 l = p + nrm * half, r = p - nrm * half;
-            float a = col.a * (0.15f + 0.75f * life) * Horizon(p, camPos, horizonUnits);
-            if (i > 0)
+            float depth = Vector3.Dot(p - camPos, fwd);
+            if (depth <= 0f) continue;
+            float r = WakeDotPx * 0.5f * px * wppScale * depth;
+            Color c = A(col, Horizon(p, camPos, horizonUnits));
+            if (c.a <= 0.01f) continue;
+            Vector3 prev = p + right * r;
+            for (int k = 1; k <= sides; k++)
             {
-                Fade(s, prevL, l, col, prevA, a);
-                Fade(s, prevR, r, col, prevA, a);
-                TriV(s, prevL, A(col, prevA * 0.12f), l, A(col, a * 0.12f), r, A(col, a * 0.12f));
-                TriV(s, prevL, A(col, prevA * 0.12f), r, A(col, a * 0.12f), prevR, A(col, prevA * 0.12f));
+                float t = k * Mathf.PI * 2f / sides;
+                Vector3 next = p + (right * Mathf.Cos(t) + up * Mathf.Sin(t)) * r;
+                TriV(s, p, c, prev, c, next, c);
+                prev = next;
             }
-            if (i == n - 1) Fade(s, l, r, col, a, a);
-            if (i > 0) Fade(s, p - nrm * (half * 0.35f), p + nrm * (half * 0.35f), col, a, a);   // the bubble itself: what the torpedo homes on
-            if (pingPong && i > 0)
-            {
-                Vector3 pl = p + nrm * swing, pr = p - nrm * swing;
-                Fade(s, prevPL, pl, pingCol, 0.45f, 0.45f);
-                Fade(s, prevPR, pr, pingCol, 0.45f, 0.45f);
-                prevPL = pl;
-                prevPR = pr;
-            }
-            else if (pingPong)
-            {
-                prevPL = p + nrm * swing;
-                prevPR = p - nrm * swing;
-            }
-            prevL = l;
-            prevR = r;
-            prevA = a;
         }
     }
+
+    /// <summary>How wide the game's map draws a wake bubble: 2.5 in Wakebubbles.xaml, 2.9 pixels measured in the user's picture of it.</summary>
+    internal const float WakeDotPx = 2.9f;
 
     /// <summary>
     /// A dashed line whose dashes keep the same size on screen (4 px dash, 4 px gap; density 2 = twice as many), cut along its
@@ -1038,16 +977,6 @@ internal static class Looks
 
     // ---- units (SceneUnits.cs) ---------------------------------------------------------------------------------------------
 
-    /// <summary>Two rings spreading out from a decoy and fading, 1.4 s a cycle (seed 0..1 sets the phase).</summary>
-    internal static void Pulse(ILookSink s, Vector3 pos, Vector3 right, Vector3 up, float h, Color col, float seed, float time)
-    {
-        for (int k = 0; k < 2; k++)
-        {
-            float ph = Mathf.Repeat(time / 1.4f + seed + k * 0.5f, 1f);
-            Arc(s, pos, right, up, h * (0.68f + 1.7f * ph), 0f, Mathf.PI * 2f, A(col, 0.85f * (1f - ph) * (1f - ph)));
-        }
-    }
-
     /// <summary>
     /// The stand-in cavitation behind a propeller (units with no game effect): 12 bubbles, each born on a fresh spot of the disc
     /// (radius propRadius, across side / lift), carried about four diameters aft and rising a little, growing and fading, ~1.8 s a life.
@@ -1115,17 +1044,10 @@ internal static class Looks
         }
     }
 
-    // ---- tow ends (SceneCables.cs) ---------------------------------------------------------------------------------------------
-    // t = the way the cable trails at its end as seen on the screen, nrm = across it on the screen, h = mark size.
+    // ---- the MAD in an aircraft's tail (SceneCables.FixedMad) ------------------------------------------------------------------
+    // t = the way it points as seen on the screen, nrm = across it on the screen, h = mark size.
 
-    /// <summary>Towed array: a circle the cable runs into, its near edge on the cable end.</summary>
-    internal static void ArrayMark(ILookSink s, Vector3 end, Vector3 t, Vector3 nrm, float h, Color col)
-    {
-        float r = h * 0.4f;
-        Arc(s, end + t * r, t, nrm, r, 0f, Mathf.PI * 2f, col);
-    }
-
-    /// <summary>MAD bird: a stadium (long body, round ends) lying along t from the cable end.</summary>
+    /// <summary>A stadium (long body, round ends) lying along t from end.</summary>
     internal static void MadMark(ILookSink s, Vector3 end, Vector3 t, Vector3 nrm, float h, Color col)
     {
         float r = h * 0.16f, straight = h * 0.45f;
@@ -1140,29 +1062,5 @@ internal static class Looks
             Seg(s, b + nrm * (r * Mathf.Cos(u0)) + t * (r * Mathf.Sin(u0)), b + nrm * (r * Mathf.Cos(u1)) + t * (r * Mathf.Sin(u1)), c);
             Seg(s, a + nrm * (r * Mathf.Cos(u0)) - t * (r * Mathf.Sin(u0)), a + nrm * (r * Mathf.Cos(u1)) - t * (r * Mathf.Sin(u1)), c);
         }
-    }
-
-    /// <summary>VDS body: a flat triangle parallel to the sea, tip on the cable end, base h * 0.9 back along back (flat, unit).</summary>
-    internal static void VdsMark(ILookSink s, Vector3 end, Vector3 back, float h, Color col)
-    {
-        Vector3 side = Vector3.Cross(Vector3.up, back);
-        Vector3 baseMid = end + back * (h * 0.9f);
-        Vector3 c1 = baseMid + side * (h * 0.45f), c2 = baseMid - side * (h * 0.45f);
-        Color c = A(col, 1f);
-        Seg(s, end, c1, c);
-        Seg(s, end, c2, c);
-        Seg(s, c1, c2, c);
-    }
-
-    /// <summary>Dipping sonar: a stadium hanging on the cable, the cable at its top.</summary>
-    internal static void DippingMark(ILookSink s, Vector3 end, Vector3 t, Vector3 nrm, float h, Color col)
-    {
-        float r = h * 0.28f, len = h * 1.1f;
-        Vector3 top = end + t * r, bottom = end + t * (len - r);
-        Color c = A(col, 1f);
-        Arc(s, top, t, nrm, r, Mathf.PI * 0.5f, Mathf.PI * 1.5f, col);
-        Arc(s, bottom, t, nrm, r, -Mathf.PI * 0.5f, Mathf.PI * 0.5f, col);
-        Seg(s, top + nrm * r, bottom + nrm * r, c);
-        Seg(s, top - nrm * r, bottom - nrm * r, c);
     }
 }

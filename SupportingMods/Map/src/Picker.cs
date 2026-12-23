@@ -40,7 +40,7 @@ internal static class Picker
         }
         _last = px;
         _lastPick = o;
-        MapUnitViewModel m = Game.EntryOf(o);
+        MapUnitViewModel m = Chart.Of(o);   // (the game's own map's: it passes the choice on to all others)
         if (m != null) m.Selected = true;
         else pic.View.Select(o);
         return o;
@@ -49,11 +49,11 @@ internal static class Picker
     /// <summary>For an order: the nearest unit there the game's map knows (it takes no other as a target), by its symbol only - beside a label is open sea.</summary>
     internal static MapUnitViewModel Target(Picture pic, Vector2 px, float radius = 13f)
     {
-        for (int i = 0; i < pic.View.Count; i++) if ((pic.View.PixelAt(i) - px).sqrMagnitude < radius * radius * Picture.Scale * Picture.Scale) { _near = true; break; }
+        for (int i = 0; i < pic.View.Count; i++) if (pic.View.StandsFor(pic.View.ObjectAt(i)) > 0 && (pic.View.PixelAt(i) - px).sqrMagnitude < radius * radius * Picture.Scale * Picture.Scale) { _near = true; break; }
         if (!_near) return null;
         _near = false;
         pic.View.PickAll(px, radius * Picture.Scale, _here);
-        foreach (ObjectBase o in _here) if (Game.EntryOf(o) is MapUnitViewModel m) return m;
+        foreach (ObjectBase o in _here) if (Chart.Of(o) is MapUnitViewModel m) return m;
         return null;
     }
 

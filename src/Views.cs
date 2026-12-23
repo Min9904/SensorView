@@ -5,6 +5,9 @@ using UnityEngine;
 
 namespace SensorView;
 
+/// <summary>API 10: how a camera view's labels look (the options menu's Label style); AsMainView: as the user has it there.</summary>
+public enum SensorViewLabelStyle { AsMainView, Classic, Labels, Symbols, SymbolsOnly }
+
 /// <summary>What a camera view writes beside its contacts (API 9).</summary>
 public enum SensorViewLabels
 {
@@ -30,6 +33,43 @@ public sealed class SensorViewCameraView
     public bool Active;
 
     public bool Terrain = true, Grid = true, Symbols = true, Models = true, Beams = true, Routes = true, Trails = true, Effects = true;
+
+    /// <summary>
+    /// API 10: what the picture shows. The user's switches for the view in the world (the options menu's Layers) do not reach a camera view: this is its own list.
+    /// (The switches above only take away from it.)
+    /// </summary>
+    public SensorViewLayers Layers = SensorViewLayers.All;
+
+    /// <summary>API 10: half a symbol's width on the screen (pixels), whatever the user has set for the view in the world; 0: as there. The game's map: 10 at an
+    /// interface scale of 1.</summary>
+    public float SymbolPixels;
+    /// <summary>API 10: how thick a symbol's lines are (pixels), over a dark edge; 0: the thin lines of the view in the world.</summary>
+    public float StrokePixels;
+
+    /// <summary>API 10, with EveryLabel: a label style of its own; whole labels then have everything, whatever the user leaves out in the view in the world. Camera
+    /// views with one share it: the first active one's.</summary>
+    public SensorViewLabelStyle LabelStyle;
+    internal bool OwnStyle => LabelStyle != SensorViewLabelStyle.AsMainView;
+
+    /// <summary>API 10: false: no fans for contacts known only by their bearing, no lines from contacts to the sea (a map that already has them, or draws its own).</summary>
+    public bool BearingFans = true, DropLines = true;
+
+    /// <summary>API 10: objects to leave out of the picture (never the selected one); null: none.</summary>
+    public Func<ObjectBase, bool> Hidden;
+    /// <summary>API 10: which units belong together (a formation): those of one group whose symbols overlap are one symbol with their number beside it, and one label, as on the
+    /// game's map with Auto Label Placement. The leader's, or the selected one's. null for an object, or no such function: never merged.</summary>
+    public Func<ObjectBase, object> GroupOf;
+    /// <summary>API 11: with EveryLabel, missiles and torpedoes of one kind close together share a label ("3x"); false: each its own.</summary>
+    public bool GroupWeaponLabels = true;
+    /// <summary>API 11: how far apart (nautical miles) two of them may be at most to be counted together; each only has to be so close to the next one, a long line is one group. Never less than 60 pixels,
+    /// never more than 200: zoomed in they part.</summary>
+    public float GroupWeaponsWithinNm;
+    /// <summary>API 10: how many units an object's symbol stands for in this picture: 1 for itself alone, 0 when it lies under another one's.</summary>
+    public int StandsFor(ObjectBase o) => Stacks.Of(o);
+    /// <summary>API 10, with EveryLabel: what a unit is called in its label; null: as in the view in the world.</summary>
+    public Func<ObjectBase, string> NameOf;
+    /// <summary>API 10, with EveryLabel: rows of your own (a line break between two) above / below the whole label of a unit; null: none.</summary>
+    public Func<ObjectBase, string> Head, Foot;
     /// <summary>
     /// For a map that can be tilted, in the fair modes: it knows no more than the game's flat map. Another side's contact stands at the
     /// height that map prints for it (one of your sensors measured it, KnownHeight), else on the sea at the map's spot; its model turns with
@@ -74,6 +114,7 @@ public sealed class SensorViewCameraView
     internal readonly LabelField Field = new LabelField();
     internal float SolveAt;
     internal readonly SalvoGroups Salvos = new SalvoGroups();
+    internal readonly SymbolStacks Stacks = new SymbolStacks();
     internal readonly List<(ObjectBase obj, Vector2 px, Vector3 at)> Drawn = new List<(ObjectBase, Vector2, Vector3)>();
 
     /// <summary>Draws the camera now (from OnCollected, or later in the same frame).</summary>
@@ -98,7 +139,7 @@ public sealed class SensorViewCameraView
         float d2 = radius * radius;
         foreach (var (obj, px, _) in Drawn)
         {
-            if (obj == null || obj.IsDestroyed) continue;
+            if (obj == null || obj.IsDestroyed || Stacks.Under(obj)) continue;
             float d = (px - pixel).sqrMagnitude;
             if (d < d2) { d2 = d; best = obj; }
         }
@@ -114,7 +155,7 @@ public sealed class SensorViewCameraView
         _near.Clear();
         foreach (var (obj, px, _) in Drawn)
         {
-            if (obj == null || obj.IsDestroyed) continue;
+            if (obj == null || obj.IsDestroyed || Stacks.Under(obj)) continue;
             float d = (px - pixel).sqrMagnitude;
             if (d < radius * radius) _near.Add((d, obj));
         }
@@ -217,7 +258,7 @@ internal static class Views
         for (int i = 0; i < _all.Count; i++)
         {
             SensorViewCameraView v = _all[i];
-            if (!v.Active) { if (v.Drawn.Count > 0) { v.Drawn.Clear(); v.Salvos.Clear(); } continue; }
+            if (!v.Active) { if (v.Drawn.Count > 0) { v.Drawn.Clear(); v.Salvos.Clear(); v.Stacks.Clear(); } continue; }
             try { v.OnCollected?.Invoke(); }
             catch (Exception e) { Plugin.LogOnce("camera-view", e); }
         }
@@ -233,17 +274,45 @@ internal static class Views
 
     internal static void Shift(Vector3 delta) { foreach (SensorViewCameraView v in _all) v.Salvos.Shift(delta); }
 
-    internal static void Forget() { foreach (SensorViewCameraView v in _all) { v.Drawn.Clear(); v.Salvos.Clear(); v.Field.Clear(); v.LabelAt.Clear(); } }
+    internal static void Forget() { foreach (SensorViewCameraView v in _all) { v.Drawn.Clear(); v.Salvos.Clear(); v.Stacks.Clear(); v.Field.Clear(); v.LabelAt.Clear(); } }
 
-    /// <summary>A view that shows every label is up: contacts get their one-line label as well.</summary>
-    internal static bool Every
+    // what the active views want of the contacts, worked out once a frame (Wanted: Layers.Read asks first)
+    private static int _readFrame = -1;
+    private static SensorViewLayers _wanted;
+    private static bool _every, _ownStyle;
+    private static SensorView.LabelStyle.Mode _style;
+
+    private static void Read()
     {
-        get
+        if (_readFrame == Time.frameCount) return;
+        _readFrame = Time.frameCount;
+        _wanted = SensorViewLayers.None;
+        _every = _ownStyle = false;
+        if (!Plugin.Active) return;
+        foreach (SensorViewCameraView v in _all)
         {
-            foreach (SensorViewCameraView v in _all) if (v.Active && v.EveryLabel) return true;
-            return false;
+            if (!v.Active) continue;
+            _wanted |= v.Plain ? SensorView.Layers.Main : v.Layers;
+            if (!v.EveryLabel) continue;
+            if (!v.OwnStyle) _every = true;
+            else if (!_ownStyle)
+            {
+                _ownStyle = true;
+                _style = v.LabelStyle == SensorViewLabelStyle.Classic ? SensorView.LabelStyle.Mode.Classic : v.LabelStyle == SensorViewLabelStyle.Labels ? SensorView.LabelStyle.Mode.Labels
+                    : v.LabelStyle == SensorViewLabelStyle.Symbols ? SensorView.LabelStyle.Mode.Symbols : SensorView.LabelStyle.Mode.SymbolsOnly;
+            }
         }
     }
+
+    /// <summary>The layers of all active views together.</summary>
+    internal static SensorViewLayers Wanted { get { Read(); return _wanted; } }
+
+    /// <summary>A view that shows every label, in the user's style, is up: contacts get their one-line label as well.</summary>
+    internal static bool Every { get { Read(); return _every; } }
+
+    /// <summary>A view with a label style of its own is up: contacts get a second set of lines, in Style.</summary>
+    internal static bool OwnStyle { get { Read(); return _ownStyle; } }
+    internal static SensorView.LabelStyle.Mode Style => _style;
 
     /// <summary>How long a model is drawn at least in the view being drawn (pixels); 0 = true size.</summary>
     internal static float Miniature(ObjectBase o) => Now == null ? 0f : Now.MiniatureOf != null ? Now.MiniatureOf(o) : o is WeaponBase ? Now.WeaponMiniaturePixels : Now.MiniaturePixels;

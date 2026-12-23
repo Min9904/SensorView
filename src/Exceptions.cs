@@ -213,7 +213,9 @@ public static class SensorViewApi
     /// The extension API's version. 1 = ISensorViewExtension, labels, canvas, rules, text, layouts. 2 = SensorViewModule (Frame, DrawScreen,
     /// OnEvent, Settings), SensorViewInfo, SensorViewScreen. Only grows; nothing a version gave is taken away.
     /// </summary>
-    public const int ApiVersion = 9;   // 9 (2026-12-22): AddCameraView (Sensor View's picture in an addon's camera), SafeFocus
+    public const int ApiVersion = 11;   // 11 (2026-12-23): GuidanceSymbol - an addon's own label symbol for a guidance state; SensorViewCameraView.GroupWeaponLabels
+    // 10 (2026-12-23): layers of a picture (SensorViewLayers), painted ground, a camera view's own symbol size, label style, names and rows; Button and When for menu rows; OpenMenu
+    // 9 (2026-12-22): AddCameraView (Sensor View's picture in an addon's camera), SafeFocus
     // 8 (2026-11-09): mod support moved to addons - GuidanceColour, Notching, SeekerLook, LossCause,
     //   ChaffState, ReportProblem / ClearProblems, TrustEngagePatch; SensorViewInfo.HasExtendedGuidance deprecated
     // 7 (2026-11-09): OfferColourPreset (palettes from addons)
@@ -230,6 +232,7 @@ public static class SensorViewApi
         "colourpresets",                                                   // 7
         "notching", "seekerlook", "losscause", "chaffstate", "problems",   // 8
         "cameraviews",                                                     // 9
+        "layers", "paintedground", "viewlabels", "buttons",                // 10
     };
 
     /// <summary>True when this Sensor View has a feature (names above), for a module that can do without one.</summary>
@@ -256,6 +259,17 @@ public static class SensorViewApi
     /// fair modes only your own (else your first unit). null: nothing.
     /// </summary>
     public static SeaPower.ObjectBase SafeFocus => Runner.SafeFocus();
+
+    // ---- API 10 (2026-12-23) ----
+
+    /// <summary>
+    /// What the picture being drawn shows (in Draw); outside of one: what any picture shows. A module that draws a feature in Sensor View's place leaves it out when its layer
+    /// is off - the user's switches for the view in the world, or a camera view's own list.
+    /// </summary>
+    public static SensorViewLayers Layers => SensorView.Layers.Now;
+
+    /// <summary>Opens the options menu at one of its tabs, at the block that begins with this text (null: the top) - "Mods" and your module's name for its own card.</summary>
+    public static void OpenMenu(string tab, string block = null) => OptionsMenu.ShowFor(tab, block, null, null);
 
     // ---- API 3 (2026-11-04): taking over built-in features, offering presets ----
 

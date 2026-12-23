@@ -52,6 +52,17 @@ internal static partial class S
     internal static readonly TextKey EtaSeconds = new TextKey("label.eta_s", "{0}s");
     internal static readonly TextKey EtaUnsure = new TextKey("label.eta_unsure", "-", "time to impact when it cannot be trusted");
 
+    // ---- the label styles' own words (LabelStyle.cs; the letters DL RC IOG SARH ARH IR ARM TV HOJ ASH PSH WH TRK are the same in every language) ----
+    internal static readonly TextKey StyleWire = new TextKey("label.style.wire", "Wire");
+    internal static readonly TextKey StyleWireOut = new TextKey("label.style.wire_out", "Wire Out");
+    internal static readonly TextKey StyleLinkLost = new TextKey("label.style.link_lost", "Link Lost");
+    internal static readonly TextKey StyleWingman = new TextKey("label.style.wingman", "Follows Leader");
+    internal static readonly TextKey StyleLaser = new TextKey("label.style.laser", "Laser");
+    internal static readonly TextKey StyleSpoofed = new TextKey("label.style.spoofed", "Spoofed");
+    internal static readonly TextKey ReactionWait = new TextKey("label.reaction.wait", "wait");
+    internal static readonly TextKey StyleJammed = new TextKey("label.style.jammed", "Jammed");
+    internal static readonly TextKey StyleDamage = new TextKey("label.style.damage", "Damage {0}%", "{0} = percent");
+
     // ---- how a missile is guided now ----
     internal static readonly TextKey GuideHomeOnEmitter = new TextKey("guide.home_on_emitter", "home on emitter");
     internal static readonly TextKey GuideHomeOnJam = new TextKey("guide.home_on_jam", "home on jam");
@@ -282,6 +293,7 @@ internal static partial class S
     internal static readonly TextKey MenuModeCheat = new TextKey("menu.mode.cheat", "See units and weapons at their true positions, including undetected contacts.");
     internal static readonly TextKey MenuModeFair = new TextKey("menu.mode.fair", "Use your side's map tracks. Incoming weapons can appear before your sensors detect them.");
     internal static readonly TextKey MenuModeStrict = new TextKey("menu.mode.strict", "Use the game's map and 3D visibility. Unidentified units stay hidden in 3D.");
+    internal static readonly TextKey MenuLayerOff = new TextKey("menu.layer_off", "layer off", "after a setting whose layer (Tactical view, Layers) is off");
     internal static readonly TextKey MenuNotInHybrid = new TextKey("menu.not_in_hybrid", "Not used in Hybrid view. Turn Hybrid view off to change it.");
     internal static readonly TextKey MenuSearchCone = new TextKey("menu.seeker.search", "Search", "column over the seeker types' switches");
     internal static readonly TextKey MenuTrackingCone = new TextKey("menu.seeker.tracking", "Tracking");

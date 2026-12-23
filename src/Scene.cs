@@ -42,7 +42,7 @@ internal static partial class Scene
         _camPos = camPos;
         _drawCam = cam;
         // under the sea the camera is the sonar's world: no eye horizon there
-        _horizonUnits = Plugin.Horizon && camPos.y >= 0f ? Runner.HorizonMeters(camPos.y * Runner.MetersPerUnit, 0f, 3.57f) / Runner.MetersPerUnit : float.MaxValue;
+        _horizonUnits = Plugin.Horizon && !Views.Map && camPos.y >= 0f ? Runner.HorizonMeters(camPos.y * Runner.MetersPerUnit, 0f, 3.57f) / Runner.MetersPerUnit : float.MaxValue;
         // (the sea grid and the grid on the land were drawn before, in DrawGridPass, tested against the terrain)
         LayerLabel = null;
         SensorViewCameraView view = Views.Now;   // an addon's camera: its switches leave things out
@@ -50,11 +50,11 @@ internal static partial class Scene
         ObjectBase spec = Runner.Spectated;
         if (view == null && Plugin.ShowLayer.Value && Features.Ours(Feature.Layer) && spec != null && (spec._type == ObjectBase.ObjectType.Vessel || spec._type == ObjectBase.ObjectType.Submarine))
             DrawLayer(spec.transform.position);
-        if (effects && Plugin.ShowWakeBubbles.Value && Features.Ours(Feature.Wakes)) DrawWakes();
+        if (effects && Plugin.ShowWakeBubbles.Value && Features.Ours(Feature.Wakes)) DrawWakes(contacts, cam);
         ForgetPuffs(false);
-        try { if (view == null || view.Trails) Trails.Draw(contacts); }
+        try { if (view == null || view.Trails) Trails.Draw(contacts, cam); }
         catch (System.Exception e) { Plugin.LogOnce("trails", e); }
-        if (Runner.Fans.Count > 0 && Features.Ours(Feature.Fans)) DrawFans();
+        if (Runner.Fans.Count > 0 && Features.Ours(Feature.Fans) && (view == null || view.BearingFans)) DrawFans();
 
         float wppScale = 2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, cam.pixelHeight);
         Vector3 right = cam.transform.right, up = cam.transform.up, fwd = cam.transform.forward;
@@ -67,12 +67,12 @@ internal static partial class Scene
         if (effects)
         {
             DrawCavitation(cam, contacts, wppScale);
-            DrawShockCones(cam, contacts);
+            if (Layers.On(SensorViewLayers.WeaponEffects)) DrawShockCones(cam, contacts);
         }
         Runner.LinePass();           // the cones set their own material's pass
 
         // a weapon's seeker on a countermeasure: dashed line to it, "decoyed" (to-do 65 D) - not tied to the beams switches
-        if (LookSettings.DecoyCaptureLines.By.Any || Plugin.DecoyCaptureLines.Value)   // per countermeasure section, checked per line
+        if (Layers.On(SensorViewLayers.Decoys) && (LookSettings.DecoyCaptureLines.By.Any || Plugin.DecoyCaptureLines.Value))   // per countermeasure section, checked per line
         {
             GL.Begin(GL.LINES);
             try { CaptureLines(contacts, cam, wppScale); }
@@ -80,7 +80,9 @@ internal static partial class Scene
             GL.End();
         }
 
-        if ((view == null || view.Beams) && (Plugin.BeamsBy.Any || ShipGearAny))
+        // (each piece in there has its own layer: Features.Ours)
+        const SensorViewLayers inBeams = SensorViewLayers.Beams | SensorViewLayers.SeekerCones | SensorViewLayers.GuidanceLines | SensorViewLayers.Underwater;
+        if ((view == null || view.Beams) && Layers.On(inBeams) && (Plugin.BeamsBy.Any || ShipGearAny))
         {
             int cap = Mathf.Clamp(Mathf.RoundToInt(Plugin.FillLayerCap.Value), 0, StencilBits);
             _shareOverlappingGlow = cap > 0;
@@ -136,9 +138,9 @@ internal static partial class Scene
                 bool airMissile = wb is Missile am && IsAirShot(am);   // a dual-mode SAM fired at a ship counts as an anti-ship missile
                 // anti-ship / land-attack missiles: the one you follow, or those heading for the unit you follow or have selected
                 bool surfaceMissile = wb is Missile && !airMissile;
-                bool show = (full && (everything || c.Own)) || IsDumb(wb) || (airMissile ? wb == Runner.Spectated
+                bool show = (full && (everything || c.Own)) || IsDumb(wb) && (everything || c.Own || !(wb is Torpedo)) || (airMissile ? wb == Runner.Spectated
                                                    : surfaceMissile ? wb == Runner.Spectated || AtSelected(wb)
-                                                   : IsFocus(wb));
+                                                   : (everything || c.Own) && IsFocus(wb));   // (a torpedo's plan is its owner's knowledge: aim point, seeker enable, search pattern)
                 if (!show) continue;
                 try { WeaponPlan(c, wb, cam, wppScale); }
                 catch (System.Exception e) { Plugin.LogOnce("plans", e); }
@@ -164,12 +166,17 @@ internal static partial class Scene
                                       List<Runner.Marker> markerList, SalvoGroups salvos = null)
     {
         float icon = Plugin.IconPixels.Value;
+        bool layer = Layers.On(SensorViewLayers.Symbols);
         bool symbols = Features.Ours(Feature.Symbols) && (Views.Now == null || Views.Now.Symbols), markers = Features.Ours(Feature.EndMarkers);
+        // a map's symbols have lines of its own thickness (SceneStrokes.cs), drawn over the thin ones
+        ILookSink sink = StrokesBegin();
 
         GL.Begin(GL.LINES);
         for (int i = 0; i < contacts.Count; i++)
         {
             Contact c = contacts[i];
+            if (!layer && !c.IsCountermeasure) continue;
+            StrokesNext();
             float depth = Vector3.Dot(c.Pos - camPos, fwd);
             if (depth <= 0.001f) continue;
             float h = Sz(icon, wppScale * depth);
@@ -178,12 +185,13 @@ internal static partial class Scene
             a *= 1f - c.Dim;               // a lost track fading out
             Color col = c.Color;
             if (c.Place == 1) { EllipseSeen++; if (c.EllA > 0f) { EllipseOutline(c, col, a); EllipseCount++; } }
+            if (SymbolStacks.Now.Under(c.Obj)) continue;   // (another symbol of its formation stands for it)
 
             if (c.IsMine)
             {
                 // a contact mine: a ring with six horns
                 col.a = a;
-                Looks.Mine(Gl, c.Pos, right, up, h, col);
+                Looks.Mine(sink, c.Pos, right, up, h, col);
                 DebugState.Drawn("mine");
                 continue;
             }
@@ -191,7 +199,7 @@ internal static partial class Scene
             {
                 // small diamond, and the line down to the hydrophone
                 col.a = a;
-                Looks.Buoy(Gl, c.Pos, right, up, h, col, a, c.HasAux, c.Aux);
+                Looks.Buoy(sink, c.Pos, right, up, h, col, a, c.HasAux, c.Aux);
                 DebugState.Drawn("buoy");
                 continue;
             }
@@ -206,25 +214,17 @@ internal static partial class Scene
             // vector or sea bed column (Contact.LabelOnly; user 2026-12-17)
             if (c.LabelOnly)
             {
-                if (symbols) Symbol(c, right, up, h, a);
+                if (symbols) Symbol(sink, c, right, up, h, a);
                 // an estimated position (bearing / ESM only, or a contact ellipse): a thin yellow ring round the symbol
                 if (c.Ring && !Views.Map) Looks.UncertainRing(Gl, c.Pos, right, up, h, Looks.A(Looks.UncertainRingColor, Looks.UncertainRingColor.a * a));
                 continue;
-            }
-
-            // decoy torpedoes (MOSS) pulse like the other decoys, in their side's colour, and keep their symbol and route
-            if (!c.Dead && IsDecoyTorpedo(c.Obj))
-            {
-                Color pc = col;
-                pc.a = a;
-                Pulse(c.Pos, c.Obj, right, up, h, pc);
             }
 
             // fair mode, a weapon your side does not track: model and guidance only - no drop line, vector or symbol (Contact.Bare)
             if (c.Bare) continue;
 
             // drop line to the sea surface
-            if (c.Domain != 0 && Plugin.DropLinesBy.On(Cats.Of(c.Obj)) && Mathf.Abs(c.Pos.y) > 0.02f)
+            if (c.Domain != 0 && (Views.Now == null || Views.Now.DropLines) && Plugin.DropLinesBy.On(Cats.Of(c.Obj)) && Mathf.Abs(c.Pos.y) > 0.02f)
             {
                 DrawSurfaceDropLine(c.Pos, right, h, col, a);
                 DebugState.Drawn("dropline");
@@ -254,9 +254,9 @@ internal static partial class Scene
                 {
                     Contact s = c;
                     s.Selected &= !round;
-                    Symbol(s, right, up, h, a);
+                    Symbol(sink, s, right, up, h, a);
                 }
-                if (round) Looks.Brackets(Gl, c.Pos, right, up, Mathf.Max(h * Looks.BracketScale, Models.RadiusOf(c.Obj) * 1.1f, Views.Miniature(c.Obj) * 0.55f * wppScale * depth), Looks.A(col, a));
+                if (round) Looks.Brackets(sink, c.Pos, right, up, Mathf.Max(h * Looks.BracketScale, Models.RadiusOf(c.Obj) * 1.1f, Views.Miniature(c.Obj) * 0.55f * wppScale * depth), Looks.A(col, a));
             }
             // an estimated position: the thin yellow ring round it (Fair; Strict's outsiders draw theirs above)
             if (c.Ring && !Views.Map) Looks.UncertainRing(Gl, c.Pos, right, up, h, Looks.A(Looks.UncertainRingColor, Looks.UncertainRingColor.a * a));
@@ -269,12 +269,14 @@ internal static partial class Scene
             Runner.Marker m = markerList[i];
             float depth = Vector3.Dot(m.Pos - camPos, fwd);
             if (depth <= 0.001f) continue;
+            StrokesNext();
             float h = Sz(icon, wppScale * depth);
             Color mc = m.Color;
             mc.a = Mathf.Max(0.2f, Mathf.Clamp01((m.Until - now) / Mathf.Max(1f, m.Life)));
-            Looks.EndX(Gl, m.Pos, right, up, h, mc);
+            Looks.EndX(sink, m.Pos, right, up, h, mc);
         }
         GL.End();
+        StrokesEnd(camPos, fwd, wppScale);
     }
 
     internal static bool ContactSymbolShown(Contact c) => Views.Now != null && Views.Now.EveryLabel ? true : Views.Map && c.Place != 3 && c.Obj != null && Models.Drawn.Contains(c.Obj) ? false : c.Place == 3 || c.Obj == null || !Models.Drawn.Contains(c.Obj) || !Plugin.HideSymbolBy.On(Cats.Of(c.Obj));
@@ -313,16 +315,14 @@ internal static partial class Scene
 
     /// <summary>
     /// Datalinks are shown for the munitions of one unit: the unit whose munition you follow (so all its other munitions' links show
-    /// too), else the unit you follow, else the unit you have selected - except in Full mode (all), and for anti-air missiles while
-    /// the game's Hide unidentified in 3D is off (all).
+    /// too), else the unit you follow, else the unit you have selected - except with Guidance lines on All (every unit's).
     /// </summary>
     private static bool FromLinkUnit(WeaponBase wb)
     {
-        if (M.Links.Value == M.LinkMode.Off) return false;
+        // (Guidance lines off: no such layer in the view in the world, not asked here; a map then has the selected unit's)
         if (Plugin.AllLinksBy.On(Cats.Of(wb))) return true;   // (was Full mode) every unit's links of this kind (fair mode: LinkShown still keeps them to your own munitions)
-        // with the game's "Hide unidentified in 3D" off: every anti-air missile's links (the radar tracking it, its datalink),
-        // not only those of the selected unit - not a SAM fired in anti-surface mode (user 2026-10-27)
-        if (!Runner.HideOption && wb is Missile am && IsAirShot(am)) return true;
+        // (the rule of 2026-10-27 - every anti-air missile's links while the game's "Hide unidentified in 3D" is off - went 2026-12-22: "Selected" is the
+        // selected or followed launcher's, "All" is everyone's)
         ObjectBase spec = Runner.Spectated;
         ObjectBase unit = spec is WeaponBase sw ? sw._launchPlatform : spec;
         if (unit == null && Singleton<ObjectsManager>.InstanceExists()) unit = Singleton<ObjectsManager>.Instance.getActiveObject();
@@ -388,6 +388,9 @@ internal static partial class Scene
     }
 
     private const float SkimmerMaxMetres = 100f;
+
+    /// <summary>Its "sea-skim" leg is flown higher than any sea-skimmer (user 2026-12-23: SS-N-3, AS-2, HY-3, Ikara say Cruise there).</summary>
+    internal static bool HighSkimLeg(AmmunitionParameters ap) => ap != null && ap._seaSkimmingAltUnity * Runner.MetersPerUnit > SkimmerMaxMetres;
 
     private static bool SkimmerType(AmmunitionParameters ap) =>
         ap._seaSkimmingStartDistToTargetUnity > 0f && ap._seaSkimmingAltUnity > 0f && ap._seaSkimmingAltUnity * Runner.MetersPerUnit <= SkimmerMaxMetres;
@@ -480,8 +483,9 @@ internal static partial class Scene
         }
         if (obj is WeaponBase wb)   // (Beams, Guidance lines and Seeker cones each have their own switch inside)
         {
-            WeaponLinks(wb, cam, wppScale);
-            if (M.Links.Value != M.LinkMode.Off && Features.Ours(Feature.Links)) SwarmLinks(wb, Plugin.Visibility.Value == Plugin.VisibilityMode.Everything, cam, wppScale);
+            try { WeaponLinks(wb, cam, wppScale); }
+            finally { _coneSea = 0; }
+            if (Features.Ours(Feature.Links)) SwarmLinks(wb, Plugin.Visibility.Value == Plugin.VisibilityMode.Everything, cam, wppScale);
         }
     }
 
@@ -658,6 +662,7 @@ internal static partial class Scene
         if (!Illuminated.Add((radar, target))) return;
         if (!held) HoldBeam(radar, target);
         Vector3 tpos = target.transform.position;
+        float endR = BeamEnd(radar, target, radar.SensorPosition, ref tpos);
         // (fair mode too: the beam ends on the target's real position even with no track on it - the target stays hidden)
         if (!LinkEnd(target, ref tpos)) return;
         var previous = LookSettings.At(tcat);
@@ -670,7 +675,7 @@ internal static partial class Scene
             Color bc = RadarColor;
             float bo = LookSettings.ConeOpacity.Now;
             if (!Truth.Filter(SensorViewShapeKind.RadarBeam, radar._baseObject, null, target, radar, ref bc, ref bo)) return;
-            Link(beamStart, beamR, false, tpos, CaptureRadius(target), true, bc, bo, cut);
+            Link(beamStart, beamR, false, tpos, endR, true, bc, bo, cut);
         }
         finally { LookSettings.Restore(previous); }
     }
@@ -683,8 +688,7 @@ internal static partial class Scene
     {
         if (!BeamOverride(radar, out _, out _) && Arrays.FaceToward(radar, toward, out start, out float faceR, out Vector3 normal))
         {
-            Vector3 shiftBy = radar._baseObject != null && Runner.DrawnShift.TryGetValue(radar._baseObject, out Vector3 sh) ? sh : Vector3.zero;
-            start += shiftBy;
+            start += DrawnOff(radar._baseObject);
             cut = LookSettings.ObliqueCones.Now ? normal : Vector3.zero;
             return faceR * 0.8f;
         }
@@ -705,7 +709,7 @@ internal static partial class Scene
         ObjectBase unit = radar._baseObject;
         SensorSystem s = radar;
         if (datalink && !unit.IsAirUnit && !Arrays.IsArray(radar)) s = ArrayOf(unit) ?? radar;
-        Vector3 shift = Runner.DrawnShift.TryGetValue(unit, out Vector3 sh) ? sh : Vector3.zero;
+        Vector3 shift = DrawnOff(unit);
         if (!BeamOverride(s, out _, out _) && Arrays.FaceToward(s, wb.transform.position, out Vector3 face, out _, out _)) return face + shift;
         if (unit.IsAirUnit || BeamOverride(s, out _, out _) || HasOwnModel(s, unit))
         {
@@ -777,12 +781,14 @@ internal static partial class Scene
             else if (director != null || owner is LandUnit || FireControl.HasAuthoredDirector(sensors)) continue;   // a land gun without a radar director has no radar (T-72A, T-55M); its radar is out: local control, nothing lit
             else if (!CiwsDome(ws, out start, out r)) continue;
             Vector3 tpos = target.transform.position;
+            float endR = LandPoint(target, ws._currentTargetPoint, out Vector3 gunAt, out float gunR) ? gunR : CaptureRadius(target);
+            if (gunR > 0f) tpos = gunAt;
             if (!LinkEnd(target, ref tpos)) continue;
             if (DrawLog.On) DrawLog.Tag($"{DrawLog.Name(owner)} CIWS {ws._sectionName} radar beam on {DrawLog.Name(target)}", "Sensor beams");
             Color cc = RadarColor;
             float co = LookSettings.ConeOpacity.Now;
             if (!Truth.Filter(SensorViewShapeKind.CiwsBeam, owner, null, target, director, ref cc, ref co)) continue;
-            Link(start, r, false, tpos, CaptureRadius(target), true, cc, co);
+            Link(start, r, false, tpos, endR, true, cc, co);
         }
     }
 
@@ -818,7 +824,7 @@ internal static partial class Scene
         r = 0f;
         GameObject mount = ws._vwp._mountObject;
         if (mount == null) return false;
-        if (RendererBounds(mount.transform, out Bounds b))
+        if (RendererBounds(mount.transform, ws._baseObject, out Bounds b))
         {
             start = b.center + Vector3.up * (b.extents.y * 0.6f);
             r = Mathf.Clamp(0.35f * Mathf.Max(b.extents.x, b.extents.z), 0.4f / Runner.MetersPerUnit, 1.2f / Runner.MetersPerUnit);
@@ -944,45 +950,20 @@ internal static partial class Scene
 
     // ---- wakes ----------------------------------------------------------------------------------------------
 
-    /// <summary>
-    /// Each ship's wake as a band through its wake bubbles, from the stern back to the oldest bubble: a border line on each side and a
-    /// faint fill. It starts one beam wide and spreads to three as the bubbles age; it fades as they do.
-    /// </summary>
-    private static void DrawWakes()
+    /// <summary>The wake bubbles of each ship a wake-homing torpedo is running at, a dot each, in the ship's colour (as the game's map has them).</summary>
+    private static void DrawWakes(List<Contact> contacts, Camera cam)
     {
-        var points = new List<Runner.WakePoint>();
-        GL.Begin(GL.LINES);
+        Transform t = cam.transform;
+        float wppScale = 2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, cam.pixelHeight), px = Mathf.Max(1f, Screen.height / 1080f);
         foreach (var kv in Runner.Wakes)
         {
-            ObjectBase ship = kv.Key;
-            if (ship == null || kv.Value.Count == 0) continue;
-            points.Clear();
-            Vector3 stern = ship.transform.position;
-            stern.y = 0f;
-            points.Add(new Runner.WakePoint { Pos = stern, Life = 1f });
-            var sorted = new List<Runner.WakePoint>(kv.Value);
-            sorted.Sort((x, y) => y.Life.CompareTo(x.Life));
-            points.AddRange(sorted);
-            float beam = 0.25f;
-            try { if (ship.Compartments != null) beam = Mathf.Max(0.05f, ship.Compartments.getBounds().size.x); } catch { }
-            bool pp = Runner.PingPong.TryGetValue(ship, out float swing);
-            DrawWake(points, ship.transform.forward, beam, pp, swing);
+            if (kv.Key == null || kv.Value.Count == 0) continue;
+            Color col = kv.Key._taskforce == Globals._playerTaskforce ? Style.Own : Style.Unknown;
+            foreach (Contact c in contacts) if (c.Obj == kv.Key) { col = c.Color; break; }
+            DebugState.Drawn("wake");
+            Looks.Wake(GlTris, kv.Value, col, t.position, t.forward, t.right, t.up, wppScale, px, _horizonUnits);
         }
-        GL.End();
         FlushTriangles();
-    }
-
-    /// <summary>One ship's wake band (points from the stern back, newest first; inside GL.LINES). Split out 2026-11-10 for the "?" picture.</summary>
-    private static readonly List<Vector3> _wakePos = new List<Vector3>();
-    private static readonly List<float> _wakeLife = new List<float>();
-
-    internal static void DrawWake(List<Runner.WakePoint> points, Vector3 forward, float beam, bool pingPong, float swing)
-    {
-        DebugState.Drawn("wake");
-        _wakePos.Clear();
-        _wakeLife.Clear();
-        for (int i = 0; i < points.Count; i++) { _wakePos.Add(points[i].Pos); _wakeLife.Add(points[i].Life); }
-        Looks.Wake(GlTris, _wakePos, _wakeLife, forward, beam, pingPong, swing, Style.Wake, SonarColor, _camPos, _horizonUnits);
     }
 
     // ---- translucent fills (flushed after the lines of the same pass) -----------------------------------------
@@ -1171,7 +1152,7 @@ internal static partial class Scene
         bool egLost = seeker != null && seeker.isActive() && Truth.NotTracking(wb);   // a truth provider's answer, else EG's state
         bool spoofed = Runner.IsSpoofed(wb);
         // features a module may have taken over (Features): the seeker cones, and the link lines / command beams
-        bool cones = Features.Ours(Feature.SeekerCones), links = M.Links.Value != M.LinkMode.Off && Features.Ours(Feature.Links);
+        bool cones = Features.Ours(Feature.SeekerCones), links = Features.Ours(Feature.Links);
         bool sarh = seeker != null && seeker._guidanceType == AmmunitionParameters.GuidanceType.SemiActiveRadarHoming;
         Vector3 pos = wb.transform.position;
         Vector3 nose = Models.NoseOf(wb);
@@ -1180,7 +1161,7 @@ internal static partial class Scene
         Vector3 seekerPt = Radome.SeekerStart(wb, LookSettings.SeekerFramePosition.Now, out float shapeR);
         // another side's weapon on a precise fix is drawn at the map's spot and height: its cones start there too, never at its real nose
         // (user 2026-12-22; without a precise fix it has no cones at all, Scene.Draw)
-        if (Runner.DrawnShift.TryGetValue(wb, out Vector3 weaponShift)) seekerPt += weaponShift;
+        seekerPt += DrawnOff(wb);
         // the cone starts as wide as the model's section there (inside the model); no shape: the weapon's whole width, as before
         float seekerR = shapeR > 0f && shapeR < float.PositiveInfinity ? shapeR : MunitionEndRadius(Models.WidthOf(wb), ap);
         Vector3 cutN = LookSettings.ObliqueCones.Now ? wb.transform.forward : Vector3.zero;
@@ -1230,6 +1211,8 @@ internal static partial class Scene
                 Beam(radar, wb, RadarColor);
         }
 
+        // (only cones from here on, besides lines: cut at the sea by the kind of seeker. The guiding radar's beam above goes by its own colour.)
+        _coneSea = kind == Seekers.Type.Sonar || kind == Seekers.Type.Wake ? -1 : 1;
         // A later salvo missile can have a seeker lock without its own intended target. Use that lock for its return cone.
         if (cones && sarh && !egLost && tracking && !hoj && !lost && !failed && seeker.isActive())
         {
@@ -1245,7 +1228,7 @@ internal static partial class Scene
                     Color rc = Seekers.ColourOf(kind, true, ReceiveColor);
                     float ro = Seekers.OpacityOf(kind, true);
                     if (Truth.Filter(SensorViewShapeKind.ReceiveCone, wb, wb, received, null, ref rc, ref ro))
-                        Link(tp, DiveCapture(wb, nose, tp, tr), true, seekerPt, seekerR, false, rc, ro, cutN);
+                        SeekerLink(tp, DiveCapture(wb, nose, tp, tr), seekerPt, seekerR, false, rc, ro, cutN, captureFrom: true);
                 }
             }
         }
@@ -1302,13 +1285,14 @@ internal static partial class Scene
             if (cones && !failed && Seekers.Shows(Seekers.Type.HomeOnJam, true))
             {
                 Vector3 jp = jammer.transform.position;
+                float jr = BeamEnd(null, jammer, nose, ref jp);
                 if (DrawLog.On) DrawLog.Tag($"weapon {DrawLog.Name(wb)} home-on-jam cone on {DrawLog.Name(jammer)}", "Tracking cones + Sensor beams");
                 if (LinkEnd(jammer, ref jp) && InSeekerView(wb, nose, jp))
                 {
                     Color jc = Seekers.ColourOf(Seekers.Type.HomeOnJam, true, Style.Jamming);
                     float jo = Seekers.OpacityOf(Seekers.Type.HomeOnJam, true);
                     if (Truth.Filter(SensorViewShapeKind.TrackingCone, wb, wb, jammer, null, ref jc, ref jo))
-                        Link(seekerPt, seekerR, false, jp, DiveCapture(wb, nose, jp, CaptureRadius(jammer)), true, jc, jo, cutN);
+                        SeekerLink(seekerPt, seekerR, jp, DiveCapture(wb, nose, jp, jr), true, jc, jo, cutN);
                 }
             }
         }
@@ -1377,7 +1361,9 @@ internal static partial class Scene
             if (seeker._guidanceType == AmmunitionParameters.GuidanceType.WakeHoming)
             {
                 // its search / tracking cone switches too (user 2026-11-03: it followed only the beams switch)
-                if (searchPhase ? searching : tracking) WakeHomer(wb, seeker, cam, wppScale);
+                // (searching while it has no wake; the straight run before its next turn belongs to the wake it is on)
+                bool onWake = lockTarget != null || seeker._wakeHomingTurnDelayed;
+                if (onWake ? tracking : searching) WakeHomer(wb, seeker, onWake, cam, wppScale);
             }
             else if (hiddenTarget) { }
             // searching, with search cones switched off: nothing (not a tracking cone on the target - it has no lock yet)
@@ -1404,7 +1390,7 @@ internal static partial class Scene
                 Color rc = Seekers.ColourOf(kind, true, Style.Laser);
                 float ro = Seekers.OpacityOf(kind, true);
                 if (Truth.Filter(SensorViewShapeKind.ReceiveCone, wb, wb, lockTarget, null, ref rc, ref ro))
-                    Link(seekerPt, seekerR, false, source.Value, seekerR, false, rc, ro, cutN);
+                    SeekerLink(seekerPt, seekerR, source.Value, seekerR, false, rc, ro, cutN);
             }
             else if (source.HasValue)
             {
@@ -1414,7 +1400,7 @@ internal static partial class Scene
                 col = Seekers.ColourOf(kind, true, col);
                 float to = Seekers.OpacityOf(kind, true);
                 if (Truth.Filter(SensorViewShapeKind.TrackingCone, wb, wb, lockTarget, null, ref col, ref to))
-                    Link(seekerPt, seekerR, false, source.Value, DiveCapture(wb, nose, source.Value, capture), true, col, to, cutN);
+                    SeekerLink(seekerPt, seekerR, source.Value, DiveCapture(wb, nose, source.Value, capture), true, col, to, cutN);
             }
             else if (searching && MapSeekerRange(wb) > 0f)
             {
@@ -1439,7 +1425,7 @@ internal static partial class Scene
 
         // ExtendedGuidance: the target is in this seeker's Doppler notch (beaming it) - an orange dashed ring round the target, once a
         // frame however many seekers it notches (its label says Notching)
-        if (Truth.Notched(wb, out ObjectBase notched) && tracking && !failed && _notchRings.Add(notched)) NotchRing(notched, cam, wppScale);
+        if (Layers.On(SensorViewLayers.SeekerCones) && Truth.Notched(wb, out ObjectBase notched) && tracking && !failed && _notchRings.Add(notched)) NotchRing(notched, cam, wppScale);
     }
 
     private static readonly HashSet<ObjectBase> _notchRings = new HashSet<ObjectBase>();
@@ -1489,7 +1475,7 @@ internal static partial class Scene
     private static float EmitterRadius(SensorSystem s)
     {
         float r = SensorBeam(s, out _);
-        return Mathf.Max(r / 0.8f, 0.03f);
+        return Mathf.Clamp(r / 0.8f, 0.03f, ModuleMaxRadius);   // (never more than a radar module: a base's radar is not a share of the base)
     }
 
     /// <summary>
@@ -1502,12 +1488,48 @@ internal static partial class Scene
     {
         at = default;
         radius = 0f;
+        return LandPoint(target, wb._currentTargetPoint, out at, out radius);
+    }
+
+    /// <summary>A land unit's target point and the size of the part there. No point set by the game (bombs and short-range weapons can
+    /// carry an empty one): it aims at the unit's origin - the whole unit when that is no bigger than a part, else a spot there.</summary>
+    private static bool LandPoint(ObjectBase target, LandUnitParameters.TargetPoint tp, out Vector3 at, out float radius)
+    {
+        at = default;
+        radius = 0f;
         if (!(target is LandUnit)) return false;
-        LandUnitParameters.TargetPoint tp = wb._currentTargetPoint;
-        if (tp._associatedSystems == null && tp._position == Vector3.zero) return false;
+        float whole = CaptureRadius(target);
+        if (DrawLog.On) LandPointsReport((LandUnit)target, whole);
+        bool none = tp._associatedSystems == null && tp._position == Vector3.zero;
+        if (none && whole <= TargetPointMaxRadius) return false;
         at = target.transform.TransformPoint(tp._position);
-        radius = Mathf.Min(TargetPointRadius(tp), CaptureRadius(target));
+        radius = Mathf.Min(none ? TargetPointDefaultRadius : TargetPointRadius(tp), whole);
         return true;
+    }
+
+    /// <summary>
+    /// Where a radar's beam on a target ends (pos) and how wide: the whole target, but on a land unit bigger than a part of a base the
+    /// point its weapon is aimed at (one the radar guides), else the target point nearest the radar - never the whole installation.
+    /// </summary>
+    private static float BeamEnd(SensorSystem radar, ObjectBase target, Vector3 from, ref Vector3 pos)
+    {
+        float whole = CaptureRadius(target);
+        if (!(target is LandUnit lu) || whole <= TargetPointMaxRadius) return whole;
+        if (radar?._associatedWeapons != null)
+            foreach (var w in radar._associatedWeapons)
+                if (w is WeaponBase gw && gw != null && gw.CurrentIntendedTargetObject == target && LandAim(gw, target, out Vector3 ga, out float gr)) { pos = ga; return gr; }
+        LandUnitParameters.TargetPoint best = default;
+        float near = float.MaxValue;
+        var points = lu.LandUnitParams?._targetPoints;
+        if (points != null)
+            foreach (LandUnitParameters.TargetPoint tp in points)
+            {
+                float d = (target.transform.TransformPoint(tp._position) - from).sqrMagnitude;
+                if (d < near) { near = d; best = tp; }
+            }
+        if (!LandPoint(target, best, out Vector3 at, out float r)) return whole;
+        pos = at;
+        return r;
     }
 
     private const float TargetPointDefaultRadius = 10f / 67.200066f;
@@ -1525,16 +1547,53 @@ internal static partial class Scene
                     foreach (HitBox hb in s._colliders)
                     {
                         Collider col = hb?._go != null ? hb._go.GetComponent<Collider>() : null;
-                        if (col != null && col.enabled) sr = Mathf.Max(sr, col.bounds.extents.magnitude);
+                        if (col != null && col.enabled) sr = Mathf.Max(sr, HitBoxRadius(col));
                     }
                 if (sr <= 0f && s._mountObject != null)
                 {
-                    float mr = RendererRadius(s._mountObject.transform);
+                    float mr = RendererRadius(s._mountObject.transform, s._baseObject);
                     if (mr <= TargetPointMaxRadius) sr = mr;
                 }
                 r = Mathf.Max(r, sr);
             }
         return r > 0f ? r : TargetPointDefaultRadius;
+    }
+
+    private static readonly HashSet<string> _landPointsLogged = new HashSet<string>();
+
+    /// <summary>Draw log on: once per land unit type, how wide a cone ends on each of its target points, beside the plain hit box size and the whole unit.</summary>
+    private static void LandPointsReport(LandUnit lu, float whole)
+    {
+        var points = lu.LandUnitParams?._targetPoints;
+        if (points == null || _landPointsLogged.Count > 200 || !_landPointsLogged.Add(lu._obp?._objectIniName ?? lu.name)) return;
+        const float m = Runner.MetersPerUnit;
+        foreach (LandUnitParameters.TargetPoint tp in points)
+        {
+            float box = 0f;
+            string parts = "";
+            if (tp._associatedSystems != null)
+                foreach (BaseSystem s in tp._associatedSystems)
+                {
+                    parts += (s?._systemName ?? "?") + " ";
+                    if (s?._colliders != null)
+                        foreach (HitBox hb in s._colliders)
+                            if (hb?._go != null && hb._go.GetComponent<Collider>() is Collider c && c != null && c.enabled) box = Mathf.Max(box, c.bounds.extents.magnitude);
+                }
+            Plugin.Log.LogInfo($"Land aim {lu._obp?._objectIniName} {tp._name} ({parts.Trim()}): radius {Mathf.Min(TargetPointRadius(tp), whole) * m:0} m; hit box {box * m:0} m, whole unit {whole * m:0} m");
+        }
+    }
+
+    /// <summary>Half the size of a hit box. One bigger than a part (a runway's covers the length of the base, and an airbase has several
+    /// target points on it) counts by its narrow side: the width of the runway at the point aimed at.</summary>
+    private static float HitBoxRadius(Collider col)
+    {
+        float r = col.bounds.extents.magnitude;
+        if (r <= TargetPointMaxRadius) return r;
+        Vector3 e = col.bounds.extents;
+        // (in its own axes: the world box of a runway lying askew is wide both ways)
+        if (col is BoxCollider bc) e = Vector3.Scale(bc.size * 0.5f, col.transform.lossyScale);
+        else if (col is MeshCollider mc && mc.sharedMesh != null) e = Vector3.Scale(mc.sharedMesh.bounds.extents, col.transform.lossyScale);
+        return Mathf.Clamp(Mathf.Min(Mathf.Abs(e.x), Mathf.Abs(e.z)), TargetPointDefaultRadius, TargetPointMaxRadius);
     }
 
     /// <summary>A searching seeker's beam where it looks now (to-do 66; an addon's SeekerLook, e.g. ExtendedGuidance's), inside the
@@ -1565,7 +1624,7 @@ internal static partial class Scene
     /// before it looks for the next bubble - that is where it turns back across the wake. Drawn: the seeker reach (dashed circle),
     /// the locked bubble and its trigger ring, and an X where the next turn will start.
     /// </summary>
-    private static void WakeHomer(WeaponBase wb, SeekerBase seeker, Camera cam, float wppScale)
+    private static void WakeHomer(WeaponBase wb, SeekerBase seeker, bool onWake, Camera cam, float wppScale)
     {
         AmmunitionParameters ap = wb._ap;
         Vector3 pos = wb.transform.position;
@@ -1573,7 +1632,7 @@ internal static partial class Scene
         Vector3 vel = wb.UnityVelocityVector;
         vel.y = 0f;
         float speed = vel.magnitude;
-        Color col = Seekers.ColourOf(Seekers.Type.Wake, Seekers.Shows(Seekers.Type.Wake, true), SonarColor);
+        Color col = Seekers.ColourOf(Seekers.Type.Wake, onWake, SonarColor);
 
         float reach = Mathf.Min(ap._seekerPassiveRange, WakeReachMax);
         if (reach > 0f) DashedRing(flat, reach, col, 0.35f, cam, wppScale);
@@ -1618,11 +1677,12 @@ internal static partial class Scene
     /// illuminators, seeker and receive cones - is drawn to and from where things really are, whether your side tracks them or not).
     /// </summary>
     /// <summary>
-    /// Where a beam or cone ending on o ends. Normally o's real position (p unchanged). While the game hides unidentified units in 3D
-    /// (fair mode, Runner.HiddenUnit): on its stand-in - where its track is drawn - or false (nothing drawn) when your side has no
-    /// contact drawn for it.
+    /// Where a beam or cone ending on o ends: on o as it is drawn - in the fair modes its symbol stands at the map's height (5,000 ft for all that flies),
+    /// so the end goes there too (user 2026-12-22: it ended at the real height, far above the symbol, and gave that height away). A followed
+    /// contact whose model stands at its real place: on the model. False (nothing drawn): the game hides it in 3D (Runner.HiddenUnit) and
+    /// your side has no contact drawn for it.
     /// </summary>
-    private static Vector3 _endShift;   // how far LinkEnd moved the last end in such a map: InSeekerView judges without it
+    private static Vector3 _endShift;   // how far LinkEnd moved the last end: InSeekerView judges without it
 
     private static bool LinkEnd(ObjectBase o, ref Vector3 p)
     {
@@ -1634,10 +1694,23 @@ internal static partial class Scene
             if (Runner.DrawnShift.TryGetValue(o, out _endShift)) p += _endShift;
             return true;
         }
-        if (!Runner.HiddenUnit(o)) return true;
-        if (!Runner.Collected.Contains(o)) return false;   // (strict fair: an untracked enemy, or a decoy your weapon chases)
-        if (Runner.DrawnShift.TryGetValue(o, out Vector3 shift)) p += shift;
+        if (Runner.HiddenUnit(o) && !Runner.Collected.Contains(o)) return false;   // (strict fair: an untracked enemy, or a decoy your weapon chases)
+        _endShift = DrawnOff(o);
+        p += _endShift;
         return true;
+    }
+
+    /// <summary>
+    /// How far from its real place an object is drawn (Runner.DrawnShift), for what starts or ends on it. As Models.Draw has it: a followed
+    /// contact's model stands at its real place, a ship's or ground site's keeps its own height (its symbol lies on the sea).
+    /// </summary>
+    private static Vector3 DrawnOff(ObjectBase o)
+    {
+        if (o == null || !Runner.DrawnShift.TryGetValue(o, out Vector3 shift)) return Vector3.zero;
+        if (Views.Flat) return shift;
+        if (ReferenceEquals(o, Models.AtRealPlace) || Plugin.HybridView.Value && !Runner.HiddenUnit(o)) return Vector3.zero;   // (hybrid view: the game shows its own model there)
+        if (Runner.DomainOf(o._type) == 0 && !Runner.LabelOnly.Contains(o)) shift.y = 0f;
+        return shift;
     }
 
     private static bool LinkShown(WeaponBase wb)
@@ -1653,6 +1726,8 @@ internal static partial class Scene
     internal static float Sz(float pixels, float worldPerPixel)
     {
         float screen = pixels * worldPerPixel;
+        // a map has symbols of its own size, always the same on the screen; every other mark keeps its proportion to them
+        if (Views.Now != null && Views.Now.SymbolPixels > 0f) return screen * (Views.Now.SymbolPixels / Mathf.Max(1f, Plugin.IconPixels.Value));
         if (!Plugin.FixedSizes.Value) return screen;
         float real = pixels / Mathf.Max(1f, Plugin.IconPixels.Value) * Plugin.SymbolFeet.Value * 0.3048f / Runner.MetersPerUnit;
         // never bigger than the screen size (user 2026-11-10: "it is now massive, everything is"): close in a mark keeps its normal
@@ -1663,6 +1738,7 @@ internal static partial class Scene
     /// <summary>How many screen pixels a symbol of IconPixels takes at this depth (label offsets follow the symbol).</summary>
     internal static float SymbolPixelsAt(Camera cam, float depth)
     {
+        if (Views.Now != null && Views.Now.SymbolPixels > 0f) return Views.Now.SymbolPixels;
         if (!Plugin.FixedSizes.Value || cam == null || depth <= 0.001f) return Plugin.IconPixels.Value;
         float wpp = 2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, cam.pixelHeight) * depth;
         return Mathf.Clamp(Sz(Plugin.IconPixels.Value, wpp) / wpp, 1f, 400f);
@@ -1695,12 +1771,12 @@ internal static partial class Scene
     private static void SwarmLinks(WeaponBase wb, bool everything, Camera cam, float wppScale)
     {
         if (!(wb is Missile m) || m._missileGroup == null || m._missileGroup._leader != m) return;
-        Vector3 from = Models.CenterOf(m);
+        Vector3 from = Models.CenterOf(m) + DrawnOff(m);
         foreach (Missile member in m._missileGroup._members)
         {
             if (member == null || member == m || member.IsDestroyed) continue;
             if (!everything && !Runner.Visible(member)) continue;
-            Dashed(from, Models.CenterOf(member), Style.Swarm, 0.75f, cam, wppScale);
+            Dashed(from, Models.CenterOf(member) + DrawnOff(member), Style.Swarm, 0.75f, cam, wppScale);
         }
     }
 
@@ -1906,18 +1982,18 @@ internal static partial class Scene
         return v.sqrMagnitude < 1e-12f ? Vector3.zero : v;
     }
 
-    private static void Symbol(Contact c, Vector3 right, Vector3 up, float h, float a)
+    private static void Symbol(ILookSink sink, Contact c, Vector3 right, Vector3 up, float h, float a)
     {
         Color col = c.Color;
         // the outline and letters fainter than the rest so the 1 pixel lines read thin; the selection brackets keep full strength
-        col.a = a * Mathf.Clamp01(Plugin.SymbolLineOpacity.Value);
+        col.a = ReferenceEquals(sink, Gl) ? a * Mathf.Clamp01(Plugin.SymbolLineOpacity.Value) : a;
         Color full = c.Color;
         full.a = a;
         string type = MapType(c, out char letter);
         string posture = c.Rel == RelationsState.Friendly ? "Allied" : c.Rel == RelationsState.Hostile ? "Enemy"
                        : c.Rel == RelationsState.Neutral ? "Neutral" : "Unknown";
         var lines = Ntds.Get(posture + "." + type) ?? Ntds.Get("Allied." + type);
-        Looks.NtdsSymbol(Gl, c.Pos, right, up, h, col, full, lines, letter, c.Place == 3, NeedleDir(c), c.Selected);
+        Looks.NtdsSymbol(sink, c.Pos, right, up, h, col, full, lines, letter, c.Place == 3, NeedleDir(c), c.Selected);
         DebugState.Drawn("symbol");
     }
 
@@ -1988,32 +2064,21 @@ internal static partial class Scene
 
     // ---- grid and rings -------------------------------------------------------------------------------------
 
-    private static float _gridCx, _gridCz, _gridExtent;
     private static bool _spacingOnly;
-    private static int _gridHalf;
-    private static Vector3 _gridCentre;
 
     /// <summary>The sea grid and range rings, drawn right after the terrain with depth testing, so land hides the grid under it.</summary>
     internal static void DrawGridPass(Camera cam, Vector3 ringCenter, bool haveRing, bool spacingOnly = false)
     {
-        _gridHalf = 0;
         // (2026-11-10: the grid's spacing also sizes the sonar layer and the range rings - with the grid switched off those two
         // were never drawn, and the ring labels used a stale spacing. Only the grid lines themselves follow the grid switch now.)
-        bool grid = !spacingOnly && Plugin.ShowGrid.Value && Features.Ours(Feature.Grid);
+        bool grid = !spacingOnly && Features.Ours(Feature.Grid);   // (its layer: [Display] ShowGrid, or the camera view's own)
         _spacingOnly = spacingOnly;   // hybrid view: the game draws the world; only the spacing is worked out (for the sonar layer)
         if (!grid && !Plugin.ShowRangeRings.Value && !Plugin.ShowLayer.Value) { _spacing = 0f; return; }
         Vector3 camPos = cam.transform.position;
         _camPos = camPos;
-        _horizonUnits = Plugin.Horizon && camPos.y >= 0f ? Runner.HorizonMeters(camPos.y * Runner.MetersPerUnit, 0f, 3.57f) / Runner.MetersPerUnit : float.MaxValue;
+        _horizonUnits = Plugin.Horizon && !Views.Map && camPos.y >= 0f ? Runner.HorizonMeters(camPos.y * Runner.MetersPerUnit, 0f, 3.57f) / Runner.MetersPerUnit : float.MaxValue;
         try { DrawGrid(cam, camPos, ringCenter, haveRing, grid); }
         catch (System.Exception e) { Plugin.LogOnce("grid", e); }
-        // the grid on the land, like a decal: following the ground and hidden by hills in front (still in the depth pass)
-        float px = 2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, cam.pixelHeight);
-        if (Plugin.TerrainGrid.Value && Plugin.ShowTerrain.Value && Terrain.AnyLand && _gridHalf > 0)
-        {
-            try { DrawTerrainGrid(_gridCx, _gridCz, _spacing, _gridHalf, _gridExtent, _gridCentre, cam, px); }
-            catch (System.Exception e) { Plugin.LogOnce("terrain-grid-draw", e); }
-        }
     }
 
     private static void DrawGrid(Camera cam, Vector3 camPos, Vector3 ringCenter, bool haveRing, bool grid)
@@ -2084,7 +2149,6 @@ internal static partial class Scene
             }
         }
         GL.End();
-        _gridCx = cx; _gridCz = cz; _gridHalf = grid ? half : 0; _gridExtent = extent; _gridCentre = center;
 
         if (haveRing && RangeRingsOn && !_spacingOnly) DrawRangeRings(ringCenter, spacing, half);
     }
@@ -2104,67 +2168,6 @@ internal static partial class Scene
     }
 
     /// <summary>1 near the camera, fading to 0 at the camera's horizon.</summary>
-    private static readonly List<(Vector3 a, Vector3 b)> _landGrid = new List<(Vector3, Vector3)>();
-    private static (float cx, float cz, float spacing) _landGridKey;
-    private static int _landGridFrame = -100000, _landGridChunks = -1;
-
-    /// <summary>
-    /// The sea grid laid over the land: the same lines, following the terrain height (TerrainUtils.GetHeightAt) wherever it is above
-    /// the sea. Sampled again only when the grid moves or every few seconds (chunks still loading).
-    /// </summary>
-    private static void DrawTerrainGrid(float cx, float cz, float spacing, int half, float extent, Vector3 center, Camera cam, float wppScale)
-    {
-        var key = (cx, cz, spacing);
-        int chunks = Terrain.ChunkCount;
-        if (!key.Equals(_landGridKey) || chunks != _landGridChunks || Time.frameCount - _landGridFrame > 1800)
-        {
-            _landGridKey = key;
-            _landGridChunks = chunks;
-            _landGridFrame = Time.frameCount;
-            _landGrid.Clear();
-            // dense enough to follow the ground (a sample every ~1/12 of a grid cell)
-            int samples = half * 2 * 12;
-            float lift = 1f / Runner.MetersPerUnit;
-            try
-            {
-                for (int i = -half; i <= half; i++)
-                    for (int axis = 0; axis < 2; axis++)
-                    {
-                        Vector3 prev = default;
-                        bool prevLand = false;
-                        for (int k = 0; k <= samples; k++)
-                        {
-                            float tt = -extent + extent * 2f * k / samples;
-                            Vector3 p = axis == 0 ? new Vector3(cx + i * spacing, 0f, cz + tt) : new Vector3(cx + tt, 0f, cz + i * spacing);
-                            float h = Terrain.Covered(new Vector2(p.x, p.z)) ? Terrain.HeightAt(p) : -1f;   // (not over terrain that is hidden)
-                            bool land = h > 0f;
-                            p.y = Mathf.Max(h, 0f) + lift;
-                            if (land && prevLand) _landGrid.Add((prev, p));
-                            prev = p;
-                            prevLand = land;
-                        }
-                    }
-            }
-            catch (System.Exception e) { Plugin.LogOnce("terrain-grid", e); _landGrid.Clear(); }
-        }
-        if (_landGrid.Count == 0) return;
-        // dark, about two pixels thick: each segment three times, a pixel apart on the screen; depth-tested with a small bias so it
-        // lies on the ground like a decal and hills in front hide it
-        Vector3 camPos = cam.transform.position, fwd = cam.transform.forward, up = cam.transform.up, right = cam.transform.right;
-        Color white = Style.TerrainGrid;
-        GL.Begin(GL.LINES);
-        foreach (var seg in _landGrid)
-        {
-            float aA = Mathf.Clamp01(Fade(seg.a, center, extent) * 1.6f) * white.a, aB = Mathf.Clamp01(Fade(seg.b, center, extent) * 1.6f) * white.a;
-            if (aA < 0.01f && aB < 0.01f) continue;
-            float px = wppScale * Mathf.Max(0.001f, Vector3.Dot((seg.a + seg.b) * 0.5f - camPos, fwd));
-            Line(seg.a, seg.b, white, aA, aB);
-            Line(seg.a + up * px, seg.b + up * px, white, aA, aB);
-            Line(seg.a + right * px, seg.b + right * px, white, aA, aB);
-        }
-        GL.End();
-    }
-
     private static float HorizonFactor(Vector3 p)
     {
         if (_horizonUnits >= float.MaxValue) return 1f;

@@ -129,7 +129,7 @@ internal static partial class Scene
     }
 
     /// <summary>
-    /// Deployed tow cables along the cable points the game simulates, with the towed end marked by its kind and labelled (sonars with
+    /// Deployed tow cables along the cable points the game simulates, the towed body's glowing model at the end, labelled (sonars with
     /// the side of the layer they are on). Inside GL.LINES.
     /// </summary>
     private static void TowedCables(ObjectBaseParameters obp, Camera cam, float wppScale)
@@ -186,37 +186,19 @@ internal static partial class Scene
         // the cable: its own colour (a MAD bird's keeps MadBird); a ship's Cables switch off leaves only the end mark
         bool cableOn = M.TowCables.Value;
         // point 0 is the towed end (Cable.getFinalPointPosition), the last point the attachment on the unit
-        Vector3 end = local ? lt.TransformPoint(_cablePoints[0]) : _cablePoints[0];
-        Vector3 prev = end, next = end;
+        Vector3 end = local ? lt.TransformPoint(_cablePoints[0]) : _cablePoints[0], prev = end;
         Color cable = Looks.A(kind == TowKind.Mad ? col : Style.TowedCable, 0.85f);
         for (int i = 1; i < n; i++)
         {
             Vector3 p = local ? lt.TransformPoint(_cablePoints[i]) : _cablePoints[i];
-            if (i == 1) next = p;
             if (cableOn) Looks.Seg(Gl, prev, p, cable);
             prev = p;
         }
-        // the way the cable trails at its end (away from the unit); the body moves the opposite way
-        Vector3 trail = end - next;
-        if (trail.sqrMagnitude < 1e-10f) trail = kind == TowKind.Dipping ? Vector3.down : -owner.transform.forward;
-        trail.Normalize();
         float depth = Mathf.Max(0.001f, Vector3.Dot(end - cam.transform.position, cam.transform.forward));
-        // the end mark keeps a few pixels far away and grows with the scene close up (never smaller than about 7 m; MAD 5 m)
-        float h = Mathf.Max(Sz(Plugin.IconPixels.Value, wppScale * depth), kind == TowKind.Mad ? 0.075f : 0.1f);
-        // towed decoy, towed MAD bird, dipping sonar: the body's own model, glowing see-through in its colour (to-do 123, user
-        // 2026-12-15: noisemaker yellow, MAD orange, dipping sonar; labels stay). Queued now, drawn with next frame's models; its end
-        // mark is left out while the model shows (too small on the screen: the mark as before)
-        GameObject body = kind == TowKind.Decoy || kind == TowKind.Mad || kind == TowKind.Dipping ? ts._attachedObject : null;
-        if (body != null) Models.QueueBody(body, col);
-        TowEnd(kind, end, trail, owner, h, col, cam, Models.BodyDrawn(body));
-        // a towed decoy the game is running (switched on and streamed: its noisemaker has control) pulses like the other decoys
-        if (kind == TowKind.Decoy && ts._towedDecoy?._decoyObject is Noisemaker decoy && decoy._hasControl && !decoy.IsDestroyed)
-        {
-            Color pc = col;
-            pc.a = 1f;
-            // centred on the open base of the pyramid mark (TowEnd: the base lies 0.55 h back along the trail from the tip at the cable end)
-            Pulse(end + trail * (h * 0.55f), decoy, cam.transform.right, cam.transform.up, h, pc);
-        }
+        // at the end of the wire the towed body's own model, glowing in its colour from the settings, and nothing else (to-do 147, user 2026-12-23: "draw the model, but it glows,
+        // same color as setting"; "no more pulsing"; "drop the pyramid, the circles, whatever towed had besides the wire"). True to size, but never shorter than 26 pixels: a Nixie is 6 ft long.
+        // Queued now, drawn with next frame's models
+        Models.QueueBody(ts._attachedObject, col, end, 26f * wppScale * depth);
         string label = TowName(kind);
         if (kind == TowKind.Array || kind == TowKind.Vds || kind == TowKind.Dipping) label += LayerSide(end);
         // a towed sonar that transmits: an orange "Active Sonar" line under its label, as on the unit's own label
@@ -234,12 +216,6 @@ internal static partial class Scene
         if (!(y < 0f)) return "";
         return p.y < y ? S.NoteBelowLayer.T : S.NoteAboveLayer.T;
     }
-
-    /// <summary>
-    /// MAD: a stadium (a long body with round ends, like the towed bird) lying along the way it runs, starting at the cable end.
-    /// t is the way it runs (on the screen), nrm across it.
-    /// </summary>
-    private static void MadGlyph(Vector3 end, Vector3 t, Vector3 nrm, float h, Color col) => Looks.MadMark(Gl, end, t, nrm, h, col);
 
     /// <summary>
     /// A MAD in the aircraft itself (P-3C, S-3A, Il-38, Tu-142 tail booms - no tow cable): the same antenna mark at the sensor,
@@ -264,56 +240,8 @@ internal static partial class Scene
             float h = Mathf.Max(Sz(Plugin.IconPixels.Value, wppScale * depth), 0.075f);
             Color col = Style.Mad;
             col.a = 1f;
-            MadGlyph(at, t, nrm, h, col);
+            Looks.MadMark(Gl, at, t, nrm, h, col);
             TowLabels.Add((at, S.NoteMad.T, Style.Mad, null));
-        }
-    }
-
-    private static void TowEnd(TowKind kind, Vector3 end, Vector3 trail, ObjectBase owner, float h, Color col, Camera cam, bool modelShown = false)
-    {
-        DebugState.Drawn("towend." + kind);
-        col.a = 1f;
-        Vector3 fwd = cam.transform.forward;
-        // the trail direction as seen on the screen, for the flat (camera-facing) shapes
-        Vector3 t = trail - fwd * Vector3.Dot(trail, fwd);
-        if (t.sqrMagnitude < 1e-8f) t = cam.transform.right;
-        t.Normalize();
-        Vector3 nrm = Vector3.Cross(fwd, t).normalized;
-        switch (kind)
-        {
-            case TowKind.Decoy:
-            {
-                // open pyramid: four edges from the tip, spreading back along the cable; no base (an X seen from behind)
-                if (!modelShown) Looks.TowedDecoyMark(Gl, end, trail, h, col);
-                // its wash: bubbles in a cone streaming away from the ship (to-do 109). trail already points away from the ship here
-                // (end - the cable point before it); -trail streamed it back at the ship (attended test 2026-12-15, user confirmed)
-                if (LookSettings.TowedDecoyWash.Of(new Cat(Cats.KindOf(owner), Role.Countermeasure))) Looks.WashCone(Gl, end, trail, owner != null ? owner.GetInstanceID() : 0, cam.transform.right, cam.transform.up, h, col, Time.unscaledTime);
-                break;
-            }
-            case TowKind.Array:
-            {
-                // a circle the cable runs into: its near edge on the cable end
-                Looks.ArrayMark(Gl, end, t, nrm, h, col);
-                break;
-            }
-            case TowKind.Mad:
-                if (!modelShown) MadGlyph(end, t, nrm, h, col);
-                break;
-            case TowKind.Vds:
-            {
-                // a flat triangle lying parallel to the sea, pointing the way the body moves (towards the ship), the cable at its tip
-                Vector3 back = new Vector3(trail.x, 0f, trail.z);
-                if (back.sqrMagnitude < 1e-8f) back = -new Vector3(owner.transform.forward.x, 0f, owner.transform.forward.z);
-                back.Normalize();
-                Looks.VdsMark(Gl, end, back, h, col);
-                break;
-            }
-            default:
-            {
-                // dipping sonar: a stadium hanging on the cable, the cable at its top
-                if (!modelShown) Looks.DippingMark(Gl, end, t, nrm, h, col);
-                break;
-            }
         }
     }
 }

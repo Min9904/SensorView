@@ -23,10 +23,21 @@ public sealed class SensorViewGround
     {
         public int Stamp { get; internal set; }
         internal Plugin.TerrainLookMode Mode;
-        internal bool Stepped, Squares, Shadows, Contours;
-        internal float Hill, Relief, ContourM;
+        internal bool Stepped, Squares, Shadows, Contours, LandLines, SeaLines;
+        internal float Hill, Relief, ContourM, Land = 1f;
         internal Vector3 Sun;
         internal Color Back;
+
+        /// <summary>API 10, for Paint: how bright and colourful the land is (1 = as in the view in the world; less, and labels stand out on it) and which contour lines are
+        /// drawn, whatever the user has set there.</summary>
+        public Look For(float land, bool landLines, bool seaLines)
+        {
+            var l = (Look)MemberwiseClone();
+            l.Land = Mathf.Clamp01(land);
+            l.LandLines = landLines;
+            l.SeaLines = seaLines;
+            return l;
+        }
 
         /// <summary>The same colours, stepped or not as the user has them, but worked out at the squares' corners instead of one a square: with a fine
         /// grid the steps have clean edges and no squares show.</summary>
@@ -45,9 +56,78 @@ public sealed class SensorViewGround
         internal Color32[] C, LineC;
         internal int[] I;
         internal Bounds Box;
+        // painted (Paint): a picture in all its sizes over the mesh, in place of colours and lines
+        internal Color32[][] Picture;
+        internal int Wide, High;
+        internal Vector2[] Uv;
+    }
+
+    /// <summary>API 10: a height map to paint: Width x Height points, row after row, the rows from south to north. Point (x, z) stands at First + (x, z) * Step (world x and z).
+    /// Heights in world units; NegativeInfinity: not known.</summary>
+    public sealed class Source
+    {
+        public float[] Heights;
+        public int Width, Height;
+        public Vector2 First;
+        public float Step;
+        /// <summary>The land's own colour at each point (as bright as it is to be shown); null: colours by height, as Look has them. With it the sea is water, light where shallow.</summary>
+        public Color32[] Colours;
     }
 
     private Mesh _mesh, _lines;
+    private Texture2D _picture;
+    private bool _painted;
+
+    /// <summary>
+    /// API 10: ground as a picture (TerrainBake): colours, shading, shadows, coasts and contour lines worked out for every texel, over a mesh of the heights. For a map: as
+    /// many texels as the area takes pixels on the screen. corner and size: the area (world x and z); cells: squares of the mesh along its longer side. Any thread; show
+    /// what comes out once.
+    /// </summary>
+    public static Built Paint(Look look, Source from, Vector2 corner, Vector2 size, int texelsWide, int texelsHigh, int cells)
+    {
+        const float mpu = Runner.MetersPerUnit;
+        int threads = Mathf.Clamp(System.Environment.ProcessorCount / 2, 1, 6);
+        float texel = size.x / texelsWide;
+        double At(float world, float first) => (world - (double)first) / from.Step;
+        float[] h = TerrainBake.Resample(from.Heights, from.Width, from.Height, At(corner.x + texel * 0.5f, from.First.x), At(corner.y + texel * 0.5f, from.First.y), texel / from.Step, texel / from.Step, texelsWide, texelsHigh, threads);
+        var how = new TerrainBake.Look
+        {
+            Topographic = look.Mode != Plugin.TerrainLookMode.Shaded, Stepped = look.Stepped, Shadows = look.Shadows, LandLines = look.LandLines, SeaLines = look.SeaLines,
+            Hill = look.Hill, Relief = look.Relief, ContourM = look.ContourM, Sun = look.Sun, Back = look.Back, Land = look.Land,
+        };
+        if (from.Colours != null && from.Colours.Length == from.Heights.Length)
+        {
+            how.Ground = from.Colours; how.GroundW = from.Width; how.GroundH = from.Height; how.GroundStep = texel / from.Step;
+            how.GroundX = At(corner.x + texel * 0.5f, from.First.x); how.GroundY = At(corner.y + texel * 0.5f, from.First.y);
+        }
+        Color32[] picture = TerrainBake.Paint(h, texelsWide, texelsHigh, texel, mpu, how, from.Step / texel, corner, threads);
+        TerrainBake.Give(h);
+
+        float cell = Mathf.Max(size.x, size.y) / Mathf.Max(8, cells);
+        int nx = Mathf.Max(2, Mathf.CeilToInt(size.x / cell - 0.01f)) + 1, nz = Mathf.Max(2, Mathf.CeilToInt(size.y / cell - 0.01f)) + 1;
+        float cx = size.x / (nx - 1), cz = size.y / (nz - 1);
+        float[] at = TerrainBake.Resample(from.Heights, from.Width, from.Height, At(corner.x, from.First.x), At(corner.y, from.First.y), cx / from.Step, cz / from.Step, nx, nz, threads);
+        var v = new Vector3[nx * nz];
+        var uv = new Vector2[nx * nz];
+        var tri = new List<int>((nx - 1) * (nz - 1) * 6);
+        for (int z = 0; z < nz; z++)
+            for (int x = 0; x < nx; x++)
+            {
+                int i = z * nx + x;
+                bool known = !float.IsNegativeInfinity(at[i]);
+                v[i] = new Vector3(corner.x + x * cx, known ? at[i] : 0f, corner.y + z * cz);
+                uv[i] = new Vector2(x / (nx - 1f), z / (nz - 1f));
+                if (x == 0 || z == 0 || !known || float.IsNegativeInfinity(at[i - 1]) || float.IsNegativeInfinity(at[i - nx]) || float.IsNegativeInfinity(at[i - nx - 1])) continue;
+                tri.Add(i - nx - 1); tri.Add(i - 1); tri.Add(i);
+                tri.Add(i - nx - 1); tri.Add(i); tri.Add(i - nx);
+            }
+        TerrainBake.Give(at);
+        return new Built
+        {
+            V = v, Uv = uv, I = tri.ToArray(), Picture = TerrainBake.Smaller(picture, texelsWide, texelsHigh, threads), Wide = texelsWide, High = texelsHigh,
+            Box = new Bounds(new Vector3(corner.x + size.x * 0.5f, 0f, corner.y + size.y * 0.5f), new Vector3(size.x, 40000f / mpu, size.y)),
+        };
+    }
 
     /// <summary>
     /// Works the ground out. heights: (across + 1) x (across + 1) world heights, x first, then z; vertex (x, z) stands at corner +
@@ -150,6 +230,26 @@ public sealed class SensorViewGround
     {
         if (b == null) return;
         Fill(ref _mesh, b.V, b.C, b.I, MeshTopology.Triangles, b.Box);
+        _painted = b.Uv != null;
+        if (_painted)
+        {
+            if (b.Picture == null) return;   // (shown before: its picture is on the graphics card, the arrays went to the next one)
+            _mesh.SetUVs(0, b.Uv);
+            if (_lines != null) _lines.Clear();
+            if (_picture != null && (_picture.width != b.Wide || _picture.height != b.High)) { Object.Destroy(_picture); _picture = null; }
+            // (linear: the numbers as they are, like the colours of the other terrain's corners)
+            if (_picture == null)
+                _picture = new Texture2D(b.Wide, b.High, TextureFormat.RGBA32, b.Picture.Length, true)
+                    { name = "Sensor View ground", hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Trilinear, anisoLevel = 8, wrapMode = TextureWrapMode.Clamp };
+            for (int l = 0; l < b.Picture.Length; l++)
+            {
+                _picture.SetPixelData(b.Picture[l], l);
+                TerrainBake.Give(b.Picture[l]);
+            }
+            _picture.Apply(false, false);
+            b.Picture = null;
+            return;
+        }
         var li = new int[b.LineV.Length];
         for (int i = 0; i < li.Length; i++) li[i] = i;
         Fill(ref _lines, b.LineV, b.LineC, li, MeshTopology.Lines, b.Box);
@@ -160,7 +260,7 @@ public sealed class SensorViewGround
         if (m == null) m = new Mesh { hideFlags = HideFlags.HideAndDontSave, indexFormat = IndexFormat.UInt32 };
         m.Clear();
         m.SetVertices(v);
-        m.SetColors(c);
+        if (c != null) m.SetColors(c);
         m.SetIndices(i, kind, 0, false);
         m.bounds = box;
     }
@@ -171,11 +271,13 @@ public sealed class SensorViewGround
     /// <summary>Draws it into the camera that is rendering, with depth; true when there was something to draw.</summary>
     public bool Draw()
     {
-        bool under = Under != null && Under._mesh != null && Terrain.DrawGround(Under._mesh, Under._lines, Matrix4x4.Translate(Under.Offset));
+        bool under = Under != null && Under._mesh != null && Under.DrawIt();
         if (_mesh == null) return under;
         if (under) GL.Clear(true, false, Color.black);   // (rougher heights must not stick out of the finer ones)
-        return Terrain.DrawGround(_mesh, _lines, Matrix4x4.Translate(Offset)) || under;
+        return DrawIt() || under;
     }
+
+    private bool DrawIt() => _painted ? _picture != null && Terrain.DrawPainted(_mesh, _picture, Matrix4x4.Translate(Offset)) : Terrain.DrawGround(_mesh, _lines, Matrix4x4.Translate(Offset));
 
     /// <summary>Rougher ground of a wider area, seen where this one does not reach (null: none).</summary>
     public SensorViewGround Under;
@@ -184,7 +286,10 @@ public sealed class SensorViewGround
     {
         if (_mesh != null) Object.Destroy(_mesh);
         if (_lines != null) Object.Destroy(_lines);
+        if (_picture != null) Object.Destroy(_picture);
         _mesh = _lines = null;
+        _picture = null;
+        TerrainBake.Forget();
     }
 }
 
@@ -197,8 +302,40 @@ internal static partial class Terrain
         return new SensorViewGround.Look
         {
             Stamp = _stamp * 2 + (Plugin.TerrainBands.Value ? 1 : 0), Mode = _look, Stepped = Plugin.TerrainBands.Value, Squares = Plugin.TerrainBands.Value, Shadows = _shadowsOn, Contours = _contoursOn,
-            Hill = _hill, Relief = _relief, ContourM = _contourM, Sun = _sun, Back = Style.Background,
+            Hill = _hill, Relief = _relief, ContourM = _contourM, Sun = _sun, Back = Style.Background, LandLines = _contoursOn, SeaLines = _contoursOn,
         };
+    }
+
+    private static Material _behind, _paint;
+    private static bool _paintTried;
+
+    /// <summary>Ground that is a picture (SensorViewGround.Paint): its depth first, then the picture where it is nearest. No shader the game ships does both.</summary>
+    internal static bool DrawPainted(Mesh ground, Texture2D picture, Matrix4x4 at)
+    {
+        if (!_paintTried)
+        {
+            _paintTried = true;
+            Shader plain = Shader.Find("Hidden/Internal-Colored"), ui = Shader.Find("UI/Default");
+            if (plain == null || ui == null) { Plugin.Log.LogWarning("Shaders for painted ground not found: a map has no terrain."); return false; }
+            _behind = new Material(plain) { hideFlags = HideFlags.HideAndDontSave };
+            _behind.SetInt("_SrcBlend", (int)BlendMode.Zero);
+            _behind.SetInt("_DstBlend", (int)BlendMode.One);
+            _behind.SetInt("_Cull", (int)CullMode.Off);
+            _behind.SetInt("_ZWrite", 1);
+            _behind.SetInt("_ZTest", (int)CompareFunction.LessEqual);
+            if (_behind.HasProperty("_ZBias")) _behind.SetFloat("_ZBias", 1f);   // (a hair further away, so the picture is never cut by it)
+            _paint = new Material(ui) { hideFlags = HideFlags.HideAndDontSave };
+            _paint.SetVector("_TextureSampleAdd", Vector4.zero);
+            _paint.SetInt("unity_GUIZTestMode", (int)CompareFunction.LessEqual);
+            _paint.color = Color.white;
+        }
+        if (_paint == null) return false;
+        _behind.SetPass(0);
+        Graphics.DrawMeshNow(ground, at);
+        _paint.mainTexture = picture;
+        _paint.SetPass(0);
+        Graphics.DrawMeshNow(ground, at);
+        return true;
     }
 
     internal static bool DrawGround(Mesh ground, Mesh lines, Matrix4x4 at)

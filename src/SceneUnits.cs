@@ -14,7 +14,6 @@ namespace SensorView;
 internal static partial class Scene
 {
     private static readonly Dictionary<SensorSystem, (float radius, Transform dish, Vector3 local, string kind, int frame)> _sensorRadius = new Dictionary<SensorSystem, (float, Transform, Vector3, string, int)>();
-    private static readonly List<MeshRenderer> _rendererScratch = new List<MeshRenderer>();
 
     /// <summary>Half the configured share of the model width, or of the estimated body diameter when the model has no width.</summary>
     private static float MunitionEndRadius(float modelWidth, AmmunitionParameters ap)
@@ -55,7 +54,7 @@ internal static partial class Scene
         float r = SensorBeamAtUnit(s, out start);
         // fair mode: a unit drawn at an estimated spot (its stand-in model there) - its beams start from the stand-in too
         ObjectBase owner = s != null ? s._baseObject : null;
-        if (owner != null && Runner.DrawnShift.TryGetValue(owner, out Vector3 shift)) start += shift;
+        start += DrawnOff(owner);
         return r;
     }
 
@@ -122,7 +121,7 @@ internal static partial class Scene
         if (RoleOf(s) == RadarRole.Search) return false;   // search-only radars keep the game's position
         GameObject mount = s._mountObject;
         if (mount != null && (owner.transform.InverseTransformPoint(mount.transform.position).sqrMagnitude > 1e-10f
-                              || mount.GetComponentInChildren<MeshRenderer>() != null)) return false;   // a real mount point or part
+                              || RendererBounds(mount.transform, owner, out _))) return false;   // a real mount point or part
         if (!WeaponMountTop(s, owner, out at, out radius, out string weapon, out string mountName)) return false;
         string key = (owner._obp?._objectIniName ?? "?") + "|" + s._systemName + "|turret";
         if (_shapeLogged.Count <= 300 && _shapeLogged.Add(key))
@@ -142,7 +141,7 @@ internal static partial class Scene
             var sensors = ws?._vwp?._associatedSensors;
             if (sensors == null || !sensors.Contains(s)) continue;
             GameObject wm = ws._vwp._mountObject;
-            if (wm == null || wm.transform == owner.transform || !RendererBounds(wm.transform, out _)) continue;
+            if (wm == null || wm.transform == owner.transform || !RendererBounds(wm.transform, owner, out _)) continue;
             mount = wm; weapon = ws._systemName;
             return true;
         }
@@ -160,7 +159,7 @@ internal static partial class Scene
             var sensors = ws?._vwp?._associatedSensors;
             if (sensors == null || !sensors.Contains(s)) continue;
             GameObject wm = ws._vwp._mountObject;
-            if (wm == null || wm.transform == owner.transform || !RendererBounds(wm.transform, out Bounds b)) continue;
+            if (wm == null || wm.transform == owner.transform || !RendererBounds(wm.transform, owner, out Bounds b)) continue;
             at = new Vector3(b.center.x, b.max.y, b.center.z);
             radius = Mathf.Max(0.25f * Mathf.Min(b.size.x, b.size.z), 0.05f / Runner.MetersPerUnit);
             weapon = ws._systemName; mountName = wm.name;
@@ -183,7 +182,7 @@ internal static partial class Scene
         if (!(s is SensorSystemRadar radar) || s._sensorObject != null) return false;
         if (RoleOf(s) == RadarRole.Search) return false;   // search-only radars keep the game's position
         GameObject mount = s._mountObject;
-        if (mount != null && mount.transform != owner.transform && mount.GetComponentInChildren<MeshRenderer>() != null) return false;   // a real part
+        if (mount != null && mount.transform != owner.transform && RendererBounds(mount.transform, owner, out _)) return false;   // a real part
         Vector3 g = mount != null ? mount.transform.position : s.SensorPosition;
         Transform ot = owner.transform;
         bool atOrigin = ot.InverseTransformPoint(g).sqrMagnitude < 1e-10f;
@@ -193,7 +192,7 @@ internal static partial class Scene
         {
             // on the model (SA-8: the game's point is inside the turret): a forward dish near that point (within half the model's
             // height), else the game's position stands (user / agy review 2026-12-16)
-            if (!RendererBounds(ot, out Bounds mb0)) return false;
+            if (!RendererBounds(ot, owner, out Bounds mb0)) return false;
             if (!TwinShape(s, ot, owner, out at, out radius, out string nearNote, false, true, true, g, 0.5f * mb0.size.y)) return false;
             rule = nearNote + " near the game's point";
         }
@@ -203,14 +202,14 @@ internal static partial class Scene
         else if (WeaponMountTop(s, owner, out at, out radius, out weapon, out string mountName))
         {
             // the middle of that mount, not its top (user 2026-12-16: Rapier's dot sat on a tiny dome on top)
-            if (wm != null && RendererBounds(wm.transform, out Bounds wb)) at = wb.center;
+            if (wm != null && RendererBounds(wm.transform, owner, out Bounds wb)) at = wb.center;
             rule = $"middle of {weapon}'s mount ({mountName}), the weapon it guides";
         }
-        else if (RendererBounds(ot, out Bounds ub))
+        else if (RendererBounds(ot, owner, out Bounds ub))
         {
             // user 2026-12-16 (Redut: the top of the model was the missile canister): no radar modelled -> the middle of the model
             at = ub.center;
-            radius = Mathf.Max(0.05f * Mathf.Min(ub.size.x, ub.size.z), 0.05f / Runner.MetersPerUnit);
+            radius = Mathf.Clamp(0.05f * Mathf.Min(ub.size.x, ub.size.z), 0.05f / Runner.MetersPerUnit, ModuleMaxRadius);
             rule = "middle of the model (no radar part, no weapon mount with a model)";
         }
         else return false;
@@ -285,16 +284,16 @@ internal static partial class Scene
                 Transform stop = owner._obp?._visibleObjectsParent != null ? owner._obp._visibleObjectsParent.transform : owner.transform;
                 for (Transform t = mount != null ? mount.transform : null; t != null && t != stop && t != owner.transform; t = t.parent)
                 {
-                    float tr = RendererRadius(t);
+                    float tr = RendererRadius(t, owner);
                     if (tr > ModuleMaxRadius) break;
                     if (tr > moduleR) moduleR = tr;
                 }
-                if (s._sensorObject != null && RendererBounds(s._sensorObject.transform, out Bounds db))
+                if (s._sensorObject != null && RendererBounds(s._sensorObject.transform, owner, out Bounds db))
                 {
                     // the dish's own shape (to-do 19): its true radius across the face and the face's middle; else the old box
                     // half-diagonal (~1.4x a round dish face-on, more when turned)
                     if (TwinShape(s, s._sensorObject.transform, owner, out Vector3 tc, out float tr2, out string twinNote)) { dishR = tr2; dishCentre = tc; shapeNote = twinNote; }
-                    else if (DishShape(s._sensorObject.transform, out Vector3 dc, out float dr, out shapeNote)) { dishR = dr; dishCentre = dc; }
+                    else if (DishShape(s._sensorObject.transform, owner, out Vector3 dc, out float dr, out shapeNote)) { dishR = dr; dishCentre = dc; }
                     else
                     {
                         // a locked dish model still being copied back (MeshReader): the box half-diagonal is ~1.4x the face, which
@@ -305,7 +304,7 @@ internal static partial class Scene
                     }
                 }
                 // no separate dish: a dome or director - its own mount's size, not the whole chain of parents up to ~12 m
-                else if (mount != null && RendererBounds(mount.transform, out Bounds mb))
+                else if (mount != null && RendererBounds(mount.transform, owner, out Bounds mb))
                 {
                     Vector3 e = owner.transform.InverseTransformVector(mb.extents);
                     float wx = Mathf.Abs(e.x), wz = Mathf.Abs(e.z), wy = Mathf.Abs(e.y);
@@ -399,8 +398,7 @@ internal static partial class Scene
             if (!c.ok) return false;
             centre = root.TransformPoint(c.local); radius = c.radius * root.lossyScale.x; note = c.note; return true;
         }
-        _dishFilters.Clear();
-        root.GetComponentsInChildren(false, _dishFilters);
+        Models.DetailedUnder(root, owner, _dishFilters);
         var X = new List<float>(); var Y = new List<float>(); var Z = new List<float>(); var T = new List<int>();
         Transform ot = owner.transform;
         bool locked = false;
@@ -415,7 +413,7 @@ internal static partial class Scene
             foreach (int t in md.Tris) T.Add(b + t);
         }
         _dishFilters.Clear();
-        if (locked) return false;   // not cached: looked at again once the model is readable
+        if (locked || X.Count == 0) return false;   // not cached: looked at again once the model is readable, or there
         AntennaPick p = nearOnly ? default : AntennaCore.Find(X, Y, Z, T, mainDish);
         // land units (user / agy review 2026-12-16): no twin or main dish - the forward dish / front dome of the mount
         if (!p.Ok && front)
@@ -444,14 +442,13 @@ internal static partial class Scene
     /// half the larger face extent. Only when it looks like a dish: readable, its face 0.5-12 m across, the two face extents within
     /// 2:1 and the depth at most 1.5 x the face (the dish part often carries its feed housing: SPG-62 2.5 m across, 2.2 m deep). False (note says why): the caller keeps the old box size.
     /// </summary>
-    private static bool DishShape(Transform dish, out Vector3 centre, out float radius, out string note)
+    private static bool DishShape(Transform dish, ObjectBase owner, out Vector3 centre, out float radius, out string note)
     {
         if (!Plugin.ShapeRules.Value) { centre = default; radius = 0f; note = "shape rules off"; return false; }   // to-do 46
         const float m = 67.200066f;
         centre = default;
         radius = 0f;
-        _dishFilters.Clear();
-        dish.GetComponentsInChildren(false, _dishFilters);
+        Models.DetailedUnder(dish, owner, _dishFilters);
         var pts = new List<Vector3>();
         int locked = 0;
         foreach (MeshFilter mf in _dishFilters)
@@ -535,37 +532,27 @@ internal static partial class Scene
         return axes;
     }
 
-    private static bool RendererBounds(Transform t, out Bounds b)
+    /// <summary>The box round the meshes under a part of a unit, on its most detailed model whatever the game shows now (Models.DetailedUnder); false: none.</summary>
+    private static bool RendererBounds(Transform t, ObjectBase owner, out Bounds b)
     {
-        _rendererScratch.Clear();
-        t.GetComponentsInChildren(false, _rendererScratch);
+        Models.DetailedUnder(t, owner, _boxFilters);
         bool any = false;
         b = default;
-        foreach (MeshRenderer mr in _rendererScratch)
+        foreach (MeshFilter mf in _boxFilters)
         {
+            MeshRenderer mr = mf != null && mf.sharedMesh != null ? mf.GetComponent<MeshRenderer>() : null;
             if (mr == null || !mr.enabled) continue;
-            if (!any) { b = mr.bounds; any = true; }
-            else b.Encapsulate(mr.bounds);
+            Bounds box = Models.BoxOf(mf, mr);
+            if (!any) { b = box; any = true; }
+            else b.Encapsulate(box);
         }
-        _rendererScratch.Clear();
+        _boxFilters.Clear();
         return any;
     }
 
-    private static float RendererRadius(Transform t)
-    {
-        _rendererScratch.Clear();
-        t.GetComponentsInChildren(false, _rendererScratch);
-        bool any = false;
-        Bounds b = default;
-        foreach (MeshRenderer mr in _rendererScratch)
-        {
-            if (mr == null || !mr.enabled) continue;
-            if (!any) { b = mr.bounds; any = true; }
-            else b.Encapsulate(mr.bounds);
-        }
-        _rendererScratch.Clear();
-        return any ? b.extents.magnitude : 0f;
-    }
+    private static readonly List<MeshFilter> _boxFilters = new List<MeshFilter>();
+
+    private static float RendererRadius(Transform t, ObjectBase owner) => RendererBounds(t, owner, out Bounds b) ? b.extents.magnitude : 0f;
 
     /// <summary>
     /// How much of the target a munition's frustum still holds, from the seeker's own field of view (_seekerFOV, narrow when it was
@@ -586,7 +573,7 @@ internal static partial class Scene
     /// <summary>The target lies inside the seeker's widest field of view (its field of view or its gimbal limit) around the weapon's nose.</summary>
     private static bool InSeekerView(WeaponBase wb, Vector3 nose, Vector3 target)
     {
-        if (Views.Flat) target -= _endShift;
+        target -= _endShift;   // (by where it really is: at the drawn height a cone vanished on the way in, strict fair, 2026-12-22)
         AmmunitionParameters ap = wb._ap;
         if (ap == null) return true;
         float widest = Mathf.Max(ap._seekerFOV, ap._seekerGimbalFOV);
@@ -652,6 +639,21 @@ internal static partial class Scene
     private static void FovFrustum(Vector3 nose, float r0, Vector3 axis, float halfAngleDeg, float length, Color col, float alpha, Vector3 cutNormal = default,
                                    float ceilingDeg = -1f, float skimNear = -1f, float skimTop = 0f)
     {
+        _ofSeeker = true;
+        try { FovShape(nose, r0, axis, halfAngleDeg, length, col, alpha, cutNormal, ceilingDeg, skimNear, skimTop); }
+        finally { _ofSeeker = false; }
+    }
+
+    /// <summary>A seeker's cone onto its target (Link, with the seeker cones' own glow switch).</summary>
+    private static void SeekerLink(Vector3 from, float rFrom, Vector3 to, float rTo, bool captureTo, Color col, float alpha, Vector3 cutNormal, bool captureFrom = false)
+    {
+        _ofSeeker = true;
+        try { Link(from, rFrom, captureFrom, to, rTo, captureTo, col, alpha, cutNormal); }
+        finally { _ofSeeker = false; }
+    }
+
+    private static void FovShape(Vector3 nose, float r0, Vector3 axis, float halfAngleDeg, float length, Color col, float alpha, Vector3 cutNormal, float ceilingDeg, float skimNear, float skimTop)
+    {
         if (axis.sqrMagnitude < 1e-8f || length < 1e-3f) return;
         axis.Normalize();
         Vector3 level = new Vector3(axis.x, 0f, axis.z);
@@ -699,15 +701,19 @@ internal static partial class Scene
 
     /// <summary>Which side of the sea surface (y = 0, the plane the drop lines end on) the shape being drawn keeps: +1 above, -1 below, 0 all.</summary>
     private static int _seaKeep;
+    /// <summary>While a weapon's links are drawn: the side its seeker works on (+1 above, -1 below); 0 = go by the colour.</summary>
+    private static int _coneSea;
 
     /// <summary>
     /// [Display] ClipAtSea (user 2026-11-01, to-do 54): a beam or cone is cut at the sea surface - radar, seeker, laser, jamming
     /// shapes keep the part above the water, sonar shapes (drawn in the sonar colour: sonar beams, sonar-homing torpedo seekers) only the
-    /// part below it, so neither shows in the other medium.
+    /// part below it, so neither shows in the other medium. A seeker's cone goes by the kind of seeker (_coneSea): each kind may have a colour
+    /// of its own (2026-12-22: a torpedo's cone in any other colour was cut away whole).
     /// </summary>
     private static int SeaSide(Color col)
     {
         if (!LookSettings.ClipAtSea.Now) return 0;
+        if (_coneSea != 0) return _coneSea;
         Color s = Style.Sonar;
         bool sonar = Mathf.Abs(col.r - s.r) < 0.004f && Mathf.Abs(col.g - s.g) < 0.004f && Mathf.Abs(col.b - s.b) < 0.004f;
         return sonar ? -1 : 1;
@@ -870,6 +876,8 @@ internal static partial class Scene
     // ShellFloor, never to nothing, so the glow is the same thing from every side, head on included.
     // (the numbers - how many shells, their radii, alpha and fade - are in Looks.cs, shared with tools/OfflineRender, scene soft-beam)
     private static bool _shell;
+    /// <summary>What is being drawn is a weapon's seeker cone, not a beam: its glow has a switch of its own ([Menu] ConeGlow, to-do 150).</summary>
+    private static bool _ofSeeker;
     private static Vector3 _shellA, _shellAxis, _shellCam;
     private static float _shellLen;
 
@@ -991,7 +999,7 @@ internal static partial class Scene
         if (len < 1e-4f) return;
         Vector3 axis = d / len;
         Vector2[] shape = _outline != null && _outlineFrame == Time.frameCount ? _outline : null;
-        bool soft = !_shell && !Views.Map && !Plugin.HybridView.Value && LookSettings.SoftBeams.Now && (_drawCam != null || _pvActive);   // (no glow on a map: user 2026-12-22)
+        bool soft = !_shell && !Views.Map && !Plugin.HybridView.Value && (_ofSeeker ? M.ConeGlow.Value && Plugin.SoftBeams.Value : LookSettings.SoftBeams.Now) && (_drawCam != null || _pvActive);   // (no glow on a map: user 2026-12-22)
         if (!_shell)
         {
             float width = soft && LookSettings.BeamGlowStrength.Now > 0f ? Mathf.Max(1f, LookSettings.BeamGlowWidth.Now) : 1f;
@@ -1106,13 +1114,6 @@ internal static partial class Scene
         return o is Torpedo t && t._ap != null && t._ap._subType == Ammunition.Type.MOSS;
     }
 
-    /// <summary>Two rings expanding and fading in turn around a decoy (chaff, noisemaker, decoy torpedo), each decoy on its own beat. Inside GL.LINES.</summary>
-    private static void Pulse(Vector3 pos, ObjectBase obj, Vector3 right, Vector3 up, float h, Color col)
-    {
-        float seed = obj != null ? (obj.GetInstanceID() & 255) / 256f : 0f;
-        Looks.Pulse(Gl, pos, right, up, h, col, seed, Time.unscaledTime);
-    }
-
     // ---- cavitation ------------------------------------------------------------------------------------------------
 
     private static readonly Dictionary<ObjectBase, (List<Transform> props, int frame)> _props = new Dictionary<ObjectBase, (List<Transform>, int)>();
@@ -1207,7 +1208,7 @@ internal static partial class Scene
                 int seed = c.Obj.GetInstanceID();
                 if (props.Count == 0) Plume(Models.SternOf(c.Obj) + shift, DefaultPropRadius, c.Obj, seed, cam, right, up, fwd, wppScale);
                 for (int k = 0; k < props.Count; k++)
-                    if (props[k] != null) Plume(props[k].position + shift, PropRadius(props[k]), c.Obj, seed + k * 7919, cam, right, up, fwd, wppScale);
+                    if (props[k] != null) Plume(props[k].position + shift, PropRadius(props[k], c.Obj), c.Obj, seed + k * 7919, cam, right, up, fwd, wppScale);
             }
         }
         finally { if (begun) GL.End(); }
@@ -1220,11 +1221,14 @@ internal static partial class Scene
     private static readonly HarmonyLib.AccessTools.FieldRef<CameraManager, Camera> _particleCamRef = Reflect.Field<CameraManager, Camera>("_particleCamera");
 
     /// <summary>The game's particle camera (CameraManager._particleCamera: the underwater layer 18) is rendering.</summary>
-    private static bool GameParticleCameraOn()
+    internal static bool GameParticleCameraOn() => GameParticleCamera() != null;
+
+    /// <summary>That camera while it is on, else null.</summary>
+    internal static Camera GameParticleCamera()
     {
-        if (_particleCamRef == null || !Singleton<CameraManager>.InstanceExists()) return false;
-        try { Camera pc = _particleCamRef(Singleton<CameraManager>.Instance); return pc != null && pc.enabled; }
-        catch (System.Exception e) { Plugin.LogOnce("particle-camera", e); return false; }
+        if (_particleCamRef == null || !Singleton<CameraManager>.InstanceExists()) return null;
+        try { Camera pc = _particleCamRef(Singleton<CameraManager>.Instance); return pc != null && pc.enabled ? pc : null; }
+        catch (System.Exception e) { Plugin.LogOnce("particle-camera", e); return null; }
     }
 
     private static bool ShipOrSub(ObjectBase o) =>
@@ -1412,11 +1416,11 @@ internal static partial class Scene
     private static readonly Dictionary<Transform, (float radius, int frame)> _propRadius = new Dictionary<Transform, (float, int)>();
 
     /// <summary>Half the size of the propeller model (its blades) under the propulsion mount, re-measured every ten seconds or so.</summary>
-    private static float PropRadius(Transform prop)
+    private static float PropRadius(Transform prop, ObjectBase owner)
     {
         if (_propRadius.TryGetValue(prop, out var cached) && Time.frameCount - cached.frame < 600) return cached.radius;
         float r = 0f;
-        try { r = RendererRadius(prop); }
+        try { r = RendererRadius(prop, owner); }
         catch (System.Exception e) { Plugin.LogOnce("prop-size", e); }
         // nothing drawn under the mount, or a mount that holds far more than a propeller: a 5 m propeller
         if (r <= 0f || r > 6f / 67.200066f) r = DefaultPropRadius;

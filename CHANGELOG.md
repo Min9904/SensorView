@@ -8,6 +8,270 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
+## 2026-12-23 (Plastic, other mods' sky)
+
+- **Plastic is the standard model style** (user), no longer Holographic. A style already saved in the settings file stays.
+- **Fix: with the Euromod Anchorchain Expansion Pack the game's sky and clouds showed in the view.** The pack turns the main camera back to the sky before every frame and draws with passes of its own. The view sets its camera up
+  after every other mod now and leaves such passes out while it draws (any mod's); hybrid view keeps them. Runner.StayLast, TakePasses, GivePasses. Seen in the game on a hidden display, with and without the pack.
+- Checked with a real Euromod missile: an RBS15 Mk3 is labelled SATCOM.
+- Pictures for the add-on pages and the map tilted at 60 and 45 degrees: `screenshots-2026-12-23-addon-pages/`.
+
+## 2026-12-23 (diamond)
+
+- **Sensor View's sign is a hollow diamond** (user). On the tool bar of the tactical display it stands in place of the letters "SV", in the colour of the other signs there. WindowMenu.Diamond.
+
+## 2026-12-23 (button under water)
+
+- **Fix: the Sensor View button was nearly invisible with the camera under water.** The game's second camera lays its haze over the finished picture there, the button with it. While that camera is on, the button is drawn after it by
+  a camera of its own, still under the game's windows. Runner.PlaceLate, DrawControlsLate. Checked in the game on a hidden display: deep, at the surface and above it, view on and off. Pictures: `screenshots-2026-12-23-button-tilt/`.
+
+## 2026-12-23 (wakes as dots)
+
+- **A ship's wake is a row of dots, as on the game's own map** (user, with a picture of it: "maybe just do dots for wakes, matching ingame"): one solid round dot for each wake bubble, 3 pixels wide at any distance, in the
+  ship's colour, without fading. In the view in the world and on the map. The band, its ticks and the torpedo's swing lines beside it are gone, and so is the colour "WakeBubble". Still only for a ship that a wake-homing
+  torpedo is running at. Looks.Wake, Scene.DrawWakes.
+- Test command `wreck <type>`: a ship burns and sinks at once (QA.Wreck).
+
+## 2026-12-23 (heights in Fair)
+
+Installed 2026-12-23, checked in the game on a hidden display (drawn against real places in the state dumps, pictures beside the game's own view), not seen by the user yet.
+
+- **Fair: enemy aircraft and missiles are drawn at the height your sensors have measured** (the one the game's map prints), no longer all at a made-up 5,000 ft (user, with a picture of SS-N-12s: "seems like fake
+  position is an issue"). Never measured: that of another missile of the salvo, else 5,000 ft as before. The label says the altitude when it is measured. Strict stays as it was. Runner.DrawnHeight.
+- The contact you follow has its symbol, label and trail where its model is.
+- **A destroyed ship is a full track** (user: "dead is full track"): hull, label, symbol and fires at its real place. The game loses the track of a wreck; label and fires stayed where that happened while the hull drifted on.
+- **Fair: a munition your side has not detected is its model only** (user), at its real place: no symbol, label, speed, trail or drop line; those come with the first detection. Before, missiles at your aircraft, every anti-air
+  missile and the undetected rest of a salvo had all of it. Seeker cones stay. A torpedo nobody has heard is not shown at all, as before.
+- **Fix: tall red flames on burning ships that the game does not show.** The game's fire effect has a flame layer whose renderer is off ("fireemitter"); Sensor View drew it all the same. Scene.GameParticles.
+- **Fix: lines to a missile of a salvo that your side does not track at the moment ended at its real place**, in the empty sea under its symbol.
+- **Fix: an enemy's chaff clouds were drawn on the sea in Fair** when your side's map held them (a surface track to the game); they hang where the game has them now, several hundred ft up.
+
+## 2026-12-23 (map, from a playtest)
+
+Installed 2026-12-23, checked in the game on a hidden display (drawn against real places in the state dumps, pictures beside the game's own view), not seen by the user yet.
+
+- **Fix: contacts marked neutral, or that had said who they are, vanished from the map**: the view in the world's side and kind switches (Neutral, Air, Surface ...) emptied the map as well. The map keeps every contact now.
+- **Munitions are grouped by chain** (user: "x nm away from cluster counts as being in cluster so literally it can count straight line as one cluster"): each only has to be close to the next one, not to the first, so a
+  long line of missiles has one label ("28x AGM-84C"). Map setting "Group munitions within", 2 nm as standard; never less than 60 pixels nor more than 200, so zoomed in they part. LabelField.Chains, checked offline with
+  tools/LabelTest (salvo-line).
+- **Formation lines on the map**: a thin line from each unit to the leader of its formation, yours and your allies'. The game's own went away with its labels. Setting "Formation lines" (Look).
+- A label always stands at the right of its symbol, level with it; no longer above or below it.
+- The waypoint times of a unit go when it is no longer selected on the map, as its course does.
+
+## 2026-12-23 (terrain without data)
+
+- **Fix: a pale slab with a jagged edge at the surface, far from the mission's map centre** (seen by the user in a picture of "Strawberries Can Kill", whose ships start 11,500 nm from it). The game has heights
+  only round the map centre; the terrain it loads beyond that lies at 0 ft everywhere, and was drawn as a sea bed right under the surface. Such terrain is left out now (Terrain.NoData).
+
+## 2026-12-23 (grouping switches)
+
+Installed 2026-12-23, checked in the game on a hidden display, not seen by the user yet. Pictures: `screenshots-2026-12-23-grouping/`.
+
+- **Group units and Group munitions, each with a switch of its own for the view in the world and for the map** (user: "separate switch for each").
+  - View in the world, card Labels: *Group units* is new (off as standard, [Display] GroupUnits): your own and allied units of one formation whose symbols overlap are one symbol with their number, as on the
+    map; not those that show as their model. *Group munitions* is the old "Group missile salvos".
+  - Map, Look: *Group units* is the old "Merge overlapping symbols"; *Group munitions* is new (on as standard, as it was): missiles and torpedoes of one kind close together share a label, or each has its own.
+- API 11: `SensorViewCameraView.GroupWeaponLabels`.
+
+## 2026-12-23 (ship wakes, satellite symbol)
+
+Installed 2026-12-23, checked in the game on a hidden display, not seen by the user yet. Pictures: `screenshots-2026-12-23-wake-satcom/`.
+
+- Ship wakes had a new look for an hour (soft foam with arrows); taken back the same day (user: "revert the wake look"): the band with thin borders and ticks as before.
+- **Fix: the wake of a narrow ship, or in a rough sea, fades out to its end** instead of breaking off at about a third of its brightness: its bubbles live shorter than the standard time. Runner.CollectWake.
+- **Satellite link: a receiver's dish as its symbol** (user's pick) in the label styles Symbols and Symbols only, in place of "SATCOM" / "satellite link"; the missile's seeker follows it when it is on. It is in the Euromod
+  support addon, not in Sensor View itself.
+- **Extension API 11**: `SensorViewModule.GuidanceSymbol` - an addon gives its own label symbol for a guidance state (EXTENSIONS.md).
+
+## 2026-12-23 (README.txt)
+
+- A README.txt in the mod's folder says the mod is open source and links to this repository, so nobody (people or AI agents) has to decompile the dll.
+
+## 2026-12-23 (map: radar warnings in 3D, free pivot)
+
+Installed 2026-12-23, checked in the game on a hidden display, not seen by the user yet.
+
+- **Radar warning and jamming signs on the map are solid now** (user: "RWR is still in 2d so it can be invisible when turning sideways"): a cone and a horn along the bearing instead of the game's flat signs,
+  which became a line when the map was tilted. Straight from above they look as before, the cone a little wider. Marks.Warnings.
+- **The map tilts all the way** (user: "give me more pivot freedom, going down terrain even"): from straight down through level to straight up from below; it stopped at 10 degrees. From below the sea bed hides
+  nothing.
+- **The point the map turns about can leave the sea**: Ctrl + middle drag (or Ctrl + Alt + left) takes it up to 100,000 ft or down to 36,000 ft under the sea; while it moves its height and a line to the sea
+  are shown. The compass button puts it back on the sea, north up, straight down.
+- Dragging the map when it is nearly level moves it up and down with the mouse instead of racing over the sea. The near half of a wide, flat view is no longer cut off, and the sea grid no longer fades out in it.
+
+## 2026-12-23 (CPU model style) — Matte, like War Thunder's sensor view
+
+Installed 2026-12-23 05:56, checked in the game on a hidden display; the look approved by the user from pictures (`screenshots-2026-12-23-cpu-style/`, the last state in `4k/`).
+
+- **The CPU style is matte now** (user, with five pictures: "right now it is just slightly better plastic look"): a light that stands still in the world like a sun instead of going round with the camera; each
+  surface its own tone, near the full side colour toward the light and about a third of it away from it, with a faint light from below so the shaded side keeps its shape. No rim light, no
+  surface glow. Solid: at the 30 % opacity all styles shared it was mostly the dark behind it, so it has an opacity of its own (100 %). ModelShade.Shade.
+- **A thin bright line round the silhouette** ("Outline"). The surface itself is plain: panel lines and markings from the model's paint were in it for an hour (05:47) and taken out again (user: "I
+  think the surface detail should be removed").
+- **Fix: dark smudges on noses, wing tips and corners in the CPU style.** Which way a surface faces was worked out from the triangles; those lying inside a nose or a corner pulled it off. Now the model's own
+  values are read, also from locked models (MeshReader.Data.Normals), and only a sheet clearly seen from behind is turned round.
+- **All of it can be set** (user: "with settings rather than one look, that one look is default"): new rows under Style, CPU: Outline and its thickness, Light stands still, Light from below, and the
+  style's own Opacity, beside light angle and height, softness, shadow brightness, glow, highlights, sheen, rim, contrast and saturation. [Models] ShadeOutline, ShadeOutlineWidth,
+  ShadeLightFixed, ShadeBounce, ShadeOpacity.
+- Values in a settings file that still have the old defaults go to the new ones once, changed ones stay (MenuSettings.NewCpuLook). The model style chosen stays.
+- With the light standing still a model is shaded again only when it turns, not whenever the camera does. Near a ship 8.4 ms a frame, Holographic 5.1.
+
+## 2026-12-23 (to-dos 147, 148, 150) — Towed gear is its wire and its model, crowded trails fade sooner, cones without glow
+
+Installed 2026-12-23 05:13, checked in the game on a hidden display, not seen by the user yet. Pictures: `screenshots-2026-12-23-gear-trails/`.
+
+- **Towed gear** (user: "draw the model, but it glows, same color as setting"; "no more pulsing"; "drop the pyramid, the circles, the whatever towed had besides the wire"): a towed decoy, MAD bird,
+  variable-depth or dipping sonar is its wire and, at its end, the game's own model of it glowing in its colour from the settings, with its label. True to size, but never shorter than 26 pixels: a Nixie
+  is 6 ft long, so before one saw the stand-in marks nearly always. Gone: the pyramid, the array's circle, the triangle, the capsules, the wash bubbles with their setting ("Show wash",
+  [Weapons] TowedDecoyWash) and the pulsing rings, also those of decoy torpedoes. The magnetic detector in an aircraft's tail has no wire or model and keeps its mark.
+- **Crowded trails fade out sooner** (user: "maybe it goes out faster the denser there is"): up to four trails side by side on the screen keep their whole length; with n of them each keeps 4 / n of what
+  it has flown, a little fainter, and those that end together are gone sooner too. A pod of Zunis is a row of short dashes now, not a solid band. Per picture, so a map has its own. "Shorten crowded trails" (Trails' gear) switches it off. Trails.MakeRoom.
+- **Seeker cones without a halo**: "Soft glow" under Seeker cones, Shape. The beams' own switch and its width and strength stay as they were. [Menu] ConeGlow.
+
+## 2026-12-23 (to-dos 153 to 156) — Noise only by sound, the crew's tick, the game's own terrain, label style in reach
+
+Installed 2026-12-23 04:43, checked in the game on a hidden display, not seen by the user yet. Pictures 19 to 23 in `screenshots-2026-12-23-map/`. View in the world and map alike:
+
+- **Fix: a contact's noise shows only while sonar holds it** (user: "aircraft that detected ship is not supposed to know its noise"). Once heard, a ship kept its last noise level as long as
+  anything held it, radar included. Now it goes half a minute after the last sonar track. "Cavitating" too needs passive sonar; an intercepted ping only tells of the ping. Runner.AddOne.
+- **The command structure delay of the game's chart, the (✓)**: behind a contact's name, for the selected unit - a tick once its crew may engage it, an hourglass with the seconds left, an hourglass alone
+  while others come first. In every label style and on the map's one-line labels. "Crew reaction" (Labels) switches it off. The map's whole labels no longer say it in words. Reaction.cs.
+- **Terrain as in the game**. Map: "Terrain colours" (Look): grass, forest, fields, towns, rock, lakes and snow where the game has them, in its colours for the region and season; "Brightness of the
+  land" at 100 % is as bright as there. View in the world: a fifth choice for Terrain (Appearance): the game's own ground without its haze, over a dark sea. Both keep the old look as standard.
+- **Label style** stands first in the Labels card whatever the labels are set to, and has a key: "Next label style" (General, Keybinds; none set).
+
+## 2026-12-23 (map windows) — The map is a real tactical display, sharp ground, and layers for a plain 3D map
+
+Installed 2026-12-23 04:27, checked in the game on a hidden display (two missions, all four label styles, the three modes, up to three maps at once, real mouse input), not seen by the user yet.
+Pictures before and after: `screenshots-2026-12-23-map/`.
+
+**Map (addon 0.3)**
+- **New map windows are the game's own tactical display** (user: "copy exactly how it looks, the frame I mean"): the same frame, tool bar, menu, maximise and close, with every tool, layer and order of
+  the original. Up to four, each with its own place, zoom, turn and tilt; what is selected is the same in all. Ctrl + ] opens and closes one. The old window with its own buttons is gone.
+- **Sensor View in the menu of every map window** (the three lines): the map on or off, "Open new Sensor View map", "Follow the selected unit" and "Sensor View map settings" - the same headings and rows as
+  the Map card in the options menu (Mods). Changed in one place, it shows in the other; both count for all maps.
+- **The ground is sharp** (to-do 152): painted as a picture with about a point a pixel instead of one colour every 3 to 8 pixels, from heights that are no longer rounded off. Coasts and contour lines
+  are smooth lines. It is there in 0.1 to 0.5 s after a big zoom, before in up to 2.3 s. "Brightness of the land" (55 % as standard) and "Contour lines" (land, sea bed or none) keep it behind the signs.
+- **Symbols as large as the signs of the game's map** at every zoom, with stronger lines over a dark edge ("Symbol size"). They shrank with the zoom before.
+- **What the flat map tells is there**: ships by name; on whole labels the track number and type, how far your crew has got with a contact, true bearing and range from the selected unit; brackets round the
+  unit under the mouse; courses as the game has worked them out, turns and all, at their height; names of zones. The layers "Wingmen", "Sonobuoys" and the texts of the map's own menu count.
+- **The map writes in the new label styles** ("Label style", Symbols as standard) whatever the view in the world has.
+- **Symbols that overlap are merged as on the game's map** (user: "go look at how game deal with overlapping symbol and do the same"; the game does it with Map Features, Auto Label Placement): units of one
+  formation whose symbols touch are one symbol, the leader's or the selected one's, with their number at its lower right and the formation's name on the label. They part when you zoom in (a stack without its leader has its own first unit's name). Yours and
+  your allies' only: another side's would give away who belongs together. "Merge overlapping symbols" (Look) switches it off. SymbolStacks.cs.
+- **Labels are always at the right of their symbol** (user): level with it, else just above or below; where there is no room, where they cover least. Also in the view in the world with every label on.
+- On its tool bar: SV (this map in place of the chart), 3D (straight down or tilted), and a ring that keeps the map on the selected unit until it is dragged away.
+- Its 12 **layers** are its own: what is switched off for the view in the world stays on the map, and the other way round.
+- Fix: the game's windows share one animation for growing to full screen, so with two maps open the other one was stretched too.
+
+**Sensor View**
+- **Layers** (options menu, first block of Tactical view): one switch each for terrain, sea grid, 3D models, symbols, labels, trails, beams, seeker cones, guidance lines, weapon effects, decoys and
+  underwater gear. For a plain 3D map in the world - terrain, models and grid, no clouds in the way - switch the rest off (user: "people who just want a 3d map ... should have the in world view though").
+  Those with finer settings are the same settings as on their own rows; Symbols, Weapon effects and Underwater gear are new, and rows they cover say "(layer off)".
+- Beams off also takes jamming with it. (Jamming keeps its own switch.)
+- For addons: API 10 (EXTENSIONS.md) - layers of a picture, painted ground, a camera view's own symbol size, label style, names and rows, buttons in the menu.
+
+## 2026-12-23 (sensor places) — The A-6E's laser came out of its nose
+
+Installed 2026-12-23 02:31, checked in the game on a hidden display (old and new build: the lasers of the A-6E and F-111C, 60 aircraft types with a radar first seen from 10-20 nm, 9 kinds of
+ship radar from 30 nm), not seen by the user yet. Pictures: `qa-notes/evidence-2026-12-23-sensor-places/`.
+
+- **Fix: the A-6E's laser beam came out of the tip of its nose** (user) instead of the turret under it. Where a sensor sits is worked out once per aircraft type and mission, from the model, and
+  two things went wrong. The game shows simpler models with distance (aircraft from about 0.5 nm), and the A-6E's simpler one has no turret; and one part the game keeps locked was enough
+  to give the search for named parts up, even close by. Now the most detailed model is looked at, whatever the game shows, and locked parts are copied back from the graphics card (a few
+  frames). Models.DetailedOf, DetailedUnder; Radome.Read.
+- Same bug, found by the check of everything that looks at a model once and keeps the answer:
+  - **The F-111C's laser** starts at its Pave Tack pod; it started 26 ft ahead of it, under the nose. (The third aircraft with a laser, the Su-24M, has no sensor on its model: unchanged.)
+  - **Radar beams of 17 aircraft types** start 2 ft or more from where they did when the type was first seen from afar: Tu-22M2 16 ft, Tu-142M 10, B-52D 9, F-5E 5, F-4E (Iran) 5,
+    MiG-28 and SH-2F 4, F-111C and F-4E Kurnass 3 ... Now always as when first seen close by. Types with one model for every distance are where they were.
+  - **H-6D**: its radar beam starts at the radome under the nose (all parts of its model are locked).
+  - Ship radars and array faces were right already (compared in the game): every dish is an object of its own. Of the ground vehicles only the M51 gun could be touched by it (from the
+    files, not seen). They all use the detailed model now too.
+- **Fix: the first look at a ship froze the picture** (found while timing the above). The outline lines of each part are worked out once, when it is first shown, and that was done with a key that
+  puts nearly all edges of neighbouring points into the same few slots. Eight ships of one test mission, near and at 1.6 nm, in the game: 7.1 s in all before (27 parts
+  held a frame up, by up to 0.86 s each), 0.6 s now (worst 0.07 s); the Slava alone 2.4 s before, 0.12 s now. The lines are the same (33 hulls compared). ModelEdges.Build; the same key in ShapeCore.Prepare (B-52 99 ms, now 3).
+- With it: a fuselage that is open for a weapons bay (Ko-45) was measured 0.29 m high, so a 3 cm step under the nose passed for a radar bulge. ShapeCore.Profile.
+
+## 2026-12-23 (land sites) — The last two of the evening's list: Plastic hid the launchers, the SA-5 was a slab
+
+Installed 2026-12-23 00:45, checked in the game on a hidden display (the same pictures with the old and the new build), not seen by the user yet. Numbers 2 and 3 of
+`qa-notes/CODE-READ-2026-12-22-evening.md`; pictures in `qa-notes/evidence-2026-12-22-evening/after-the-fixes/` (02 and 03).
+
+- **Fix: in the Plastic style a land site's ground covered its launchers, trucks and roofs** (2), and anything else in front of it: hangars, fuel tanks, aircraft on the base. The camera draws
+  Plastic models before the terrain, and their depth was wiped together with the terrain's. It is laid down again before the ground is drawn, canopies included, only when a site is in the
+  picture. Models.LitDepth.
+- With it: **Draw edges "Always" in Plastic** no longer draws the outlines of the far side through the model.
+- **Fix: the SA-5 site was a solid slab in the side colour, 4,850 ft wide** (3), in the 3D view and on the map, with Detailed land sites on or off. Its ground is a flat square, but one stray
+  triangle floats 62 ft above it, so by its box it was too tall for ground. What is ground is judged by the surface itself now: a broad part, nearly all of it level, without walls, at the
+  site's height. Models.IsGround (was IsGroundPlate), still by shape only: no names, and not the game's ground shader either, because ports draw gravel heaps with it.
+- With it: **the NATO early warning station** was a slab too (1,860 x 1,450 ft; its ground lies over a low hill). And **blast walls** (two Soviet air bases, Pebble Island), **barrels
+  and lamps** (Pebble Island, Goose Green) counted as ground: painted flat, or missing with Detailed land sites off. They are models again.
+- New `tools/survey_land_sites.py`: puts all 160 fixed sites of the base game together from its files and lists what the rule takes as ground (84 of 2,301 parts, no wrong one).
+
+## 2026-12-23 — Label styles: short labels, in words or symbols
+
+Worked out with the user in `tools/LabelViewer` (every weapon and unit of the game with its label in each stage). Installed 2026-12-23, checked in the game on a hidden display, not seen
+by the user in the game yet. The old label stays the default.
+
+- **[Menu] LabelStyle**: Classic (as before), Labels, Symbols, SymbolsOnly. **LabelRows**: 2, 3, 4. **LabelSpeed**: Speed, Relative, Both. Menu: Labels card, "Label style" and under it
+  "Label rows", "Speed shown". Only full labels; survivors, buoys, mines and decoys keep theirs, and so does everything a SensorViewLayout.ini lays out.
+- A label is: name (V/R/S/E), numbers, then State | Status. The state is a word. Status is a stack: DL, RC or Wire (IOG only without a link), the seeker by kind (SARH, Laser, ARH, IR, TV,
+  ARM, HOJ, ASH, PSH, WH), TRK once a missile's seeker has something, then Jammed, Spoofed, Target Lost, Link Lost, Wire Out, damage in red. Kinds that find the target the same way
+  share a symbol. ASH / PSH of a torpedo with both is what it does now (SeekerBase.ActiveMode).
+- Pinging puts the active sonar symbol in the place of the noise symbol; emission stands beside the noise. A lost track is "name ()". Failed, wrecked and destroyed: X name and the reason.
+  Unguided weapons: the name. A torpedo with no seeker says Cruise to the end. A stage or seeker this version does not know shows the game's own name for it.
+- Classic: unguided rockets, bombs and shells had a second row with the relative speed ("RTS: 22kts" under every Zuni of a salvo); now the name only, as in the new styles
+  (Layout.cs, [Layout:unguided]). A SensorViewLayout.ini can still add {relspeed}.
+- "Sea-skim" only for missiles whose sea-skim leg is at 100 m (328 ft) or lower; SS-N-3 / 3B, AS-2 / 2B, HY-3 and Ikara fly theirs at 985 to 13,200 ft and say "Cruise", in every style
+  (Scene.HighSkimLeg, Runner.PhaseText).
+- New: LabelStyle.cs, LabelSymbols.cs, LabelSymbolsData.cs (written by `tools/LabelViewer/export_symbols.js` from the viewer's page). TextGL draws and measures the symbols as letters.
+
+## 2026-12-22 (bug pass) — Sliders that let go, beams that gave heights away, and the rest of the evening's list
+
+Installed 2026-12-22 20:43, checked in the game on a hidden display except where it says "built only", not seen by the user yet. The list with causes and pictures: `qa-notes/CODE-READ-2026-12-22-evening.md` (its 2 and 3, land sites in Plastic and the SA-5 slab: fixed the night after, entry above).
+
+- **Fix: menu sliders and number boxes let go at the default value** (dragging stopped after one step, typing 85 gave 8). The reset arrow came and went before the slider and
+  took its place in Unity's control numbers; it is always asked for now. OptionsMenu.RowBody.
+- **Fix: the Menu size slider threw the menu between 50 % and 200 %.** The menu takes its new size when the mouse or the box is let go, and never grows wider than the screen; Enter
+  ends typing in any box. The menu's search shows "Search" / "Tracking" over the seeker switches it finds.
+- **Fix: flight distance on weapon labels** ("T45s D0.0nm") is the game's own count since the launch, no longer added up from the first frame the view drew the weapon. Guided bombs, which
+  the game does not count: straight from the release (seen 2026-12-23: a Walleye and a GBU-24, right to 0.1 nm).
+- **Fix: a colour of its own for the sonar seeker made torpedo cones vanish.** The cut at the sea goes by the kind of seeker, not by its colour. Scene.SeaSide.
+- **Fair: beams, cones, jammer and salvo lines start and end where a contact is drawn** (user: "fix all"). They ended at the real height, up to 28,000 ft above a symbol at the map's
+  5,000 ft, and gave it away. A followed contact's model stands at its real place: they end on the model; in
+  hybrid view at the real place, where the game shows its own model. Scene.LinkEnd, DrawnOff.
+- **Fix, Strict: your own missile's cone vanished on the way in** (at 5.5 nm for a target at 33,000 ft). Scene.InSeekerView.
+- **Fix, Fair: an enemy torpedo at the ship you follow showed its plan** (seeker-enable point, search pattern), and an enemy decoy torpedo pulsed as a decoy before it was identified
+  (that part built only: no enemy fired one in the test).
+- **Guidance lines "Selected"** is the selected or followed launcher's only. The rule of 2026-10-27 (every anti-air missile's while the game's Hide unidentified in 3D is off) is gone;
+  "All" shows them.
+- **Seeker cones "Search"** shows a wake homer's ring while it has no wake, "Tracking" once it is on one.
+- **Radar antennas on land sites** in the side colour (they stood nearly black). Cut-out parts up to 60 m wide are equipment, wider ones fences. Models, Cache.Lattice.
+- **Trails**: other sides' start over whenever the view mode changes (from Fair to Everything each aircraft kept a tall line from the map's 5,000 ft up to its real height). Runner.DropLooserMode.
+- **Bearing fans** name an identified weapon or unit as its label does, not by its file name (built only: no test mission has such a fan).
+- **Removed: Extend grid onto land** (user), with its opacity and colour: 10 ms a frame, 27 with the map open. [Display] TerrainGrid, [Menu] LandGridOpacity.
+- **Map**: the 3D models switch of the Sensor View menu no longer takes the map's models away; a tilted map that is closed and opened again has its waypoint handles in place at once; no
+  second line beside other sides' aircraft on the tilted map, and their trails end under them; no "5 nm" texts without range rings; Shift + middle drag moves the map in its own
+  window too.
+- PW-Mk1 Kola Strike mission (its own mod): three guns stood on the floor of the fjord, five of the twelve moored ships and all three submarines on land beside it (Oscar 168 ft up).
+  The generator read the ground 1 km too far east; it reads the game's own place now (`PWMk1/tools/game_dem.py` blend), 18 units moved.
+
+## 2026-12-22 (installations) — Land sites with their roads and runways; the cone over a whole base again
+
+Installed 2026-12-22 ~16:58, checked in the game on a hidden display (PW-Mk1 Kola Strike: SA-3, SA-2, air base, port), not seen by the user yet. Pictures and
+the measured widths: `qa-notes/installations-2026-12-22/`.
+
+- **Detailed land sites** — **[Models] LandSiteDetail** (default on; menu: Detailed land sites). Fixed land sites show their ground (roads, pads, aprons, runway
+  markings), fences, lattice radars and building textures from the game's own textures; buildings stay in the side colour. General rules, no unit or part names:
+  ground = a broad sheet, flat for its size, at the site's base height (Models.IsGroundPlate, was a check for "decal" in the material name); its picture = the
+  material's colour texture (Models.PictureOf). Off: as before. SkipLandGroundPlates only counts while it is off.
+- **Fix (regression): a cone over the whole installation.** An airbase's runway is one hit box as long as the base and several target points belong to it; the cone
+  ended as wide as that box (large PVO air base: 1,344 m radius, now 34 m). A hit box bigger than a part (60 m) now counts by its narrow side. Scene.HitBoxRadius.
+- Same bug, other ways in (from the code, not each seen in game): a weapon with an empty target point (bombs, short-range weapons) took the whole site; an anti-radiation
+  missile could take 5 % of the base as the radar's size (ground radar rule of 12-16); radar, CIWS and home-on-jam beams on a site always held the whole site. They now end on
+  the point aimed at, a radar beam without one on the target point nearest the radar. Scene.LandPoint / BeamEnd.
+- Draw log on: LogOutput.log lists each site's parts ("Site part") and the cone width at each target point ("Land aim").
+
 ## 2026-12-22 (simple menu) — The options menu is the simple menu from the menu editor
 
 Installed 2026-12-22, checked in the game on a hidden display (every tab photographed, switches counted on and off), not seen by the user yet. Notes 267.

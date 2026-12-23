@@ -16,6 +16,7 @@ internal static class MeshReader
     {
         internal Vector3[] Verts;
         internal int[] Tris;
+        internal Vector3[] Normals;   // the model's own, null when it has none or keeps them in a way not read here
     }
 
     private sealed class Pending
@@ -23,6 +24,8 @@ internal static class MeshReader
         internal byte[] Vb, Ib;
         internal bool VbDone, IbDone, Failed;
         internal int Stride, Offset, Count;
+        internal int NormalAt = -1;   // in the same buffer; -1: none
+        internal VertexAttributeFormat NormalFormat;
         internal IndexFormat Format;
         internal Mesh Mesh;
     }
@@ -54,6 +57,7 @@ internal static class MeshReader
                 all.AddRange(_t);
             }
             data = new Data { Verts = _v.ToArray(), Tris = all.ToArray() };
+            if (mesh.HasVertexAttribute(VertexAttribute.Normal)) data.Normals = mesh.normals;
             _v.Clear();
             _t.Clear();
             Keep(id, data);
@@ -101,6 +105,11 @@ internal static class MeshReader
                 Format = mesh.indexFormat,
                 Mesh = mesh,
             };
+            if (mesh.HasVertexAttribute(VertexAttribute.Normal) && mesh.GetVertexAttributeStream(VertexAttribute.Normal) == stream && mesh.GetVertexAttributeDimension(VertexAttribute.Normal) >= 3)
+            {
+                p.NormalAt = mesh.GetVertexAttributeOffset(VertexAttribute.Normal);
+                p.NormalFormat = mesh.GetVertexAttributeFormat(VertexAttribute.Normal);
+            }
             _pending[id] = p;
             GraphicsBuffer vb = mesh.GetVertexBuffer(stream);
             GraphicsBuffer ib = mesh.GetIndexBuffer();
@@ -159,9 +168,25 @@ internal static class MeshReader
                     tris.Add(idx);
                 }
             }
-            return new Data { Verts = verts, Tris = tris.ToArray() };
+            return new Data { Verts = verts, Tris = tris.ToArray(), Normals = NormalsOf(p) };
         }
         catch { return null; }
+    }
+
+    private static Vector3[] NormalsOf(Pending p)
+    {
+        int size = p.NormalFormat == VertexAttributeFormat.Float32 ? 4 : p.NormalFormat == VertexAttributeFormat.Float16 || p.NormalFormat == VertexAttributeFormat.SNorm16 ? 2 : p.NormalFormat == VertexAttributeFormat.SNorm8 ? 1 : 0;
+        if (p.NormalAt < 0 || size == 0) return null;
+        var n = new Vector3[p.Count];
+        for (int i = 0; i < p.Count; i++)
+        {
+            int o = i * p.Stride + p.NormalAt;
+            if (o + size * 3 > p.Vb.Length) return null;
+            float At(int k) => size == 4 ? System.BitConverter.ToSingle(p.Vb, o + k * 4) : size == 1 ? Mathf.Max(-1f, (sbyte)p.Vb[o + k] / 127f)
+                : p.NormalFormat == VertexAttributeFormat.Float16 ? Mathf.HalfToFloat(System.BitConverter.ToUInt16(p.Vb, o + k * 2)) : Mathf.Max(-1f, System.BitConverter.ToInt16(p.Vb, o + k * 2) / 32767f);
+            n[i] = new Vector3(At(0), At(1), At(2));
+        }
+        return n;
     }
 
     internal static void Forget()

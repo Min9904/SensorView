@@ -84,7 +84,7 @@ internal static class Arrays
     private static List<Face> FacesOf(ObjectBase owner, SensorSystem s)
     {
         string key = (owner._obp?._objectIniName ?? owner.ClassNameShort ?? "?") + "|" + s._systemName;
-        // a type whose shape gave no faces is looked at again a few times (it may have been at a low level of detail)
+        // a type whose shape gave no faces is looked at again a few times (a mod's model may come late)
         if (_faces.TryGetValue(key, out List<Face> cached)
             && (_fromShape.Contains(key) || !_retry.TryGetValue(key, out var rt) || rt.tries >= 4 || Time.frameCount - rt.frame < 900)) return cached;
         List<Face> faces = None;
@@ -123,7 +123,7 @@ internal static class Arrays
     {
         const float m = 67.200066f;
         var result = new List<Face>();
-        List<MeshFilter> filters = Models.FiltersOf(owner);
+        List<MeshFilter> filters = Models.DetailedOf(owner);   // (also when the game shows a simpler model far away)
         if (filters == null || filters.Count == 0) { note = "no model"; return result; }
         Matrix4x4 toUnit = owner.transform.worldToLocalMatrix;
         var pos = new List<Vector3>();      // metres, unit axes
@@ -132,7 +132,7 @@ internal static class Arrays
         foreach (MeshFilter mf in filters)
         {
             Mesh mesh = mf != null ? mf.sharedMesh : null;
-            if (mesh == null || !mf.gameObject.activeInHierarchy) continue;
+            if (mesh == null) continue;
             // locked meshes too: copied back from the graphics card (MeshReader) - a few frames
             if (!MeshReader.Get(mesh, out MeshReader.Data md)) { if (MeshReader.IsPending(mesh)) waiting++; continue; }
             readable++;

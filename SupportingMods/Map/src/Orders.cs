@@ -49,6 +49,58 @@ internal static class Orders
         return _course;
     }
 
+    private static readonly List<Vector3> _route = new List<Vector3>();
+    private static ObjectBase _routeOf;
+    private static float _routeAt;
+
+    /// <summary>
+    /// The way the game has worked out from the unit through its waypoints (UserRootNode.SimulatedRoute: the line of its own map, on the sea), here with a height at every point: from
+    /// one waypoint to the next as much higher or lower as it is further on. Worked out four times a second; the list is reused.
+    /// </summary>
+    internal static List<Vector3> Route(ObjectBase o, Vector3 from, List<Point> points)
+    {
+        List<GeoPosition> sea = o._userRoot?.SimulatedRoute;
+        if (ReferenceEquals(o, _routeOf) && Time.unscaledTime - _routeAt < 0.25f && _route.Count > 0)
+        {
+            // (the unit has moved on, the game's world may have too)
+            _route[0] = from;
+            return _route;
+        }
+        _routeOf = o;
+        _routeAt = Time.unscaledTime;
+        _route.Clear();
+        _route.Add(from);
+        if (sea != null) for (int i = 0; i < sea.Count; i++) _route.Add(Game.ToWorld(sea[i]));
+        if (_route.Count < points.Count + 1) { _route.Clear(); _route.Add(from); foreach (Point p in points) _route.Add(p.At); return _route; }
+        // each waypoint's place on the way: the nearest point of it, one after the other
+        int last = 0;
+        float height = from.y;
+        foreach (Point p in points)
+        {
+            int at = last;
+            float best = float.MaxValue;
+            for (int i = last + 1; i < _route.Count; i++)
+            {
+                float x = _route[i].x - p.At.x, z = _route[i].z - p.At.z, d = x * x + z * z;
+                if (d < best) { best = d; at = i; }
+            }
+            if (at == last) break;
+            float all = 0f, done = 0f;
+            for (int i = last + 1; i <= at; i++) all += Flat(_route[i - 1], _route[i]);
+            for (int i = last + 1; i <= at; i++)
+            {
+                done += Flat(_route[i - 1], _route[i]);
+                Vector3 v = _route[i];
+                v.y = Mathf.Lerp(height, p.At.y, all > 0f ? done / all : 1f);
+                _route[i] = v;
+            }
+            height = p.At.y;
+            last = at;
+        }
+        for (int i = last + 1; i < _route.Count; i++) { Vector3 v = _route[i]; v.y = height; _route[i] = v; }
+        return _route;
+    }
+
     /// <summary>How high one waypoint of its unit lies (world units), for its handle on the game's map.</summary>
     internal static float HeightOf(WaypointViewModel of)
     {
@@ -117,7 +169,7 @@ internal static class Orders
 
     private static readonly Attack _attack = new Attack();
 
-    /// <summary>How high the place lies that the game writes distance and time at, and the seeker's area; for its own flat ones (TacMap).</summary>
+    /// <summary>How high the place lies that the game writes distance and time at, and the seeker's area; for its own flat ones (Skin.Raise).</summary>
     internal static float NoteHeight { get; private set; }
     /// <summary>Marks has drawn the seeker's area in 3D: the game's flat one is not needed.</summary>
     internal static bool AreaDrawn;

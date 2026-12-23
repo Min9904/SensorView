@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace SensorViewMap;
 
-/// <summary>The game's own map and order code, as the two maps use it.</summary>
+/// <summary>The game's own map and order code, as the Sensor View maps use it.</summary>
 internal static class Game
 {
     internal static MainGameViewModel Main => Globals._mainGameViewModel;
@@ -21,25 +21,15 @@ internal static class Game
     /// <summary>A mission is running with its interface up. Not while its loading screen is up.</summary>
     internal static bool Ready => !Loading && Main != null && Main.gameObject.activeInHierarchy && Map != null && MainGameView.Instance != null && Globals._playerTaskforce != null;
 
+    internal static ObjectBase Selected => SensorView.SensorViewApi.Info?.Selected;
+
     private static readonly PropertyInfo _view = AccessTools.Property(typeof(MapInstance), "View");
 
-    /// <summary>The game's map control (null while its window is closed): some order states ask it for the palette.</summary>
-    internal static MapBase View
+    /// <summary>The control that shows a map (null while its window is closed): some order states ask it for the palette.</summary>
+    internal static MapBase ViewOf(SceneMapViewModel map)
     {
-        get
-        {
-            MapInstance i = Map?.DisplayMap?.Instance;
-            return i != null && _view != null ? _view.GetValue(i) as MapBase : null;
-        }
-    }
-
-    /// <summary>The game's own map entry for an object: null when your side does not have it on the map.</summary>
-    internal static MapUnitViewModel EntryOf(ObjectBase o)
-    {
-        if (o == null || Map?.MapKnownUnits == null) return null;
-        foreach (MapUnitViewModel m in Map.MapKnownUnits.AllUnits)
-            if (m?.Unit != null && m.Unit.BaseObject == o) return m;
-        return null;
+        MapInstance i = map?.DisplayMap?.Instance;
+        return i != null && _view != null ? _view.GetValue(i) as MapBase : null;
     }
 
     internal static IInteractionState State => Main?.StateManager?.CurrentState?.Value;
@@ -62,15 +52,14 @@ internal static class Game
     /// the mouse, then, if that state lets it through, with the sea at that place. So attacks, waypoints, formation orders and context
     /// menus are the game's, with its rules and keys (Shift, Ctrl, Alt).
     /// </summary>
-    internal static bool Mouse(RoutedEventArgs args, MapUnitViewModel unit, GeoPosition at)
+    internal static bool Mouse(SceneMapViewModel map, MapBase view, RoutedEventArgs args, MapUnitViewModel unit, GeoPosition at)
     {
         IInteractionState s = State;
-        if (s == null || Map == null) return false;
-        MapBase view = View;
+        if (s == null || map == null) return false;
         bool handled = false;
         if (unit != null && s.MouseAction(unit, args, at, view, ref handled) == HitTestResultBehavior.Stop) return true;
         handled = false;
-        s.MouseAction(Map.DisplayMap, args, at, view, ref handled);
+        s.MouseAction(map.DisplayMap, args, at, view, ref handled);
         return handled;
     }
 

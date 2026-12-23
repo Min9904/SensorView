@@ -11,7 +11,7 @@ namespace SensorView;
 /// 47; no model marks its radar). Once per type, rotor blades and propellers left out (by name, and on helicopters any part shaped like
 /// a blade - very long and very flat - since they reach past the nose). The shape comes from:
 /// - the vertices, when the game lets us read them (Mesh.isReadable);
-/// - else (locked models: imported without Read/Write, e.g. MiG-21bis, Su-24M, R-3R) a silhouette: the parts are drawn once into two
+/// - else (locked parts: imported without Read/Write; 108 of the 142 base aircraft have some) a silhouette: the parts are drawn once into two
 ///   small off-screen pictures, from the side and from above, between frames (Runner.LateUpdate -> Service), and read back - the
 ///   outline per column gives the same slices. That type uses the old rule until its picture has been read (a frame or so).
 /// Rules on those slices:
@@ -29,6 +29,7 @@ namespace SensorView;
 /// - aircraft with a weapons radar (target / weapon channels) and no RadarPosition exception: a part named radar / radome / dome, or a
 ///   big bulge under the front body (bombers, patrol aircraft, helicopters), before the nose rule (ShapeCore.RadarPlace);
 /// - built-in laser designators on a Dummy mount: <see cref="DesignatorPoint"/> (ShapeCore.Designator).
+/// All of it on the most detailed model, also when the game shows a simpler one far away (Models.DetailedOf).
 /// Nothing usable: the family average measured from the game's models (seeker per guidance kind, radar nose / belly); only a type with
 /// no family (top radome) or no model keeps the old rule (90 % of the way from tail to nose, 10 % of the height below the centre).
 /// LogOutput.log gets one line per type ("Radar point ..." / "Seeker point ...") and the nose profile.
@@ -44,7 +45,6 @@ internal static class Radome
 
     private static readonly Dictionary<string, Point> _byType = new Dictionary<string, Point>();
     private static int _version = -1;
-    private static readonly List<Vector3> _verts = new List<Vector3>();
     private static string _label = "Radar point";
     private static bool _again;
     private static readonly Dictionary<string, int> _emptyTries = new Dictionary<string, int>(), _retryAt = new Dictionary<string, int>();
@@ -88,12 +88,13 @@ internal static class Radome
         if (!_byType.TryGetValue(key, out Point p))
         {
             if (_queued.Contains(key)) return false;   // its silhouette is on the way
-            List<MeshFilter> filters = Models.FiltersOf(owner);
+            List<MeshFilter> filters = Models.DetailedOf(owner);
             if (filters == null || filters.Count == 0) return false;   // model not seen yet: try again later
             _label = weapon != null ? "Seeker point" : "Radar point";
-            bool locked = false;
-            try { p = Find(owner, filters, key, hint, out locked); }
+            bool locked = false, waiting = false;
+            try { p = Find(owner, filters, key, hint, out locked, out waiting); }
             catch (Exception e) { Plugin.LogOnce("radome-" + key, e); p = default; }
+            if (waiting) return false;
             if (locked)
             {
                 if (DrawLog.On) Plugin.Log.LogInfo($"{_label} {key}: locked model - queued for its silhouette");
@@ -149,7 +150,7 @@ internal static class Radome
     private static void Reset()
     {
         if (_version == Exceptions.Version) return;
-        _byType.Clear(); _queued.Clear(); _pending.Clear(); _designators.Clear(); _tails.Clear();
+        _byType.Clear(); _queued.Clear(); _pending.Clear(); _designators.Clear(); _tails.Clear(); _waiting.Clear();
         _version = Exceptions.Version;
     }
 
@@ -222,34 +223,75 @@ internal static class Radome
         return kept;
     }
 
-    private static Point Find(ObjectBase owner, List<MeshFilter> filters, string key, string hint, out bool locked)
+    private static readonly Dictionary<MeshFilter, MeshReader.Data> _read = new Dictionary<MeshFilter, MeshReader.Data>();
+
+    /// <summary>A type whose parts are still being copied back: since which frame, asked for last, and the parts that came already (MeshReader forgets its own
+    /// when many types load at once).</summary>
+    private sealed class Wait
+    {
+        internal int Since, Last;
+        internal readonly Dictionary<Mesh, MeshReader.Data> Got = new Dictionary<Mesh, MeshReader.Data>();
+    }
+
+    private static readonly Dictionary<string, Wait> _waiting = new Dictionary<string, Wait>();
+
+    /// <summary>
+    /// The points and triangles of a unit's parts, into _read. False while a locked part is still being copied back from the graphics card (MeshReader, a few frames):
+    /// ask again next frame and keep nothing. unread: solid parts that cannot be read at all, or did not come within 300 frames.
+    /// </summary>
+    private static bool Read(string key, List<MeshFilter> kept, List<MeshFilter> glass, out int unread)
+    {
+        _read.Clear();
+        int coming = 0, never = 0;
+        _waiting.TryGetValue(key, out Wait w);
+        void Take(MeshFilter mf, bool solid)
+        {
+            Mesh mesh = mf != null ? mf.sharedMesh : null;
+            if (mesh == null) return;
+            if (w != null && w.Got.TryGetValue(mesh, out MeshReader.Data d) || MeshReader.Get(mesh, out d)) _read[mf] = d;
+            else if (MeshReader.IsPending(mesh)) coming++;
+            else if (solid) never++;
+        }
+        foreach (MeshFilter mf in kept) Take(mf, true);
+        if (glass != null) foreach (MeshFilter mf in glass) Take(mf, false);
+        unread = never;
+        if (coming == 0) { _waiting.Remove(key); return true; }
+        int now = Time.frameCount;
+        if (w == null) _waiting[key] = w = new Wait { Since = now };
+        else if (now - w.Last > 30) w.Since = now;   // (not drawn in between)
+        w.Last = now;
+        foreach (var r in _read) w.Got[r.Key.sharedMesh] = r.Value;
+        if (now - w.Since < 300) return false;
+        unread += coming;
+        return true;
+    }
+
+    private static Point Find(ObjectBase owner, List<MeshFilter> filters, string key, string hint, out bool locked, out bool waiting)
     {
         locked = false;
         Transform t = owner.transform;
         Matrix4x4 toUnit = t.worldToLocalMatrix;
-        List<MeshFilter> kept = ShapeParts(owner, filters, out int parts, out int rotors);
+        List<MeshFilter> kept = ShapeParts(owner, filters, out int parts, out int rotors), glass = Models.DetailedGlassOf(owner);
+        waiting = !Read(key, kept, glass, out _);
+        if (waiting) return default;
         int readable = 0;
         var all = new List<Vector3>();
         Vector3 min = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue), max = -min;
         foreach (MeshFilter mf in kept)
         {
-            Mesh mesh = mf.sharedMesh;
-            if (!mesh.isReadable) continue;
+            if (!_read.TryGetValue(mf, out MeshReader.Data d)) continue;
             readable++;
-            _verts.Clear();
-            mesh.GetVertices(_verts);
             Matrix4x4 m = toUnit * mf.transform.localToWorldMatrix;
-            for (int i = 0; i < _verts.Count; i++)
+            for (int i = 0; i < d.Verts.Length; i++)
             {
-                Vector3 v = m.MultiplyPoint3x4(_verts[i]);
+                Vector3 v = m.MultiplyPoint3x4(d.Verts[i]);
                 all.Add(v);
                 min = Vector3.Min(min, v);
                 max = Vector3.Max(max, v);
             }
         }
-        _verts.Clear();
         string rotorNote = rotors > 0 ? $", {rotors} rotor / blade parts left out" : "";
-        // a model with locked parts: take its shape from a silhouette instead (partly readable ones too - the locked parts are missing)
+        // a model with parts that cannot be read: take its shape from a silhouette instead (partly readable ones too - those parts are missing)
         if (kept.Count > 0 && readable < kept.Count)
         {
             locked = true;
@@ -262,7 +304,7 @@ internal static class Radome
         string src = $"readable parts {readable}/{parts}{rotorNote}";
         // to-do 125: the new shape rules first (ShapeCore); exceptions (hint) still win for aircraft
         WeaponBase weapon = owner as WeaponBase;
-        ShapeModel sm = Model(kept, Models.GlassOf(owner), toUnit);
+        ShapeModel sm = Model(kept, glass, toUnit);
         if (sm != null && weapon != null)
         {
             ShapePick sp = sm.Seeker();
@@ -275,6 +317,9 @@ internal static class Radome
             if (rp.Ok) return Pick(rp, sm, mpu, t, key, src);
             Plugin.Log.LogInfo($"{_label} {key}: {rp.Rule}");
         }
+        // the nose and bulge rules go by slices. A model with locked parts keeps its drawn outline for them (Service), as before: it is whole in every slice, while
+        // corner points alone leave slices with only the underside in them (F-4D: antenna 0.4 m too low, a third of the size)
+        if (kept.Exists(mf => !mf.sharedMesh.isReadable)) { locked = true; return default; }
         if (hint == "chin" || hint == "belly" || hint == "top")
         {
             BulgeOutline(all, min, max, length, hint == "top", true, out float[] ext, out bool[] has, out float step);
@@ -302,14 +347,11 @@ internal static class Radome
         var pts = new List<Vector3>();
         foreach (MeshFilter mf in kept)
         {
-            Mesh mesh = mf.sharedMesh;
-            if (mesh == null || !mesh.isReadable) continue;
+            if (!_read.TryGetValue(mf, out MeshReader.Data d)) continue;
             Matrix4x4 m = toUnit * mf.transform.localToWorldMatrix;
-            _verts.Clear();
-            mesh.GetVertices(_verts);
             pts.Clear();
-            for (int i = 0; i < _verts.Count; i++) pts.Add(m.MultiplyPoint3x4(_verts[i]));
-            int[] tri = mesh.triangles;
+            for (int i = 0; i < d.Verts.Length; i++) pts.Add(m.MultiplyPoint3x4(d.Verts[i]));
+            int[] tri = d.Tris;
             for (int k = 0; k + 2 < tri.Length; k += 3)
             {
                 Vector3 a = pts[tri[k]], b = pts[tri[k + 1]], c = pts[tri[k + 2]];
@@ -321,7 +363,6 @@ internal static class Radome
                 Cross(c, a, sc != sa, ant.z, ref yLo, ref yHi, ref xLo, ref xHi);
             }
         }
-        _verts.Clear();
         if (yHi < yLo) return false;   // nothing crosses there
         radius = Mathf.Min(Mathf.Min(ant.y - yLo, yHi - ant.y), Mathf.Min(ant.x - xLo, xHi - ant.x));
         return radius > 0f;   // the antenna lies outside the section: keep the slice's answer
@@ -498,20 +539,16 @@ internal static class Radome
         var sm = new ShapeModel();
         void Add(MeshFilter mf, bool isGlass)
         {
-            Mesh mesh = mf != null ? mf.sharedMesh : null;
-            if (mesh == null || !mesh.isReadable) return;
+            if (mf == null || !_read.TryGetValue(mf, out MeshReader.Data d)) return;
             // the part's object name and its mesh's name: either can carry the hint (tramwindow, MINIGLASS, _irst ...)
-            var p = new ShapePart { Name = mf.name + "|" + mesh.name, Glass = isGlass };
-            _verts.Clear();
-            mesh.GetVertices(_verts);
+            var p = new ShapePart { Name = mf.name + "|" + mf.sharedMesh.name, Glass = isGlass };
             Matrix4x4 m = toUnit * mf.transform.localToWorldMatrix;
-            for (int i = 0; i < _verts.Count; i++) { Vector3 v = m.MultiplyPoint3x4(_verts[i]); p.X.Add(v.x); p.Y.Add(v.y); p.Z.Add(v.z); }
-            p.Tri.AddRange(mesh.triangles);
+            for (int i = 0; i < d.Verts.Length; i++) { Vector3 v = m.MultiplyPoint3x4(d.Verts[i]); p.X.Add(v.x); p.Y.Add(v.y); p.Z.Add(v.z); }
+            p.Tri.AddRange(d.Tris);
             sm.Parts.Add(p);
         }
         foreach (MeshFilter mf in kept) Add(mf, false);
         if (glass != null) foreach (MeshFilter mf in glass) Add(mf, true);
-        _verts.Clear();
         return sm.Prepare() ? sm : null;
     }
 
@@ -561,11 +598,11 @@ internal static class Radome
     }
 
     /// <summary>No rule was clear-cut: the family average on the model's box (locked models too). Old rule only without a family or a box.</summary>
-    private static Point FamilyFallback(ObjectBase owner, string key, string hint, string family = null)
+    private static Point FamilyFallback(ObjectBase owner, string key, string hint, string family = null, bool quiet = false)
     {
         family ??= FamilyFor(owner, hint);
         if (family == null || owner == null) return default;
-        List<MeshFilter> filters = Models.FiltersOf(owner);
+        List<MeshFilter> filters = Models.DetailedOf(owner);
         if (filters == null || filters.Count == 0) return default;
         Transform t = owner.transform;
         Matrix4x4 toUnit = t.worldToLocalMatrix;
@@ -580,7 +617,7 @@ internal static class Radome
         float y = Mathf.Clamp(0.5f * (min.y + max.y) + height * h, min.y + 0.05f * h, max.y - 0.05f * h);
         var p = new Point { Ok = true, Local = new Vector3(0.5f * (min.x + max.x), y, max.z - share * length), Radius = radius * length * t.lossyScale.z };
         float mpu = Runner.MetersPerUnit * t.lossyScale.z;
-        Plugin.Log.LogInfo($"{_label} {key}: family average ({family}) - {share * 100f:F0} % of {length * mpu:F1} m behind the tip, start radius {radius * length * mpu:F2} m");
+        if (!quiet) Plugin.Log.LogInfo($"{_label} {key}: family average ({family}) - {share * 100f:F0} % of {length * mpu:F1} m behind the tip, start radius {radius * length * mpu:F2} m");
         return p;
     }
 
@@ -598,14 +635,19 @@ internal static class Radome
         string key = (owner.ClassNameShort ?? owner.name) + "|designator";
         if (!_designators.TryGetValue(key, out Point p))
         {
-            List<MeshFilter> filters = Models.FiltersOf(owner);
+            List<MeshFilter> filters = Models.DetailedOf(owner);
             if (filters == null || filters.Count == 0) return false;   // model not seen yet
             string label = _label;
             _label = "Designator point";
-            try { p = FindDesignator(owner, filters, key); }
+            bool waiting = false;
+            try
+            {
+                p = FindDesignator(owner, filters, key, out waiting);
+                if (waiting) p = FamilyFallback(owner, key, "chin", "designator chin", quiet: true);   // (for these few frames, not kept)
+            }
             catch (Exception e) { Plugin.LogOnce("radome-des-" + key, e); p = default; }
             _label = label;
-            _designators[key] = p;
+            if (!waiting) _designators[key] = p;
         }
         if (!p.Ok) return false;
         world = owner.transform.TransformPoint(p.Local);
@@ -613,16 +655,16 @@ internal static class Radome
         return true;
     }
 
-    private static Point FindDesignator(ObjectBase owner, List<MeshFilter> filters, string key)
+    private static Point FindDesignator(ObjectBase owner, List<MeshFilter> filters, string key, out bool waiting)
     {
         Transform t = owner.transform;
         Matrix4x4 toUnit = t.worldToLocalMatrix;
-        List<MeshFilter> kept = ShapeParts(owner, filters, out int parts, out _);
-        bool locked = false;
-        foreach (MeshFilter mf in kept) if (!mf.sharedMesh.isReadable) locked = true;
-        ShapeModel sm = locked ? null : Model(kept, Models.GlassOf(owner), toUnit);
+        List<MeshFilter> kept = ShapeParts(owner, filters, out int parts, out _), glass = Models.DetailedGlassOf(owner);
+        waiting = !Read(key, kept, glass, out int unread);
+        if (waiting) return default;
+        ShapeModel sm = unread > 0 ? null : Model(kept, glass, toUnit);
         if (sm == null)
-            return FamilyFallback(owner, key + (locked ? " (locked model)" : " (no body)"), "chin", "designator chin");
+            return FamilyFallback(owner, key + (unread > 0 ? " (locked model)" : " (no body)"), "chin", "designator chin");
         ShapePick d = sm.Designator(WeaponsRadar(owner));
         if (!d.Ok) d = sm.Family(d.Place == "nose" ? "designator nose" : "designator chin");
         return Pick(d, sm, Runner.MetersPerUnit * t.lossyScale.z, t, key, $"{parts} parts");
@@ -664,14 +706,15 @@ internal static class Radome
         string key = (owner.ClassNameShort ?? owner.name) + "|tail";
         if (!_tails.TryGetValue(key, out Point p))
         {
-            List<MeshFilter> filters = Models.FiltersOf(owner);
+            List<MeshFilter> filters = Models.DetailedOf(owner);
             if (filters == null || filters.Count == 0) return false;   // model not seen yet
             string label = _label;
             _label = "Tail radar point";
-            try { p = FindTail(owner, filters, key); }
+            bool waiting = false;
+            try { p = FindTail(owner, filters, key, out waiting); }
             catch (Exception e) { Plugin.LogOnce("radome-tail-" + key, e); p = default; }
             _label = label;
-            _tails[key] = p;
+            if (!waiting) _tails[key] = p;
         }
         if (p.Ok)
         {
@@ -686,14 +729,15 @@ internal static class Radome
         return true;
     }
 
-    private static Point FindTail(ObjectBase owner, List<MeshFilter> filters, string key)
+    private static Point FindTail(ObjectBase owner, List<MeshFilter> filters, string key, out bool waiting)
     {
         Transform t = owner.transform;
         Matrix4x4 toUnit = t.worldToLocalMatrix;
-        List<MeshFilter> kept = ShapeParts(owner, filters, out int parts, out _);
-        foreach (MeshFilter mf in kept)
-            if (!mf.sharedMesh.isReadable) { Plugin.Log.LogInfo($"{_label} {key}: locked model - the game's position or the rear end"); return default; }
-        ShapeModel sm = Model(kept, Models.GlassOf(owner), toUnit);
+        List<MeshFilter> kept = ShapeParts(owner, filters, out int parts, out _), glass = Models.DetailedGlassOf(owner);
+        waiting = !Read(key, kept, glass, out int unread);
+        if (waiting) return default;
+        if (unread > 0) { Plugin.Log.LogInfo($"{_label} {key}: locked model - the game's position or the rear end"); return default; }
+        ShapeModel sm = Model(kept, glass, toUnit);
         if (sm == null) { Plugin.Log.LogInfo($"{_label} {key}: no body - the game's position or the rear end"); return default; }
         ShapePick tp = sm.Tail();
         if (!tp.Ok) { Plugin.Log.LogInfo($"{_label} {key}: {tp.Rule} - the game's position or the rear end"); return default; }
@@ -815,7 +859,7 @@ internal static class Radome
         Point fail = default;
         Transform t = owner.transform;
         Matrix4x4 toUnit = t.worldToLocalMatrix;
-        List<MeshFilter> filters = Models.FiltersOf(owner);
+        List<MeshFilter> filters = Models.DetailedOf(owner);
         if (filters == null || filters.Count == 0) { Plugin.Log.LogInfo($"{_label} {key}: silhouette - no model parts, old rule"); return fail; }
         List<MeshFilter> kept = ShapeParts(owner, filters, out int parts, out int rotors);
         if (kept.Count == 0) { Plugin.Log.LogInfo($"{_label} {key}: silhouette - no shape parts left ({parts}), old rule"); return fail; }

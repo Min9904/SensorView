@@ -342,7 +342,10 @@ Without a compile-time reference, a mod can still set exceptions and rules throu
 | 6 | 2026-11-05: "cables" split - cables.towed / .vds / .dipping / .mad / .decoys can be taken over alone; capability "cablekinds" |
 | 7 | 2026-11-09: OfferColourPreset - palettes from addons in General / Colour presets; capability "colourpresets" (example: examples/ColourBlindPalette) |
 | 8 | 2026-11-09: GuidanceColour, Notching, SeekerLook, LossCause, ChaffState (module answers); ReportProblem / ClearProblems / TrustEngagePatch; mod support moved to addons (SensorViewAddons/) |
-| — | 2026-11-09: SensorViewInfo.HasExtendedGuidance deprecated in 8, removed in 10 (use the ExtendedGuidance addon) |
+| 9 | 2026-12-22: camera views (below) |
+| 10 | 2026-12-23: layers, painted ground, a camera view's own symbol size, label style, names and rows, menu buttons (below) |
+| 11 | 2026-12-23: GuidanceSymbol - an addon's own label symbol for a guidance state (below); SensorViewCameraView.GroupWeaponLabels = false: with EveryLabel each missile and torpedo has its own label, GroupWeaponsWithinNm: how close the next one of a group has to be |
+| — | 2026-11-09: SensorViewInfo.HasExtendedGuidance deprecated in 8 (use the ExtendedGuidance addon); still there in 10 |
 
 ## API 9 (2026-12-22): Sensor View in your own camera
 
@@ -363,3 +366,24 @@ MiniaturePixels / WeaponMiniaturePixels. EveryLabel: every contact keeps its sym
 where it is crowded (WholeLabels: whole ones where there is room). PickAll / Select: what is under a pixel (symbols, then labels), and
 selecting it as a click does. LengthOf(o): a model's length in world units. PixelAt(i): where an object is in the picture. `CurrentLook().Fine()`: colours at the squares' corners (no squares on a fine grid);
 `ground.Under`: rougher ground drawn first, for what the fine one does not cover yet. Example: SupportingMods/Map/src.
+
+## API 10 (2026-12-23): layers, painted ground, a map's own signs
+
+- **Layers** (`SensorViewLayers`, flags): Terrain, SeaGrid, Models, Symbols, Labels, Trails, Beams, SeekerCones, GuidanceLines, WeaponEffects, Decoys, Underwater. `SensorViewCameraView.Layers` is what a
+  camera view shows; the user's switches for the view in the world (options menu, Layers) do not reach it. `SensorViewApi.Layers`: those of the picture being drawn - a module that draws a feature in
+  Sensor View's place leaves it out when its layer is off. Test: Has("layers").
+- **Camera views** (Has("viewlabels")): `SymbolPixels` / `StrokePixels` (symbols of a constant size with lines of that thickness; 0 = as in the view in the world), `LabelStyle` (Classic, Labels, Symbols,
+  SymbolsOnly; whole labels are then complete whatever the user leaves out in the world), `NameOf` (what a unit is called), `Head` / `Foot` (rows above / below whole labels), `Hidden` (objects to leave
+  out), `GroupOf` (units whose overlapping symbols become one with a count; `StandsFor(o)`: how many it stands for, 0 = it lies under another), `BearingFans` / `DropLines` = false (your map has its own).
+- **Painted ground** (Has("paintedground")): `SensorViewGround.Paint(look, source, corner, size, texelsWide, texelsHigh, cells)` on any thread, `Show(built)` once on the main one. The source is a height map
+  with its points where they are (`Source`: Heights, Width, Height, First, Step, and Colours for land in colours of your own; rows from south to north); ask for as many texels as the area takes pixels. `CurrentLook().For(land, landLines, seaLines)`:
+  darker land, which contour lines.
+- **Menu rows** (Has("buttons")): `settings.Button(key, label, text, press, help)`; `settings.When(shown)` for the row declared last. `SensorViewApi.OpenMenu(tab, block)`.
+
+Example: SupportingMods/Map/src (Picture.cs, Land.cs, Rows.cs).
+
+## API 11 (2026-12-23): a label symbol of your own
+
+`GuidanceSymbol(weapon, state)` in a module: a symbol for the text its `GuidanceState` gave, shown in the label styles Symbols and Symbols only (the others keep the word). It says how the weapon is guided on its way; what
+Sensor View knows of the seeker stands after it. Return null for the word, else always the same text: an outline in pixels, 16 wide and 13 high, from the top left. `S1.5:x y x y ...` = a line of that width,
+`F:x y ...` = a filled area; `/` between parts, `;` between shapes. Up to 64 symbols from all addons together. Example: SupportingMods/Satellite/src/Addon.cs.

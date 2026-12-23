@@ -65,7 +65,7 @@ internal static class TerrainMath
     /// Shaded); stepped = snapped to its band. shadow: 0 lit .. 1 in full shadow (Shadow).
     /// </summary>
     internal static Color Colour(Vector3 w, Vector3 n, bool stepped, bool topographic, float hill, float relief, Vector3 sun, float shadow,
-                                 Color background, float metersPerUnit)
+                                 Color background, float metersPerUnit, bool fade = true)
     {
         float hM = w.y * metersPerUnit;
         bool land = w.y > 0f;
@@ -84,7 +84,7 @@ internal static class TerrainMath
         float k = 1f + (shade - 1f) * (land ? hill : hill * 0.5f);
         if (shadow > 0f) k *= Mathf.Lerp(1f, land ? 0.5f : 0.7f, shadow);
         c *= Mathf.Clamp(k, 0.12f, 1.7f);
-        if (!land) c = Color.Lerp(c, background, Mathf.Clamp01((-hM - 2500f) / 3500f));
+        if (!land && fade) c = Color.Lerp(c, background, Mathf.Clamp01((-hM - 2500f) / 3500f));   // (into the background with depth)
         c.a = 1f;
         return c;
     }

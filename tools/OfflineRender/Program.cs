@@ -19,6 +19,9 @@ internal interface IView : ILookSink
     Vector3 CamPos { get; }
     /// <summary>World size of 'pixels' at point p (icon px x world-per-pixel x depth, as Sensor View sizes symbols).</summary>
     float Px(Vector3 p, float pixels);
+    Vector3 CamFwd { get; }
+    /// <summary>World units of a pixel at depth 1.</summary>
+    float PxPerDepth { get; }
 }
 
 /// <summary>A view that also takes triangles with a colour per corner (raster and 3D viewer).</summary>
@@ -54,6 +57,8 @@ internal sealed class Raster : IFillView
     public Vector3 Right => _r;
     public Vector3 Up => _u;
     public Vector3 CamPos => _cam;
+    public Vector3 CamFwd => _f;
+    public float PxPerDepth => 1f / _focal;
 
     /// <summary>World size of 'pixels' at point p (as Sensor View sizes symbols: icon px x world-per-pixel x depth).</summary>
     public float Px(Vector3 p, float pixels) => pixels * Mathf.Max(0.01f, Vector3.Dot(p - _cam, _f)) / _focal;
@@ -211,6 +216,7 @@ internal static class Program
         ["contacts"] = Contacts,
         ["rings"] = Rings,
         ["wake"] = WakeScene,
+        ["wake-real"] = WakeReal,
         ["dashed"] = DashedScene,
         ["trails"] = TrailsScene,
         ["blasts"] = Blasts,
@@ -341,10 +347,6 @@ internal static class Program
         Ship(r, ship, 130f, Own);
         Color col = Countermeasure;
         r.Line(ship + U(-65, 0, 0), decoy, Looks.A(col, 0.55f), Looks.A(col, 0.55f));
-        float h = r.Px(decoy, 18f);
-        Vector3 trail = (ship + U(-65, 0, 0) - decoy).normalized;   // back up the cable
-        Looks.TowedDecoyMark(r, decoy, trail, h, col);
-        Looks.WashCone(r, decoy, -trail, 99, r.Right, r.Up, h, col, t);
     }
 
     /// <summary>
@@ -697,6 +699,31 @@ internal static class Program
     }
 
     /// <summary>A ship's wake through 30 bubbles along a gentle turn, ageing; a wake-homing torpedo's swing lines on it (frames 3, 4). Frames: behind, beside, above, low.</summary>
+    /// <summary>True to the game for a frigate at 30 kts: a bubble every 309 m, 813 s of them (6.8 nm), as strong as 1160 s of life leave them.</summary>
+    static void Way(List<Vector3> pos, List<float> life)
+    {
+        Vector3 p = Vector3.zero; float yaw = 180f;
+        pos.Add(p); life.Add(1f);
+        for (int i = 1; i <= 40; i++)
+        {
+            yaw += i > 6 && i < 17 ? 7f : i > 24 && i < 32 ? -6f : 0f;
+            p += new Vector3(Mathf.Cos(yaw * Mathf.Deg2Rad), 0f, Mathf.Sin(yaw * Mathf.Deg2Rad)) * (309f / MPU);
+            pos.Add(p); life.Add(1f - i * 20f / 1160f);
+        }
+    }
+
+    static void WakeReal(IView r, int f, float t)
+    {
+        var pos = new List<Vector3>(); var life = new List<float>();
+        Way(pos, life);
+        Vector3[] cams = { U(700, 260, -500), U(1500, 1300, -2600), U(-1500, 9000, -1500), U(-9000, 5200, -9500) };
+        Vector3[] looks = { U(-300, 0, 0), U(-1300, 0, 0), U(-4500, 0, -1600), U(-4500, 0, -1600) };
+        r.Camera(f, cams[f], looks[f], 45f);
+        SeaGrid(r, U(-4500, 0, -1600), 200f, 1852f / MPU / 2f);
+        Ship(r, U(65, 0, 0), 130f, COwn);
+        Looks.Wake(r, pos, COwn, r.CamPos, Fwd(r), r.Right, r.Up, Wpp(r), 1f, float.MaxValue);
+    }
+
     static void WakeScene(IView r, int f, float t)
     {
         var pos = new List<Vector3>(); var life = new List<float>();
@@ -712,7 +739,7 @@ internal static class Program
         r.Camera(f, cams[f], mid, 45f);
         SeaGrid(r, mid, 20f, 2f);
         Ship(r, Vector3.zero + U(65, 0, 0), 130f, COwn);
-        Looks.Wake(r, pos, life, new Vector3(1, 0, 0), 15f / MPU, f >= 2, 120f / MPU, CWake, CSonar, r.CamPos, float.MaxValue);
+        Looks.Wake(r, pos, COwn, r.CamPos, Fwd(r), r.Right, r.Up, Wpp(r), 1f, float.MaxValue);
     }
 
     /// <summary>
@@ -784,7 +811,7 @@ internal static class Program
         }
     }
 
-    /// <summary>Cavitation stand-in (Looks.CavitationPlume) behind two propellers, and a MOSS decoy's pulse (Looks.Pulse); frames = four moments.</summary>
+    /// <summary>Cavitation stand-in (Looks.CavitationPlume) behind two propellers; a MOSS decoy's symbol; frames = four moments.</summary>
     static void Cavitation(IView r, int f, float t)
     {
         r.Camera(f, U(-90, 25, -60), U(-60, -5, 0), 45f);
@@ -798,7 +825,6 @@ internal static class Program
         Looks.CavitationPlume(r, U(-62, -5, -4), pr, aft, side, lift, 1234 + 7919, r.Right, r.Up, bc, t);
         Vector3 moss = U(-40, -30, 40);
         float h = r.Px(moss, Icon);
-        Looks.Pulse(r, moss, r.Right, r.Up, h, Looks.A(COwn, 1f), 0.3f, t);
         Looks.NtdsSymbol(r, moss, r.Right, r.Up, h, Looks.A(COwn, SymbolLineOpacity), COwn, Ntds.Get("Allied.Torpedo"), 'T', false, Vector3.zero, false);
     }
 
@@ -825,7 +851,7 @@ internal static class Program
         }
     }
 
-    /// <summary>Tow ends (Looks.ArrayMark / VdsMark / DippingMark / MadMark): a ship with a towed array and a VDS, a helicopter's dipping sonar, a P-3's MAD bird. Frames from four sides.</summary>
+    /// <summary>Tow wires (the models at their ends are the game's) and Looks.MadMark: a ship with a towed array and a VDS, a helicopter's dipping sonar, a P-3's MAD bird. Frames from four sides.</summary>
     static void Tows(IView r, int f, float t)
     {
         Vector3[] cams = { U(-500, 150, -500), U(300, 100, -500), U(-200, 600, -50), U(-700, -20, 100) };
@@ -848,9 +874,9 @@ internal static class Program
             Vector3 nrm = Vector3.Cross(fwd, tt).normalized;
             mark(end, tt, nrm, Mathf.Max(r.Px(end, Icon), 0.1f));
         }
-        Cable(U(-65, 0, 3), U(-500, -60, 40), CSonar, (e, tt, n, h) => Looks.ArrayMark(r, e, tt, n, h, CSonar));
-        Cable(U(-65, 0, -3), U(-300, -40, -30), CSonar, (e, tt, n, h) => Looks.VdsMark(r, e, (e - U(-65, 0, -3)).normalized, h, CSonar));
-        Cable(U(-150, 60, 200), U(-150, -50, 200), CSonar, (e, tt, n, h) => Looks.DippingMark(r, e, tt, n, h, CSonar));
+        Cable(U(-65, 0, 3), U(-500, -60, 40), CSonar, (e, tt, n, h) => { });
+        Cable(U(-65, 0, -3), U(-300, -40, -30), CSonar, (e, tt, n, h) => { });
+        Cable(U(-150, 60, 200), U(-150, -50, 200), CSonar, (e, tt, n, h) => { });
         Color mad = Hex("FF9F1A");
         Cable(U(-100, 150, -200), U(-160, 140, -200), mad, (e, tt, n, h) => Looks.MadMark(r, e, tt, n, Mathf.Max(r.Px(e, Icon), 0.075f), mad));
     }

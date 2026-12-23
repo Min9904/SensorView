@@ -81,6 +81,22 @@ internal static class Truth
         return v;
     }
 
+    /// <summary>The symbol an addon gives for the guidance state it answered (API 11); '\0': none, the word stands there.</summary>
+    internal static char GuidanceSymbol(WeaponBase w, string state)
+    {
+        foreach (Extensions.Entry e in Extensions.All)
+        {
+            if (!e.WantsSymbol || !e.Runs) continue;
+            long t0 = Stopwatch.GetTimestamp();
+            string outline = null;
+            try { outline = e.Module.GuidanceSymbol(w, state); }
+            catch (Exception ex) { Extensions.FailEntry(e, ex); }
+            e.Ticks += Stopwatch.GetTimestamp() - t0;
+            if (outline != null) return LabelSymbols.Own(outline);
+        }
+        return '\0';
+    }
+
     /// <summary>
     /// The seeker is not tracking now (coasting, memory, reacquiring, lost): a provider's answer, else the guidance state's own
     /// "what / why" form (EgStatus.NotTracking). False when nothing says so.

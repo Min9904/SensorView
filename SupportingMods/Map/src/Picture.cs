@@ -6,16 +6,15 @@ using UnityEngine;
 
 namespace SensorViewMap;
 
-/// <summary>Sensor View's map picture from a camera of its own: the ground, the camera and the textures. MapWindow and TacMap each have one.</summary>
+/// <summary>Sensor View's picture for one map (Skin), from a camera of its own: the ground, the camera and the textures.</summary>
 internal sealed class Picture
 {
     private const float Far = 1000000f / Game.MetresPerUnit;   // how far off the camera stands (no perspective, so only marks' sizes care)
 
     internal readonly SensorViewCameraView View;
-    private readonly Land _land = new Land();
-    private static readonly Land _wide = new Land(384);       // shared: rough ground 800 nm round, for what the fine one has not got yet
-    private const float WideNm = 800f;
-    internal const float FlattestTilt = 10f, TurnPerPixel = 0.5f, TiltPerPixel = 0.35f;
+    private readonly Land _land = new Land(), _wide = new Land();   // (the second: rougher ground 800 nm round, for what the fine one has not got yet)
+    private const float WideNm = 800f, WideTexels = 1536f;
+    internal const float TurnPerPixel = 0.5f, TiltPerPixel = 0.35f;
     private readonly string _name;
     private RenderTexture _rt;                                 // drawn with 4 samples a pixel; Shown is what the interface shows
 
@@ -24,20 +23,50 @@ internal sealed class Picture
     // what it looks at
     internal GeoPosition Centre;
     internal float Range = 1000f;                              // world units from bottom to top
-    internal float Tilt = 90f;                                 // 90 = straight down
+    internal float Tilt = 90f;                                 // 90 = straight down, 0 = level, below 0 = from under the sea, looking up
+    internal float Lift;                                       // the pivot's height over the sea (world units; below 0 = under it)
     internal float Yaw;                                        // from true north, clockwise
 
     internal Picture(string name)
     {
         _name = name;
         _sizeOf = SizeOf;
-        View = new SensorViewCameraView { Terrain = false, Ground = _land.Ground, FlatContacts = true, Routes = false };
+        // (the game's own map draws the bearing fans, Marks the lines to the sea: not a second one over each)
+        View = new SensorViewCameraView { Terrain = false, Ground = _land.Ground, FlatContacts = true, Routes = false, BearingFans = false, DropLines = false, EveryLabel = true };
         View.AfterWorld = cam => Marks.Draw(this, cam);
+        View.NameOf = NameOf;
+        View.Head = Head;
+        View.Hidden = Chart.Hidden;
         SensorViewApi.AddCameraView(View);
     }
 
-    /// <summary>What Marks adds: the contacts' ellipses and the selected unit's course (not where the game's own map draws them).</summary>
-    internal bool Ellipses = true, Courses = true;
+    /// <summary>A leader's symbol that stands for several of its formation has the formation's name on its label (others that do, further back in a long one, their own: not the same name twice);
+    /// on a whole label the formation's stands over the unit's own.</summary>
+    private string NameOf(ObjectBase o)
+    {
+        bool whole = View.WholeLabels || o == Hover || o == Game.Selected;
+        return !whole && o.IsFormationLeader && View.StandsFor(o) > 1 && Chart.FormationName(o) is string all ? all : Chart.NameOf(o, whole);
+    }
+
+    private string Head(ObjectBase o)
+    {
+        string own = Rows.ChartText.Value ? Chart.Head(o) : null, all = View.StandsFor(o) > 1 ? Chart.FormationName(o) : null;
+        return all == null ? own : own == null ? all : all + "\n" + own;
+    }
+
+    /// <summary>For good: its window is gone.</summary>
+    internal void Close()
+    {
+        View.Active = false;
+        SensorViewApi.RemoveCameraView(View);
+        Forget();
+        Release();
+        if (View.Camera != null) UnityEngine.Object.Destroy(View.Camera.gameObject);
+        View.Camera = null;
+    }
+
+    /// <summary>The unit under the mouse: brackets round it.</summary>
+    internal ObjectBase Hover;
 
     /// <summary>The mouse is turning the map now.</summary>
     internal bool Turning;
@@ -45,22 +74,22 @@ internal sealed class Picture
     // how strongly the dot in the middle shows: while the map is moved by hand, and for a moment after
     internal float Moved => Mathf.Clamp01(1f - (Time.unscaledTime - _movedAt - 0.4f) / 0.4f);
     private float _movedAt = -10f;
-    private (GeoPosition centre, float range, float tilt, float yaw) _was;
+    private (GeoPosition centre, float range, float tilt, float yaw, float lift) _was;
 
     private void Watch()
     {
         // (a map that follows a unit moves by itself: that does not count, only with a mouse button down)
         bool held = Input.GetMouseButton(0) || Input.GetMouseButton(1) || Input.GetMouseButton(2);
-        bool moved = Turning || Mathf.Abs(Tilt - _was.tilt) > 0.02f || Mathf.Abs(Mathf.DeltaAngle(Yaw, _was.yaw)) > 0.05f || Mathf.Abs(Range - _was.range) > Range * 0.001f
+        bool moved = Turning || Mathf.Abs(Tilt - _was.tilt) > 0.02f || Mathf.Abs(Mathf.DeltaAngle(Yaw, _was.yaw)) > 0.05f || Mathf.Abs(Range - _was.range) > Range * 0.001f || Mathf.Abs(Lift - _was.lift) > 1e-4f
             || held && (Game.ToWorld(Centre) - Game.ToWorld(_was.centre)).magnitude > Range / Mathf.Max(1, Height) * 0.5f;
         if (moved && _was.range > 0f) _movedAt = Time.unscaledTime;
-        _was = (Centre, Range, Tilt, Yaw);
+        _was = (Centre, Range, Tilt, Yaw, Lift);
     }
 
     internal bool Ready => _rt != null && View.Camera != null;
     internal int Width => _rt != null ? _rt.width : 0;
     internal int Height => _rt != null ? _rt.height : 0;
-    internal string LandNote => _land.Last;
+    internal string LandNote => _land.Last + " | wide: " + _wide.Last;
 
     /// <summary>Makes the textures fit; true when they are new (Shown is another one).</summary>
     internal bool Fit(int w, int h)
@@ -102,19 +131,41 @@ internal sealed class Picture
         View.Camera.backgroundColor = SensorViewGround.Background;
         Place();
         Watch();
-        View.Beams = Mod.Beams.Value;
-        View.Models = Mod.Models.Value;
+        View.Layers = Rows.Layers();
+        if (!Chart.LayerOn("CONTACT_ALL_INFO")) View.Layers &= ~SensorViewLayers.Labels;
+        float size = Rows.SymbolSize.Value / 100f * Scale;
+        View.SymbolPixels = 10f * size;                       // (half a symbol of the game's map: its brackets are 22.5 across)
+        View.StrokePixels = 1.6f * Mathf.Max(0.8f, size);
         View.ModelMinPixels = Least * Scale;
-        View.MiniatureOf = Mod.ModelScale.Value > 1.01f ? _sizeOf : null;
-        View.EveryLabel = true;
-        View.WholeLabels = Mod.WholeLabels.Value;
+        View.MiniatureOf = Rows.ModelScale.Value > 1.01f ? _sizeOf : null;
+        View.WholeLabels = Rows.WholeLabels.Value;
+        View.LabelStyle = SensorViewLabelStyle.Classic + (int)Rows.LabelStyle.Value;
+        View.GroupWeaponLabels = Rows.Munitions.Value;
+        View.GroupWeaponsWithinNm = Rows.MunitionsWithin.Value;
+        View.GroupOf = Rows.Merge.Value ? Chart.FormationOf : (Func<ObjectBase, object>)null;
+        View.Foot = Rows.ChartText.Value ? _foot ??= o => Chart.Foot(this, o) : null;
         View.Centre = Game.ToWorld(Centre);
-        View.Span = Range / Mathf.Sin(Tilt * Mathf.Deg2Rad);
-        // (the picture turned with the map: how far it reaches along the world's axes)
-        float turn = (Game.North(Centre) + Yaw) * Mathf.Deg2Rad, wide = Range * Width / Height * 0.5f, high = View.Span * 0.5f, si = Mathf.Abs(Mathf.Sin(turn)), co = Mathf.Abs(Mathf.Cos(turn));
-        _land.Want(Centre, Mathf.Max(co * wide + si * high, si * wide + co * high));
-        _wide.Want(Centre, WideNm * Game.UnitsPerNm);
-        _land.Ground.Under = _land.Covers ? null : _wide.Ground;
+        // (level, the sea reaches to the horizon: no further than at 10 degrees)
+        float sin = Mathf.Sin(Tilt * Mathf.Deg2Rad), cos = Mathf.Cos(Tilt * Mathf.Deg2Rad);
+        View.Span = Range / Mathf.Max(Mathf.Abs(sin), 0.174f);
+        if (Rows.Terrain.Value)
+        {
+            // (the picture turned with the map: how far it reaches along the world's axes)
+            float turn = (Game.North(Centre) + Yaw) * Mathf.Deg2Rad, wide = Range * Width / Height * 0.5f, high = View.Span * 0.5f, si = Mathf.Abs(Mathf.Sin(turn)), co = Mathf.Abs(Mathf.Cos(turn));
+            // (seen at an angle, the ground under or over the sea lies further off or nearer than the sea's own place in the picture: close in over deep water by several pictures)
+            GeoPosition middle = Centre;
+            float slack = 0f;
+            if (Tilt < 89f && TerrainUtils.TryGetLCCHeightAt(Centre, out float ground) && Mathf.Abs(Lift - ground) > Range * 0.02f)
+            {
+                float off = (Lift - ground) * cos * sin / (sin * sin + 0.03f);   // (the tangent, but not without end when level)
+                middle = Game.ToGeo(Game.ToWorld(Centre) + new Vector3(Mathf.Sin(turn), 0f, Mathf.Cos(turn)) * off);
+                slack = Mathf.Abs(off);
+            }
+            _land.Want(middle, new Vector2(co * wide + si * high + slack, si * wide + co * high + slack), Range / Height);
+            float far = WideNm * Game.UnitsPerNm;
+            _wide.Want(Centre, new Vector2(far, far), 2f * far / WideTexels, wide: true);
+            _land.Ground.Under = _land.Covers ? null : _wide.Ground;
+        }
         RenderTexture was = RenderTexture.active;
         View.Render();
         Graphics.Blit(_rt, Shown);
@@ -126,6 +177,7 @@ internal sealed class Picture
     private const float Least = 12f;     // pixels: a shorter model is nothing to see, its symbol stands there
     private static readonly Dictionary<ObjectBase, (float length, float until)> _length = new Dictionary<ObjectBase, (float, float)>();
     private readonly Func<ObjectBase, float> _sizeOf;
+    private Func<ObjectBase, string> _foot;
 
     /// <summary>With models larger than true size (user 2026-12-22: "make models 3x true scale instead", then "no make it true scale": 1 is the default): so
     /// many times their size at every zoom; pixels, 0 = the symbol.</summary>
@@ -137,7 +189,7 @@ internal sealed class Picture
             if (_length.Count > 2000) _length.Clear();
             _length[o] = l = (SensorViewCameraView.LengthOf(o), now + 2f);
         }
-        float size = l.length * Mod.ModelScale.Value * Height / Range;
+        float size = l.length * Rows.ModelScale.Value * Height / Range;
         return size < Least * Scale ? 0f : size;
     }
 
@@ -146,13 +198,14 @@ internal sealed class Picture
     {
         Camera cam = View.Camera;
         if (cam == null) return;
-        Vector3 c = Game.ToWorld(Centre);
+        Vector3 c = Game.ToWorld(Centre) + Vector3.up * Lift;
         Quaternion r = Quaternion.Euler(Tilt, Game.North(Centre) + Yaw, 0f);
-        cam.transform.SetPositionAndRotation(c - r * Vector3.forward * Far, r);
-        View.SetOrthographic(Range, Far);
-        float deep = Mathf.Max(400f, Range * 5f);
-        cam.nearClipPlane = Mathf.Max(10f, Far - deep);
-        cam.farClipPlane = Far + deep;
+        // (nearly level the picture is far deeper than it is high: the camera stands clear of all of it, or the near half of the sea is behind it)
+        float deep = Mathf.Max(400f, Range * 5f), stand = Mathf.Max(Far, deep + 10f);
+        cam.transform.SetPositionAndRotation(c - r * Vector3.forward * stand, r);
+        View.SetOrthographic(Range, stand);
+        cam.nearClipPlane = Mathf.Max(10f, stand - deep);
+        cam.farClipPlane = stand + deep;
     }
 
     /// <summary>The place on the sea under a pixel (from the bottom left).</summary>

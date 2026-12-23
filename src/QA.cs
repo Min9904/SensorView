@@ -601,6 +601,27 @@ internal sealed class QA : MonoBehaviour
                     Log("      menu: " + OptionsMenu.ShowFor(m[0], m.Length > 1 ? m[1] : null, m.Length > 2 ? m[2] : null, m.Length > 3 ? m[3] : null));
                     break;
                 }
+                case "tow":
+                    // every ship of yours streams its towed gear; what each has at the cable's end (to-do 147)
+                    foreach (ObjectBase o in UnityEngine.Object.FindObjectsOfType<ObjectBase>())
+                    {
+                        if (o == null || o._taskforce != Globals._playerTaskforce || o._obp?._towedSystems == null) continue;
+                        foreach (TowedSystem ts in o._obp._towedSystems)
+                        {
+                            if (ts == null) continue;
+                            if (ts._isDecoySystem) { ts._towedDecoy._wasSetOn = true; ts._towedDecoy.IsOn.Value = true; }
+                            string body = "none";
+                            if (ts._attachedObject != null)
+                            {
+                                body = ts._attachedObject.name;
+                                foreach (MeshRenderer r in ts._attachedObject.GetComponentsInChildren<MeshRenderer>(true))
+                                    body += $" [{r.name} {(r.enabled && r.gameObject.activeInHierarchy ? "on" : "off")} {r.bounds.size.magnitude * Runner.MetersPerUnit:F1} m]";
+                            }
+                            Plugin.Log.LogInfo($"Tow: {o.ClassNameShort} '{ts._systemName}' {(ts._isDecoySystem ? "decoy" : "sensor")} {ts.TowedSystemState}: {body}");
+                        }
+                        o.DeployTowedSonars(false, true);
+                    }
+                    break;
                 case "shot":
                     Shot(w.Length > 1 ? w[1] : "shot");
                     break;
@@ -619,6 +640,10 @@ internal sealed class QA : MonoBehaviour
                     break;
                 case "attack":
                     Attack(action.Substring(6).Trim());
+                    break;
+                case "wreck":
+                    // "wreck <type>": the first ship of that type burns and sinks now (2026-12-23: missiles kept being shot down in the tests)
+                    Wreck(w.Length > 1 ? w[1] : "");
                     break;
                 default:
                     Log("      unknown action: " + action);
@@ -731,6 +756,17 @@ internal sealed class QA : MonoBehaviour
 
     private static readonly AccessTools.FieldRef<ObjectBase, Dictionary<string, List<WeaponSystem>>> AmmoToSystems =
         Reflect.Field<ObjectBase, Dictionary<string, List<WeaponSystem>>>("_ammunitionToWeaponSystemsDictionary");
+
+    private static void Wreck(string type)
+    {
+        ObjectBase u = Singleton<ObjectsManager>.Instance._listOfAllUnits.Where(x => x != null && !x.IsDestroyed).Cast<ObjectBase>().FirstOrDefault(x => IsType(x, type));
+        Compartments c = u != null ? u.Compartments : null;
+        if (c == null) { Log($"      wreck FAILED: no ship '{type}'"); return; }
+        foreach (SystemCompartment s in c._systemCompartments) if (s != null) s.FireSeverity = 100f;
+        c.CheckFire();
+        c.Sink(Compartments.SinkFocus.Center);
+        Log($"      wreck: {u.getUIDAndName()} burns and sinks");
+    }
 
     /// <summary>
     /// attack &lt;attacker ini&gt; , &lt;ammo name part | default&gt; , &lt;target ini&gt;[/n] , &lt;shots&gt; - every living unit of the attacker type

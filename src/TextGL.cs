@@ -120,7 +120,8 @@ internal static class TextGL
         f.RequestCharactersInTexture(text, Size, FontStyle.Normal);
         float w = 0f;
         foreach (char ch in text)
-            if (f.GetCharacterInfo(ch, out CharacterInfo ci, Size, FontStyle.Normal)) w += ci.advance;
+            if (LabelSymbols.Is(ch)) w += LabelSymbols.Advance;
+            else if (f.GetCharacterInfo(ch, out CharacterInfo ci, Size, FontStyle.Normal)) w += ci.advance;
         return w;
     }
 
@@ -177,6 +178,7 @@ internal static class TextGL
                     Glyphs(f, it.X, it.Top, it.Text, it.Col);
                 }
                 GL.End();
+                Symbols(f);
             }
         }
         finally
@@ -189,12 +191,58 @@ internal static class TextGL
         }
     }
 
+    private static Material _symbolMaterial;
+
+    /// <summary>The label symbols in the texts (LabelSymbols), after the letters: they have a texture of their own.</summary>
+    private static void Symbols(Font f)
+    {
+        bool any = false;
+        foreach (Item it in _items) if (LabelSymbols.In(it.Text)) { any = true; break; }
+        if (!any) return;
+        if (_symbolMaterial == null) _symbolMaterial = new Material(f.material) { hideFlags = HideFlags.HideAndDontSave };
+        _symbolMaterial.mainTexture = LabelSymbols.Texture;
+        _symbolMaterial.SetPass(0);
+        GL.Begin(GL.QUADS);
+        foreach (Item it in _items)
+        {
+            if (!LabelSymbols.In(it.Text)) continue;
+            if (it.Shadow) SymbolQuads(f, it, 1f, -1f, new Color(0f, 0f, 0f, it.Col.a * 0.85f));
+            SymbolQuads(f, it, 0f, 0f, it.Col);
+        }
+        GL.End();
+    }
+
+    private static void SymbolQuads(Font f, Item it, float ox, float oy, Color col)
+    {
+        float x = it.X;
+        GL.Color(col);
+        foreach (char ch in it.Text)
+        {
+            if (!LabelSymbols.Is(ch))
+            {
+                if (f.GetCharacterInfo(ch, out CharacterInfo ci, Size, FontStyle.Normal)) x += ci.advance;
+                continue;
+            }
+            if (ch != LabelSymbols.Blank)
+            {
+                Rect uv = LabelSymbols.Cell(ch);
+                float x0 = Mathf.Round(x) + ox, x1 = x0 + LabelSymbols.Width, y1 = it.Top + oy, y0 = y1 - LabelSymbols.Height;
+                GL.TexCoord2(uv.xMin, 0f); GL.Vertex3(x0, y0, 0f);
+                GL.TexCoord2(uv.xMin, 1f); GL.Vertex3(x0, y1, 0f);
+                GL.TexCoord2(uv.xMax, 1f); GL.Vertex3(x1, y1, 0f);
+                GL.TexCoord2(uv.xMax, 0f); GL.Vertex3(x1, y0, 0f);
+            }
+            x += LabelSymbols.Advance;
+        }
+    }
+
     private static void Glyphs(Font f, float x, float top, string text, Color col)
     {
         float baseline = top - Mathf.Round(Size * 0.82f);
         GL.Color(col);
         foreach (char ch in text)
         {
+            if (LabelSymbols.Is(ch)) { x += LabelSymbols.Advance; continue; }
             if (!f.GetCharacterInfo(ch, out CharacterInfo ci, Size, FontStyle.Normal)) continue;
             float x0 = x + ci.minX, x1 = x + ci.maxX, y0 = baseline + ci.minY, y1 = baseline + ci.maxY;
             GL.TexCoord2(ci.uvBottomLeft.x, ci.uvBottomLeft.y);

@@ -31,7 +31,7 @@ internal static class Plugin
     internal static ConfigEntry<bool> ShowExtensions, HorizonLimit, ShowBeams, ShowRadial, ShowWeaponData, ShowAir, ShowSurface, ShowSub, ShowGround;
     internal static ConfigEntry<bool> ShowFriendly, ShowNeutral, ShowHostile, ShowUnknown, ShowOwnWeapons, ShowOtherWeapons, ShowWeaponsAtUs;
     internal static ConfigEntry<bool> HideOverlappingLabels, EveryLabel, ShowTrails, FullMode, CiwsGameTracers, CiwsRadarBeams;
-    internal static ConfigEntry<bool> GroupSalvos;
+    internal static ConfigEntry<bool> GroupSalvos, GroupUnits;
     internal static ConfigEntry<float> SalvoRadiusPixels;
     // the ships' gear, split out of Jammers (BeamsBy) and Towed arrays (TowedBy) - menu layout editor v4, ships only
     internal static ConfigEntry<bool> ShipMad, ShipVds, ShipTowedDecoys, ShipTowCables;
@@ -112,22 +112,24 @@ internal static class Plugin
     internal static ConfigEntry<bool> SeekerFromShape;
     internal static ConfigEntry<bool> ObliqueCones, BeamFromDish, MunitionsOpaque, RoundedConeEnds, PerfLog, ExtensionDebug, SoftBeams, IowaSurprise;
     internal static ConfigEntry<float> LaserRadiusM, LaserMinWidthPx, BeamGlowWidth, BeamGlowStrength;
-    internal static ConfigEntry<bool> UnitStats, ShowTerrain, TerrainGrid, TerrainBands;
+    internal static ConfigEntry<bool> UnitStats, ShowTerrain, TerrainBands;
     internal static ConfigEntry<float> ModelOpacity, ModelGlow, ModelMinPixels;
     internal static ConfigEntry<bool> ModelFrontOnly;
     // model shading (to-do 58, option 2; defaults = the user's pick in the shading demo 2026-11-09)
-    internal static ConfigEntry<bool> ModelShading, ModelSkipCutouts, ModelSkipGroundPlates, AircraftSolid, ShadeOnGpu, ShadeGameLighting, ShadeGameShadows, ShadeGameDetail;
+    internal static ConfigEntry<bool> ModelShading, ModelSkipCutouts, ModelSkipGroundPlates, LandSiteDetail, AircraftSolid, ShadeOnGpu, ShadeGameLighting, ShadeGameShadows, ShadeGameDetail;
     internal static ConfigEntry<float> ShadeGameSmoothness, ShadeGameMetallic;
     internal enum ShadeFallbackMode { CpuShading, Flat }
     internal enum TerrainLookMode { Topographic, Shaded, Classic }
     internal static ConfigEntry<TerrainLookMode> TerrainLook;
-    internal static ConfigEntry<bool> TerrainShadows, TerrainContours, ShowShockCones, TowedDecoyWash, CountermeasureLabels;
+    internal static ConfigEntry<bool> TerrainShadows, TerrainContours, ShowShockCones, CountermeasureLabels;
     internal static ConfigEntry<float> TerrainHillshade, TerrainRelief, TerrainContourFeet, TerrainSunAzimuth, TerrainSunHeight;
     internal enum EdgeMode { Off, FlatOnly, Always }
     internal static ConfigEntry<EdgeMode> ModelEdges;
     internal static ConfigEntry<bool> EdgeUseShading;
     internal static ConfigEntry<float> EdgeAngle, EdgeOpacity, EdgeGlow, EdgeMinPixels, EdgeMinFeature;
     internal static ConfigEntry<ShadeFallbackMode> ShadeFallback;
+    internal static ConfigEntry<bool> ShadeLightFixed, ShadeOutline;
+    internal static ConfigEntry<float> ShadeOpacity, ShadeOutlineWidth, ShadeBounce;
     internal static ConfigEntry<float> ShadeLightAngle, ShadeLightHeight, ShadeSoftness, ShadeDark, ShadeGlow, ShadeGlowWhite, ShadeSheen, ShadeSheenSize,
         ShadeRim, ShadeRimWidth, ShadeContrast, ShadeSaturation;
     internal static ConfigEntry<KeyCode> ToggleKey, PresetKey;
@@ -549,6 +551,8 @@ internal static class Plugin
             "Labels are placed most important first and one that would overlap a placed label is left out. false = every label is drawn.");
         GroupSalvos = config.Bind("Display", "GroupSalvos", true,
             "Group nearby missiles of the same displayed type and side on similar courses. Requires visible symbols and type labels. Each view groups at its own zoom.");
+        GroupUnits = config.Bind("Display", "GroupUnits", false,
+            "In the view in the world: your own and allied units of one formation whose symbols overlap are one symbol with their number. The map has a switch of its own.");
         SalvoRadiusPixels = config.Bind("Display", "SalvoRadiusPixels", 28f,
             new ConfigDescription("Screen distance in pixels at which missile symbols join a salvo. They split a little beyond this distance.",
                 new AcceptableValueRange<float>(8f, 96f)));
@@ -572,7 +576,7 @@ internal static class Plugin
         RingsAir = config.Bind("Radar rings", "AirRings", true, "Dashed rings for radars that see air targets (target height AirRingAltitudeMeters). A radar that sees both gets both rings.");
         AirRingAltitudeMeters = config.Bind("Radar rings", "AirRingAltitudeMeters", 3000f, "Altitude of the air target the air ring is worked out for.");
         ShowWakeBubbles = config.Bind("Display", "WakeBubbles", true,
-            "The wake of a ship a wake-homing torpedo is running at, as a band through the wake bubbles it drops (what the torpedo follows), with the point where the torpedo's course meets it.");
+            "The wake of a ship a wake-homing torpedo is running at, a dot for each wake bubble it drops (what the torpedo follows), as on the game's map, with the point where the torpedo's course meets it.");
         CiwsGameTracers = config.Bind("Display", "CiwsGameTracers", true,
             "CIWS and aircraft-gun fire drawn from the game's own tracer particles (their position, speed, colour, size and streak " +
             "length, as the normal 3D view shows them), with grey puffs / splashes where the game ends a round. false = the old thin " +
@@ -620,7 +624,6 @@ internal static class Plugin
             "of SensorViewExceptions.ini.");
         ShowTerrain = config.Bind("Display", "Terrain", true,
             "The terrain (land and sea bed) drawn grayed out: land light gray shaded by slope, the sea bed dark and fading with depth.");
-        TerrainGrid = config.Bind("Display", "TerrainGrid", false, "The sea grid laid over the land as well (needs Grid and Terrain). Off by default since 2026-11-11: the contour lines show the land's shape.");
         TerrainBands = config.Bind("Display", "TerrainBands", true,
             "Terrain coloured in stepped height bands with flat-shaded faces (a rough, map-like look) instead of a smooth blend.");
         // to-do 17 (user 2026-11-10: "look at R.A.T.S. Topographic Map mod and copy" + War Thunder's shaded terrain)
@@ -639,8 +642,6 @@ internal static class Plugin
             "Contour lines on land (every TerrainContourFeet, every fifth one bolder; the coastline bold) and depth contours on the sea bed " +
             "(50, 100, 200, 500, 1000, 2000, 5000, 10000, 15000, 20000 ft).");
         TerrainContourFeet = config.Bind("Display", "TerrainContourFeet", 300f, "Height between land contour lines, in feet.");
-        TowedDecoyWash = config.Bind("Weapons", "TowedDecoyWash", true,
-            "A towed decoy (Nixie and the like) streams bubbles in a cone behind it, like a propeller's wash (to-do 109).");
         CountermeasureLabels = config.Bind("Weapons", "CountermeasureLabels", false,
             "Text labels on chaff, flares, noisemakers and decoys (name, time left). Off: the shapes only (to-do 93).");
         ShowShockCones = config.Bind("Display", "ShockCones", true,
@@ -832,22 +833,29 @@ internal static class Plugin
         EdgeMinPixels = config.Bind("Models", "EdgeMinPixels", 40f, "Models smaller than this on the screen get no edge lines.");
         ModelSkipCutouts = config.Bind("Models", "SkipCutoutParts", true,
             "Leave out the parts the game draws with cut-out textures (railings, nets, hull numbers): without the texture they show as solid panels.");
+        LandSiteDetail = config.Bind("Models", "LandSiteDetail", true,
+            "Fixed land sites (airbases, ports, SAM sites ...): their ground, roads, runways, fences and buildings are drawn with the game's own textures, tinted in the side colour. Off: plain side colour.");
         ModelSkipGroundPlates = config.Bind("Models", "SkipLandGroundPlates", true,
             "Leave out large, flat terrain decals at the base of land sites so the terrain shows through.");
         AircraftSolid = config.Bind("Models", "AircraftSolid", true,
             "Aircraft and helicopters drawn solid whatever the model opacity; only their glass (canopy, windshield) stays see-through.");
-        ShadeLightAngle = config.Bind("Models", "ShadeLightAngle", -140f, "Light angle round the camera's view, degrees (0 = from behind the camera, positive = its right).");
-        ShadeLightHeight = config.Bind("Models", "ShadeLightHeight", 55f, "Light height above the camera's view, degrees.");
-        ShadeSoftness = config.Bind("Models", "ShadeSoftness", 0.45f, "0 = a hard edge between lit and dark sides, 1 = a soft wrap-around fade.");
-        ShadeDark = config.Bind("Models", "ShadeDark", 0.25f, "Brightness of the side facing away from the light (0 = black).");
-        ShadeGlow = config.Bind("Models", "ShadeGlow", 0.3f, "Surface glow: the model gives off its own light in its colour, strongest where lit.");
-        ShadeGlowWhite = config.Bind("Models", "ShadeGlowWhite", 0.55f, "How far the brightest glowing parts run toward white.");
+        ShadeLightAngle = config.Bind("Models", "ShadeLightAngle", -45f, "Where the light comes from, degrees clockwise from north (-45 = north-west); with ShadeLightFixed off round the camera's view (0 = from behind the camera).");
+        ShadeLightHeight = config.Bind("Models", "ShadeLightHeight", 45f, "How high the light stands, degrees above the horizon.");
+        ShadeLightFixed = config.Bind("Models", "ShadeLightFixed", true, "The light stands still in the world like a sun (ShadeLightAngle = degrees from north, clockwise; height above the horizon). Off: it goes round with the camera.");
+        ShadeOutline = config.Bind("Models", "ShadeOutline", true, "A thin bright line round the model's silhouette.");
+        ShadeOutlineWidth = config.Bind("Models", "ShadeOutlineWidth", 1.1f, "How thick that line is, in pixels.");
+        ShadeOpacity = config.Bind("Models", "ShadeOpacity", 1f, "Opacity of models in the CPU style (1 = solid); the other styles have ModelOpacity.");
+        ShadeBounce = config.Bind("Models", "ShadeBounce", 0.5f, "Light thrown back from below onto the shaded side, so it keeps its shape (0 = none).");
+        ShadeSoftness = config.Bind("Models", "ShadeSoftness", 0.08f, "0 = a hard edge between lit and dark sides, 1 = a soft wrap-around fade.");
+        ShadeDark = config.Bind("Models", "ShadeDark", 0.36f, "Brightness of the side facing away from the light (0 = black).");
+        ShadeGlow = config.Bind("Models", "ShadeGlow", 0f, "Surface glow: the model gives off its own light in its colour, strongest where lit.");
+        ShadeGlowWhite = config.Bind("Models", "ShadeGlowWhite", 0.3f, "How far the lit parts run toward white.");
         ShadeSheen = config.Bind("Models", "ShadeSheen", 0f, "Sheen (0 = matte).");
         ShadeSheenSize = config.Bind("Models", "ShadeSheenSize", 0f, "Sheen size: 0 = a tight glint, 1 = broad satin.");
-        ShadeRim = config.Bind("Models", "ShadeRim", 1f, "Rim light on the model's outline.");
-        ShadeRimWidth = config.Bind("Models", "ShadeRimWidth", 0.8f, "Rim width: 0 = a thin edge, 1 = wide.");
-        ShadeContrast = config.Bind("Models", "ShadeContrast", 1.15f, "Contrast of the shaded colour.");
-        ShadeSaturation = config.Bind("Models", "ShadeSaturation", 1.2f, "Colour strength (0 = grey, 1 = the side colour as is).");
+        ShadeRim = config.Bind("Models", "ShadeRim", 0f, "Rim light on the model's outline.");
+        ShadeRimWidth = config.Bind("Models", "ShadeRimWidth", 0.35f, "Rim width: 0 = a thin edge, 1 = wide.");
+        ShadeContrast = config.Bind("Models", "ShadeContrast", 1.05f, "Contrast of the shaded colour.");
+        ShadeSaturation = config.Bind("Models", "ShadeSaturation", 1.05f, "Colour strength (0 = grey, 1 = the side colour as is).");
         ModelFrontOnly = config.Bind("Models", "FrontSurfaceOnly", true, "NO LONGER READ - replaced by the per-type settings in [Ship] / [Air] / [AntiSurface] / [AntiAir] / [Etc] (options menu); it only seeded them once. Was: Draw only each model's nearest surface (still see-through), so decks and parts inside the hull no longer pile up into a bright blob. false = every surface adds up, as before.");
         ForceModels = config.Bind("Models", "ForceHiddenModels", true,
             "In Everything mode, units the game hides because they are unidentified get their model back while the sensor view is on.");

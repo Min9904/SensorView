@@ -27,7 +27,7 @@ internal static class M
     internal enum CavitationMode { Nearby, All }
     internal enum SeabedMode { Off, Followed, All }
     internal enum StyleMode { Holographic, Flat, Plastic, CPU }
-    internal enum TerrainMode { Off, Classic, Shaded, Topographic }
+    internal enum TerrainMode { Off, Classic, Shaded, Topographic, Game }
     internal enum ButtonMode { Hidden, Folded, Shown }
     internal enum RouteMode { Off, Selected, All }
     internal enum RadarRingMode { Off, Selected, Own, All }
@@ -36,7 +36,8 @@ internal static class M
     /// <summary>Button texts that are not simply the value's name split into words.</summary>
     internal static readonly Dictionary<object, string> Names = new Dictionary<object, string>
     {
-        [LabelMode.NamesOnly] = "Names only", [SymbolSizeMode.FixedOnScreen] = "Fixed on screen", [SymbolSizeMode.ScaleWithZoom] = "Scale with zoom",
+        [LabelMode.NamesOnly] = "Names only", [TerrainMode.Game] = "As in the game", [SensorView.LabelStyle.Mode.SymbolsOnly] = "Symbols only", [SensorView.LabelStyle.RowCount.Two] = "2", [SensorView.LabelStyle.RowCount.Three] = "3",
+        [SensorView.LabelStyle.RowCount.Four] = "4", [SymbolSizeMode.FixedOnScreen] = "Fixed on screen", [SymbolSizeMode.ScaleWithZoom] = "Scale with zoom",
         [SeekerStartMode.ModelNose] = "Model nose", [SurfaceSearchMode.FullCone] = "Full cone", [SurfaceSearchMode.SeaSkimmer] = "Sea skimmer",
         [Plugin.EdgeMode.FlatOnly] = "Unshaded", [Units.Mode.Imperial] = "Game",
         [Units.SpeedUnit.KilometresPerHour] = "km/h", [Units.SpeedUnit.MetresPerSecond] = "m/s",
@@ -44,9 +45,14 @@ internal static class M
     };
 
     internal static ConfigEntry<LabelMode> UnitLabels, WeaponLabels;
+    internal static ConfigEntry<SensorView.LabelStyle.Mode> LabelStyle;
+    internal static ConfigEntry<SensorView.LabelStyle.RowCount> LabelRows;
+    internal static ConfigEntry<SensorView.LabelStyle.SpeedKind> LabelSpeed;
     internal static ConfigEntry<bool> UnitStatus, FlightData, WeaponStatus, Trails, DropLines, Beams, GunRounds, GunCross, EndMarkers, Explosions,
         Splashes, Decoys, DecoyLabels, TowedArrays, Vds, DippingSonar, Mad, TowCables, TowedDecoys, Models, HideSymbol, FrontOnly;
-    internal static ConfigEntry<float> ModelMinPixels, ModelOpacity, ModelGlow, LandGridOpacity;
+    /// <summary>Layers of the view in the world that had no switch of their own (Layers.cs).</summary>
+    internal static ConfigEntry<bool> Symbols, WeaponEffects, UnderwaterGear;
+    internal static ConfigEntry<float> ModelMinPixels, ModelOpacity, ModelGlow;
     internal static ConfigEntry<SymbolSizeMode> SymbolSize;
     internal static ConfigEntry<RadarOriginMode> RadarOrigin;
     internal static ConfigEntry<LinkMode> Links;
@@ -63,7 +69,8 @@ internal static class M
     internal static ConfigEntry<RouteMode> Routes;
     internal static ConfigEntry<RadarRingMode> RadarRings;
     internal static ConfigEntry<RingTypeMode> RingType;
-    internal static ConfigEntry<KeyCode> HybridKey;
+    internal static ConfigEntry<KeyCode> HybridKey, LabelStyleKey;
+    internal static ConfigEntry<bool> CrewReaction, ConeGlow, TrailsThin;
     private static ConfigEntry<int> _layout;
 
     private static ConfigFile _cfg;
@@ -84,23 +91,32 @@ internal static class M
         WeaponLabels = New("WeaponLabels", LabelMode.Full, "Labels of weapons: Off, NamesOnly, Compact or Full.", v => All(Plugin.LabelsBy, v != LabelMode.Off, weapon));
         FlightData = New("WeaponLabelFlightData", true, "Full weapon labels: speed, altitude, fuel.");
         WeaponStatus = New("WeaponLabelStatus", true, "Full weapon labels: guidance state, damage and failures.");
+        LabelStyle = New("LabelStyle", SensorView.LabelStyle.Mode.Classic, "How full labels look: Classic (one line per statistic), Labels (short, words), Symbols (symbols and units) or SymbolsOnly (symbols, no units).");
+        ConeGlow = New("ConeGlow", true, "A soft halo round seeker cones, like the beams' (its width and strength too). Off: cones with clean edges.");
+        TrailsThin = New("ShortenCrowdedTrails", true, "Where many trails lie close together on the screen they fade out sooner, the more of them the sooner.");
+        CrewReaction = New("CrewReaction", true, "Behind a contact's name, for the selected unit: a tick once its crew has worked the contact out and may engage, the seconds left until then, or wait while others come first.");
+        LabelRows = New("LabelRows", SensorView.LabelStyle.RowCount.Three, "Rows of the Labels / Symbols / SymbolsOnly styles: Two, Three or Four.");
+        LabelSpeed = New("LabelSpeed", SensorView.LabelStyle.SpeedKind.Speed, "Speed in those styles: Speed, Relative (to the selected unit or followed weapon; minus = opening) or Both.");
         SymbolSize = New("SymbolSize", SymbolSizeMode.ScaleWithZoom, "Symbols a constant size on the screen, or a size in the world.", v => Plugin.FixedSizes.Value = v == SymbolSizeMode.ScaleWithZoom);
-        Trails = New("Trails", true, "Trails of units and weapons.", v => All(Plugin.TrailsBy, v));
+        // (from here on: what only switches a layer of the view in the world is read by Layers; its older per-type copies stay on, a map draws by them too)
+        Symbols = New("Symbols", true, "Track symbols, drop lines, direction pointers and bearing fans in the view in the world.");
+        WeaponEffects = New("WeaponEffects", true, "Gun rounds, tracers, motor flames, explosions, splashes, fires and end markers in the view in the world.");
+        UnderwaterGear = New("UnderwaterGear", true, "Towed gear, dipping sonar, cables, cavitation, wakes and the sonar layer in the view in the world.");
+        Trails = New("Trails", true, "Trails of units and weapons.", v => All(Plugin.TrailsBy, true));
         DropLines = New("DropLines", true, "Lines from airborne and submerged tracks to the sea surface.", v => All(Plugin.DropLinesBy, v));
 
         Beams = New("Beams", true, "Radar, illuminator, CIWS and laser beams of every platform.", v =>
         {
-            All(Plugin.BeamsBy, v, weapon);
-            All(Plugin.BeamsBy, true, unit);   // (a unit's own gear: Jamming, MAD ... have switches of their own)
-            Plugin.CiwsRadarBeams.Value = v;
-            Plugin.ShowLasers.Value = v;
+            All(Plugin.BeamsBy, true);
+            Plugin.CiwsRadarBeams.Value = true;
+            Plugin.ShowLasers.Value = true;
         });
         RadarOrigin = New("RadarOrigin", RadarOriginMode.Dish, "Beams start at the radar dish, or at the sensor's mounting point.", v => Plugin.BeamFromDish.Value = v == RadarOriginMode.Dish);
         Links = New("GuidanceLines", LinkMode.Selected, "Data links, command lines and wires: Off, of the selected / followed launcher, or All.", v => All(Plugin.AllLinksBy, v == LinkMode.All));
         Cones = New("SeekerCones", ConeMode.Both, "Seeker cones: Off, Search, Tracking or Both.", v =>
         {
-            All(Plugin.SearchConesBy, v == ConeMode.Search || v == ConeMode.Both);
-            All(Plugin.TrackingConesBy, v == ConeMode.Tracking || v == ConeMode.Both);
+            All(Plugin.SearchConesBy, v != ConeMode.Tracking);
+            All(Plugin.TrackingConesBy, v != ConeMode.Search);
         });
         SeekerStart = New("SeekerStart", SeekerStartMode.ModelNose, "Cones start at the model's nose, or at a set share of its length.", v => Plugin.SeekerFromShape.Value = v == SeekerStartMode.ModelNose);
         SurfaceSearch = New("SurfaceSearch", SurfaceSearchMode.SeaSkimmer, "Search cone of missiles at ships: the full cone, a fan along the sea, or a low strip while sea-skimming (a fan otherwise).", v => Plugin.SeaSkimmerCut.Value = v == SurfaceSearchMode.SeaSkimmer);
@@ -117,7 +133,7 @@ internal static class M
             Plugin.ShowDestroyed.Value = v != DeadMode.Hide;
             Plugin.KeepDestroyed.Value = v == DeadMode.Keep;
         });
-        Decoys = New("Countermeasures", true, "Chaff, flares, noisemakers and decoys.", v => All(Plugin.CountermeasuresBy, v));
+        Decoys = New("Countermeasures", true, "Chaff, flares, noisemakers and decoys.", v => All(Plugin.CountermeasuresBy, true));
         DecoyLabels = New("CountermeasureLabels", false, "Names and remaining time on countermeasures.", v => { All(Plugin.LabelsBy, v, counter); Plugin.CountermeasureLabels.Value = v; });
 
         TowedArrays = New("TowedArrays", true, "Towed sonar arrays.", v => All(Plugin.TowedBy, true));
@@ -139,22 +155,19 @@ internal static class M
         FrontOnly = New("ModelFrontSurfaceOnly", true, "Only the model's nearest surface.", v => All(Plugin.FrontOnlyBy, v));
         ModelOpacity = New("ModelOpacity", 0.3f, "Opacity of the models (0 to 1).", v => All(Plugin.ModelOpacityBy, v));
         ModelGlow = New("ModelGlow", 1.6f, "Colour brightness of the models.", v => All(Plugin.ModelGlowBy, v));
-        ModelStyle = New("ModelStyle", StyleMode.Holographic, "Holographic glows, Flat is the plain side colour, Plastic uses the game's lighting, CPU the mod's own shading.", v =>
+        ModelStyle = New("ModelStyle", StyleMode.Plastic, "Holographic glows, Flat is the plain side colour, Plastic uses the game's lighting, CPU the mod's own shading.", v =>
         {
             Plugin.ModelShading.Value = v == StyleMode.Plastic || v == StyleMode.CPU;
             Plugin.ShadeGameLighting.Value = v == StyleMode.Plastic;
             Plugin.ShadeOnGpu.Value = false;
             Plugin.ShadeFallback.Value = v == StyleMode.CPU ? Plugin.ShadeFallbackMode.CpuShading : Plugin.ShadeFallbackMode.Flat;
         });
-        TerrainLook = New("Terrain", TerrainMode.Topographic, "Terrain: Off, Classic, Shaded or Topographic.", v =>
+        TerrainLook = New("Terrain", TerrainMode.Topographic, "Terrain: Off, Classic, Shaded, Topographic, or Game (the ground as the game draws it).", v =>
         {
             Plugin.ShowTerrain.Value = v != TerrainMode.Off;
-            if (v != TerrainMode.Off)
+            if (v != TerrainMode.Off && v != TerrainMode.Game)
                 Plugin.TerrainLook.Value = v == TerrainMode.Classic ? Plugin.TerrainLookMode.Classic : v == TerrainMode.Shaded ? Plugin.TerrainLookMode.Shaded : Plugin.TerrainLookMode.Topographic;
         });
-        LandGridOpacity = New("LandGridOpacity", 0.7f, "Opacity of the grid on land (the last pair of the TerrainGrid colour).", _ => LandGrid(false));
-        ConfigEntry<string> land = Style.EntryNamed("TerrainGrid");
-        if (land != null) land.SettingChanged += (s, e) => LandGrid(true);
 
         MainButton = New("MainButton", ButtonMode.Shown, "The main button: Hidden, Folded to an arrow, or Shown.", v =>
         {
@@ -176,6 +189,7 @@ internal static class M
             Plugin.RingsSurface.Value = v != RingTypeMode.Air;
             Plugin.RingsAir.Value = v != RingTypeMode.Surface;
         });
+        LabelStyleKey = cfg.Bind("General", "LabelStyleKey", KeyCode.None, "Goes on to the next label style in a mission: Classic, Labels, Symbols, SymbolsOnly.");
         HybridKey = cfg.Bind("General", "HybridKey", KeyCode.None, "Switches hybrid view on and off in a mission.");
 
         // rows that use the older single setting itself: it is copied into its per-section copies
@@ -186,10 +200,11 @@ internal static class M
         Mirror(LookSettings.SeekerFromShape); Mirror(LookSettings.ObliqueCones); Mirror(LookSettings.RoundedConeEnds); Mirror(LookSettings.SoftBeams);
         Mirror(LookSettings.ClipAtSea); Mirror(LookSettings.SeaSkimmerCut); Mirror(LookSettings.GameLookJets); Mirror(LookSettings.MunitionsOpaque);
         Mirror(LookSettings.CarriedMunitions); Mirror(LookSettings.CountermeasureLabels); Mirror(LookSettings.ChaffPuffs); Mirror(LookSettings.DecoyCaptureLines);
-        Mirror(LookSettings.TowedDecoyWash); Mirror(LookSettings.GameLookCountermeasures);
+        Mirror(LookSettings.GameLookCountermeasures);
 
         _layout = cfg.Bind("Menu", "Layout", 0, "Internal: version of the options menu's settings (1 = the simple menu of 2026-12-22).");
         if (_layout.Value < 1) Migrate();
+        if (_layout.Value < 2) NewCpuLook();
         foreach (Action push in _pushes) push();
     }
 
@@ -215,26 +230,6 @@ internal static class M
         _pushes.Add(Do);
     }
 
-    private static bool _landBusy;
-
-    /// <summary>The land grid's opacity is the last pair of its colour (RRGGBBAA): the slider writes it there, a typed pair moves the slider.</summary>
-    private static void LandGrid(bool fromColour)
-    {
-        ConfigEntry<string> land = Style.EntryNamed("TerrainGrid");
-        if (land == null || _landBusy) return;
-        _landBusy = true;
-        try
-        {
-            string hex = (land.Value ?? "").Trim().TrimStart('#');
-            if (hex.Length != 6 && hex.Length != 8) return;
-            if (fromColour && hex.Length == 8) LandGridOpacity.Value = Mathf.Round(Convert.ToInt32(hex.Substring(6), 16) / 2.55f) / 100f;
-            else land.Value = hex.Substring(0, 6) + Mathf.FloorToInt(Mathf.Clamp01(LandGridOpacity.Value) * 255f + 0.51f).ToString("X2");
-        }
-        catch (FormatException) { }   // (half-typed)
-        finally { _landBusy = false; }
-        Style.Apply();
-    }
-
     /// <summary>
     /// First start with the simple menu: a copy of the settings file is kept (*.before-simple-menu), then every setting that has no row of
     /// its own any more goes back to its default, so nothing stays changed where the menu cannot show it. Rows that use an older
@@ -254,6 +249,23 @@ internal static class M
         foreach (ConfigEntryBase e in Hidden()) if (e != null && !shown.Contains(e)) e.BoxedValue = e.DefaultValue;
         _layout.Value = 1;
         Plugin.Log.LogInfo("Options: simple menu, settings without a row put back to their defaults (old file kept as *.before-simple-menu).");
+    }
+
+    /// <summary>
+    /// The CPU model style is matte since 2026-12-23 (user, after War Thunder's sensor view), with new defaults. A settings file has the old ones written out: each value nobody
+    /// had changed goes to the new default, a changed one stays.
+    /// </summary>
+    private static void NewCpuLook()
+    {
+        int n = 0;
+        foreach (var (e, old) in new[]
+        {
+            (Plugin.ShadeLightAngle, -140f), (Plugin.ShadeLightHeight, 55f), (Plugin.ShadeSoftness, 0.45f), (Plugin.ShadeDark, 0.25f), (Plugin.ShadeGlow, 0.3f), (Plugin.ShadeGlowWhite, 0.55f),
+            (Plugin.ShadeRim, 1f), (Plugin.ShadeRimWidth, 0.8f), (Plugin.ShadeContrast, 1.15f), (Plugin.ShadeSaturation, 1.2f),
+        })
+            if (Mathf.Abs(e.Value - old) < 1e-4f) { e.Value = (float)e.DefaultValue; n++; }
+        _layout.Value = 2;
+        Plugin.Log.LogInfo($"Options: CPU model style, {n} of 10 values moved to the new look's defaults.");
     }
 
     /// <summary>Look settings the menu used to show and no longer does.</summary>
@@ -316,8 +328,8 @@ internal static class Seekers
     /// <summary>This seeker type's cone is on in this phase (Seeker cones and the type's own switch).</summary>
     internal static bool Shows(Type t, bool tracking)
     {
-        M.ConeMode m = M.Cones.Value;
-        if (m == M.ConeMode.Off || m == (tracking ? M.ConeMode.Search : M.ConeMode.Tracking)) return false;
+        M.ConeMode m = M.Cones.Value;   // (off in the view in the world: a map still has them, by its own layer)
+        if (m == M.ConeMode.Off ? Views.Now == null || Views.Now.Plain : m == (tracking ? M.ConeMode.Search : M.ConeMode.Tracking)) return false;
         ConfigEntry<bool> e = On[(int)t, tracking ? 1 : 0];
         return e != null && e.Value;
     }

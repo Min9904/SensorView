@@ -9,8 +9,7 @@ namespace SensorView;
 /// The game's terrain in the sensor view, height-tinted: each visible terrain chunk's own mesh (TerrainManager.GetVisibleTerrainChunks,
 /// TerrainChunk._meshObject) drawn again from a copy with vertex colours instead of its textures - land in light gray shaded by
 /// its slope, the sea bed dark and fading into the background with depth (shallows a little lighter, so coasts read). It is drawn
-/// first with depth testing (near hills hide far ones), then the depth is cleared so everything else still draws over it. The sea
-/// grid is laid over the land too (Scene.DrawTerrainGrid). Drawn are the chunks the game loads round
+/// first with depth testing (near hills hide far ones), then the depth is cleared so everything else still draws over it. Drawn are the chunks the game loads round
 /// the camera; those it loads elsewhere for a unit only while that unit is yours or a detected contact (user 2026-12-22; until then only
 /// chunks touching the main area were drawn, which let an undetected unit's through); worked out again when the chunk list changes or
 /// after 120 frames.
@@ -21,7 +20,7 @@ internal static partial class Terrain
     {
         internal Mesh Source, Mesh;
         internal int VertexCount, Frame;
-        internal bool HasLand, Banded;
+        internal bool Banded;
         internal int Stamp, ShadowVersion;
         internal Mesh Contours;   // contour lines (TerrainLook.cs), local coordinates
     }
@@ -35,9 +34,6 @@ internal static partial class Terrain
     private static Material _material;
     private static bool _materialTried;
     private static readonly Vector3 Light = new Vector3(-0.45f, 0.8f, 0.4f).normalized;
-
-    /// <summary>Terrain chunks drawn last frame (the grid on the land is sampled again when this changes).</summary>
-    internal static int ChunkCount;
 
     /// <summary>The player's terrain: what the game loads round the camera. The shadow grid covers it.</summary>
     private static readonly HashSet<TerrainChunk> _connected = new HashSet<TerrainChunk>();
@@ -58,7 +54,6 @@ internal static partial class Terrain
     private static Mesh _fillMesh;
     private static bool _fillDirty = true;
     private static bool _fillBanded;
-    private static bool _fillHasLand;
     private static int _fillStamp;
     private static readonly List<int> _fillIndices = new List<int>();
     private static readonly List<Vector3> _fillVerts = new List<Vector3>();
@@ -89,9 +84,6 @@ internal static partial class Terrain
         return ramp[ramp.Length - 1].c;
     }
 
-    /// <summary>True while any terrain chunk is above the sea somewhere in view (the grid is only laid on land then).</summary>
-    internal static bool AnyLand;
-
     /// <summary>Draws the terrain with depth; true when something was drawn (the caller clears the depth after the sea grid).</summary>
     private static bool EnsureMaterial()
     {
@@ -111,19 +103,17 @@ internal static partial class Terrain
 
     internal static bool Draw(Camera cam)
     {
-        AnyLand = false;
         if (!Plugin.ShowTerrain.Value || !Features.Ours(Feature.Terrain) || !Singleton<TerrainManager>.InstanceExists()) return false;
         if (!EnsureMaterial()) return false;
+        if (Views.Now == null && GameGroundFor(cam)) { DrawSea(cam); return true; }   // (the camera has drawn the land)
         List<TerrainChunk> chunks = Singleton<TerrainManager>.Instance.GetVisibleTerrainChunks();
         if (chunks == null || chunks.Count == 0) return false;
         ReadLook();
         UpdateConnected(chunks, cam);
         if (_gridBuiltFor != _shadowsOn || _gridMoved) BuildShadowGrid();   // shadows switched on / off, or the world moved
         EnsureFill();
-        AnyLand |= _fillHasLand;
         _material.SetPass(0);
         bool drew = false;
-        ChunkCount = 0;
         foreach (TerrainChunk chunk in chunks)
         {
             if (!Usable(chunk) || !Shown(chunk)) continue;
@@ -131,7 +121,6 @@ internal static partial class Terrain
             if (copy?.Mesh == null) continue;
             Graphics.DrawMeshNow(copy.Mesh, chunk._meshObject.transform.localToWorldMatrix);
             drew = true;
-            ChunkCount++;
         }
         // the notch fills are already in world coordinates, drawn after the chunks with the same material pass
         if (_fillMesh != null)
@@ -146,7 +135,17 @@ internal static partial class Terrain
 
     private static bool Usable(TerrainChunk chunk)
     {
-        return chunk?._meshObject != null && chunk._meshObject.activeInHierarchy && chunk._terrainMesh?._mesh != null;
+        return chunk?._meshObject != null && chunk._meshObject.activeInHierarchy && chunk._terrainMesh?._mesh != null && !NoData(chunk);
+    }
+
+    /// <summary>
+    /// The game has heights only for the area round the mission's map centre; a chunk beyond it (units that start far off: 11,500 nm in "Strawberries Can Kill") keeps the height 0
+    /// everywhere (TerrainLoader.loadLCCData) and was drawn as a sea bed right under the surface, a pale slab with a jagged edge (user 2026-12-23). One that lies partly outside too.
+    /// </summary>
+    private static bool NoData(TerrainChunk chunk)
+    {
+        if (!Globals.LCCTerrain.Enabled.Data) return false;
+        return !LCCTextureBuilder.ChunkWindowInRaster(chunk._coord, Globals.LCCTerrain.TexSize.Data, Singleton<TerrainManager>.Instance.lccRasterPad);   // (the game's own test)
     }
 
     private static void UpdateConnected(List<TerrainChunk> chunks, Camera cam)
@@ -239,7 +238,6 @@ internal static partial class Terrain
     {
         _fillDirty = false;
         _fillBanded = bands;
-        _fillHasLand = false;
         if (_fillMesh != null) { Object.Destroy(_fillMesh); _fillMesh = null; }
         _fillVerts.Clear();
         _fillColors.Clear();
@@ -313,7 +311,7 @@ internal static partial class Terrain
     }
 
     /// <summary>True when a drawn chunk covers a point (used to tell an empty completing cell from a filled one).</summary>
-    internal static bool Covered(Vector2 p)
+    private static bool Covered(Vector2 p)
     {
         for (int i = 0; i < _usable.Count; i++)
             if (Shown(_usable[i]) && _rects[i].Contains(p)) return true;
@@ -393,7 +391,6 @@ internal static partial class Terrain
         _fillVerts.Add(a); _fillVerts.Add(b); _fillVerts.Add(c);
         _fillColors.Add(col); _fillColors.Add(col); _fillColors.Add(col);
         _fillTris.Add(i); _fillTris.Add(i + 1); _fillTris.Add(i + 2);
-        if (a.y > 0f || b.y > 0f || c.y > 0f) _fillHasLand = true;
     }
 
     private static int _refreshFrame = -1;
@@ -408,11 +405,7 @@ internal static partial class Terrain
         // a refresh (every 1200 frames) or new shadows (the loaded area changed): one chunk per frame, the others keep their copy
         bool due = Time.frameCount - copy?.Frame >= 1200 || (_shadowsOn && copy != null && copy.ShadowVersion != _shadowVersion);
         if (same && due && _refreshFrame != Time.frameCount) { _refreshFrame = Time.frameCount; same = false; }
-        if (same)
-        {
-            if (copy.Mesh != null) AnyLand |= copy.HasLand;
-            return copy;
-        }
+        if (same) return copy;
         if (copy == null)
         {
             copy = new Copy();
@@ -426,7 +419,6 @@ internal static partial class Terrain
         copy.ShadowVersion = _shadowVersion;
         try { Build(chunk, src, copy); }
         catch (System.Exception e) { Plugin.LogOnce("terrain-copy", e); copy.Mesh = null; }
-        if (copy.Mesh != null) AnyLand |= copy.HasLand;
         return copy;
     }
 
@@ -445,7 +437,6 @@ internal static partial class Terrain
         src.GetNormals(_normals);
         src.GetTriangles(_tris, 0);
         if (_verts.Count == 0 || _tris.Count == 0) { copy.Mesh = null; return; }
-        bool hasLand = false;
         if (Plugin.TerrainBands.Value)
         {
             // stepped: every triangle gets its own three vertices and one colour (its height band, lit by its own face), so the
@@ -471,7 +462,6 @@ internal static partial class Terrain
                 }
                 centre /= pair ? 2f : 1f;
                 normal = normal.sqrMagnitude > 1e-12f ? normal.normalized : Vector3.up;
-                if (centre.y > 0f) hasLand = true;
                 Color col = TerrainColor(centre, normal, true);
                 for (int q = k; q <= last; q += 3)
                 {
@@ -492,7 +482,6 @@ internal static partial class Terrain
             fm.SetColors(_fcolors);
             fm.SetTriangles(_ftris, 0, false);
             fm.bounds = src.bounds;
-            copy.HasLand = hasLand;
             EndContours(ref copy.Contours, src.bounds);
             return;
         }
@@ -501,7 +490,6 @@ internal static partial class Terrain
         {
             Vector3 w = l2w.MultiplyPoint3x4(_verts[i]);
             Vector3 n = i < _normals.Count ? l2w.MultiplyVector(_normals[i]).normalized : Vector3.up;
-            if (w.y > 0f) hasLand = true;
             _wys.Add(w.y);
             _colors.Add(TerrainColor(w, n, false));
         }
@@ -521,7 +509,6 @@ internal static partial class Terrain
         m.SetColors(_colors);
         m.SetTriangles(_tris, 0, false);
         m.bounds = src.bounds;
-        copy.HasLand = hasLand;
     }
 
     /// <summary>True when the triangles starting at _tris[i] and _tris[j] share two corners (the two halves of a grid square).</summary>
@@ -598,7 +585,6 @@ internal static partial class Terrain
         _fillMesh = null;
         _fillDirty = true;
         _fillBanded = false;
-        _fillHasLand = false;
         _fillIndices.Clear();
         _fillVerts.Clear();
         _fillColors.Clear();

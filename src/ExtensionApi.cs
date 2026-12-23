@@ -82,6 +82,13 @@ public abstract class SensorViewModule : ISensorViewExtension
     /// <summary>The weapon's guidance state for its label ("SARH track", "coast / notch (4s)" - "what / why" = not tracking).</summary>
     public virtual string GuidanceState(WeaponBase weapon) => null;
 
+    /// <summary>
+    /// API 11: a symbol for the label styles Symbols and Symbols only, in place of the word GuidanceState gave: how the weapon is guided on its way (a satellite link). What Sensor View knows of
+    /// its seeker then stands after it. null: the word. An outline in pixels, 16 wide and 13 high, from the top left: "S1.5:x y x y ..." a line of that width, "F:..." a filled area; "/" between
+    /// parts, ";" between shapes. Return the same text each time.
+    /// </summary>
+    public virtual string GuidanceSymbol(WeaponBase weapon, string state) => null;
+
     /// <summary>Does this radar only carry a datalink (no beam on targets, only the line to its missiles)? A radio-command link from
     /// such a system is drawn as a datalink line too (e.g. a mod's satellite stand-in).</summary>
     public virtual bool? DatalinkOnly(SensorSystemRadar radar) => null;
@@ -604,6 +611,16 @@ public sealed class SensorViewSettings
     /// <summary>One of an enum's values, as buttons.</summary>
     public SensorViewSetting<TEnum> Choice<TEnum>(string key, string label, TEnum defaultValue, string help = null) where TEnum : struct, Enum =>
         Add(key, label, defaultValue, help, null);
+
+    /// <summary>API 10: a button that does something at once ("Open"). key names its text.</summary>
+    public void Button(string key, string label, string text, Action press, string help = null) =>
+        Rows.Add(new MenuItem
+        {
+            Tab = _tab, Group = _tab == SettingsCatalog.Mods ? Id : _group, Sub = _sub, Label = label, Help = help, Press = press, PressText = text, PressKey = "menu.row.ext." + Id + "." + key,
+        });
+
+    /// <summary>API 10: the row declared last shows only while this is true.</summary>
+    public void When(Func<bool> shown) { if (Rows.Count > 0) Rows[Rows.Count - 1].Visible = shown; }
 
     /// <summary>A colour, edited as hex (RRGGBB or RRGGBBAA) with a swatch.</summary>
     public SensorViewColour Colour(string key, string label, Color defaultValue, string help = null)
