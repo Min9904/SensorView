@@ -132,7 +132,7 @@ internal sealed class LabelField
 
     /// <summary>
     /// Who is counted in with whom: like-named ones that hang together, each close to the next one, not all to the first (user 2026-12-23: "x nm away from cluster counts as being in cluster so literally it can
-    /// count straight line as one cluster"). The label stays at the one that had it, else at the most important. Those that hung together before may be a little further apart.
+    /// count straight line as one cluster"). The label is at the one in their middle. Those that hung together before may be a little further apart.
     /// </summary>
     private void Chains(List<Want> wants)
     {
@@ -165,9 +165,18 @@ internal sealed class LabelField
                         left.RemoveAt(k);
                     }
                 }
-                int head = _chain[0], had = 0;
+                // in the middle of them (user 2026-12-23, of a label at the first of eight); it moves on only when another is clearly nearer to it, so that it does not hop
+                Vector2 middle = default;
+                foreach (int c in _chain) middle += wants[c].At / _chain.Count;
+                int head = _chain[0], had = 0, held = -1;
+                float near2 = float.MaxValue;
                 foreach (int c in _chain)
-                    if (_spots.TryGetValue(wants[c].Key, out Spot s) && s.With == null && s.Count > had && s.Count > 1) { had = s.Count; head = c; }
+                {
+                    float d = (wants[c].At - middle).magnitude;
+                    if (d < near2) { near2 = d; head = c; }
+                    if (_spots.TryGetValue(wants[c].Key, out Spot s) && s.With == null && s.Count > had && s.Count > 1) { had = s.Count; held = c; }
+                }
+                if (held >= 0 && (wants[held].At - middle).magnitude < near2 + 24f) head = held;
                 foreach (int c in _chain) _headOf[c] = head;
             }
         if (_alike.Count > 200) _alike.Clear();

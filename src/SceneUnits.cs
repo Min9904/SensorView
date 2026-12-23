@@ -1163,7 +1163,8 @@ internal static partial class Scene
         if (spec == null && sel == null) return;   // (also with CavitationForAll: it only lifts the 10 nm limit)
         bool full = Plugin.AllCavitation.Value;   // (was Full mode) every cavitating unit, at any range (fair mode: those your side hears)
         // the game's own particle camera (layer 18, on while the camera is near or under the water) shows it already: not twice
-        bool gameShows = GameParticleCameraOn();
+        // (that camera is on just above the water too, but its bubbles have a shader that shows them only from below: user 2026-12-23, "cavitation not rendering above water")
+        bool gameShows = cam.transform.position.y < 0f && GameParticleCameraOn();
         _cavFallback.Clear();
         // the game's effect first: its own material's pass (outside any GL.Begin)
         for (int i = 0; i < contacts.Count; i++)

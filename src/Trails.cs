@@ -22,7 +22,7 @@ internal static class Trails
         internal Color Col;
         internal Cat Cat;
         internal int DrawnFrame = -1;
-        internal bool Own;
+        internal bool Own, High;
         internal readonly Dictionary<object, float> Room = new Dictionary<object, float>(2);   // by picture (the main view: Main): how much of its length it has, 1 = all
     }
 
@@ -166,7 +166,7 @@ internal static class Trails
     /// <summary>A trail's points; on the sea for another side's in a map without heights (Views.Flat).</summary>
     private static List<Vector3> Points(Trail t, bool own)
     {
-        if (own || !Views.Flat) return t.Pos;
+        if (own || t.High || !Views.Flat) return t.Pos;
         _onSea.Clear();
         foreach (Vector3 p in t.Pos) _onSea.Add(new Vector3(p.x, 0f, p.z));
         return _onSea;
@@ -194,8 +194,10 @@ internal static class Trails
             if (room < 1f) keep = Mathf.Max(0.4f, Mathf.Min(keep, (float)(now - t.Time[0])) * room);
             float strength = (c.Live ? 0.5f : 0.3f) * (1f - c.Dim) * Mathf.Lerp(0.6f, 1f, room);
             t.Own = c.Own;
+            // (one whose height the game's map prints is drawn up there, and so is the way it came, user 2026-12-23: "why is enemy trail starting from bottom")
+            t.High = !c.Own && !Plugin.Strict && Views.KnownHeight(c.Obj, out _);
             // (on a map without heights another side's trail is its way over the sea: it ends under the contact, not up at it)
-            Vector3 end = !c.Own && Views.Flat ? new Vector3(c.Pos.x, 0f, c.Pos.z) : c.Pos;
+            Vector3 end = !c.Own && !t.High && Views.Flat ? new Vector3(c.Pos.x, 0f, c.Pos.z) : c.Pos;
             Looks.Trail(Scene.Gl, Points(t, c.Own), t.Time, end, now, keep, col, strength);
             DebugState.Drawn("trail");
             t.SeenReal = Time.unscaledTime;

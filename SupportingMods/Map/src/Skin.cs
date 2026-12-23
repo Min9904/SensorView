@@ -102,13 +102,35 @@ internal sealed partial class Skin
         if (!Game.Ready) Pic.Forget();
         if (_map == null) { Pic.View.Active = false; return; }
         if (_tilt != _goal && _hold == Hold.None) SetTilt(Mathf.MoveTowards(_tilt, _goal, Time.unscaledDeltaTime * 240f));
+        Zoom();
         if (Follow && _hold == Hold.None && SensorViewApi.SafeFocus is ObjectBase o)
         {
             GeoPosition g = Game.ToGeo(o.transform.position);
             Point p = _map.LocationToView(g);
             float dx = p.X - _map.ActualWidth * 0.5f, dy = p.Y - _map.ActualHeight * 0.5f - _shift;
-            if (dx * dx + dy * dy > 0.25f) { _map.ResetTransformCenter(); _map.Center = new Location(g); }
+            if (dx * dx + dy * dy > 0.0025f) { _map.ResetTransformCenter(); _map.Center = new Location(g); }
         }
+    }
+
+    // ---- the zoom ----
+
+    private float _zoomGoal = float.NaN;   // where the wheel is taking it
+
+    internal void ZoomBy(float levels)
+    {
+        if (_map == null) return;
+        if (float.IsNaN(_zoomGoal)) _map.ResetTransformCenter();
+        _zoomGoal = Mathf.Clamp((float.IsNaN(_zoomGoal) ? _map.ZoomLevel : _zoomGoal) + levels, _map.MinZoomLevel, _map.MaxZoomLevel);
+    }
+
+    /// <summary>Glides to where the wheel is taking it: quickly at first, then gently (the game's own way there is a tenth of a second for every notch, which looks like steps).</summary>
+    private void Zoom()
+    {
+        if (float.IsNaN(_zoomGoal)) return;
+        float was = _map.ZoomLevel, to = Mathf.Lerp(was, _zoomGoal, 1f - Mathf.Exp(-12f * Mathf.Min(Time.unscaledDeltaTime, 0.1f)));
+        bool there = Mathf.Abs(_zoomGoal - to) < 0.003f;
+        _map.ZoomLevel = there ? _zoomGoal : to;
+        if (there || _map.ZoomLevel == was) _zoomGoal = float.NaN;   // (or it may go no further)
     }
 
     // ---- in and out ----
@@ -155,6 +177,7 @@ internal sealed partial class Skin
 
     private void Leave()
     {
+        _zoomGoal = float.NaN;
         if (_map == null) return;
         try
         {
@@ -181,7 +204,9 @@ internal sealed partial class Skin
         catch (Exception e) { Mod.LogOnce("map-back", e); }
         foreach (Canvas c in _areas) c.Opacity = 1f;
         foreach (MapPolyline w in _ways) w.Opacity = 1f;
-        foreach (Canvas c in _warnings) c.Opacity = 1f;
+        foreach (FrameworkElement c in _warnings) c.Opacity = 1f;
+        foreach (var kv in _dark) kv.Key.Foreground = kv.Value;
+        _dark.Clear();
         _warnings.Clear();
         _areas.Clear();
         _ways.Clear();
@@ -223,12 +248,26 @@ internal sealed partial class Skin
 
     // ---- what the game's own lines and texts leave to Sensor View ----
 
-    private static readonly Func<MapRenderable, bool> _lines = s => !(s is SeekerViewModel || s is WeaponContactViewModel || s is JamConeViewModel && Rows.Beams.Value);
+    // (weapon lines, courses at a height and jamming are drawn by Marks and Sensor View. With everything shown there is nothing to be unsure of: no error ellipses, user 2026-12-23)
+    private Func<MapRenderable, bool> _lines;
+    private bool _sure, _noRoute;
+    private bool Kept(MapRenderable s) => !(s is SeekerViewModel || s is WeaponContactViewModel || s is JamConeViewModel && Rows.Beams.Value || _sure && s is ErrorEllipseViewModel || _noRoute && s.GetType().Name == "PathSource");
+
+    /// <summary>The game lays its lines anew only when something changes: when what is left out changes, now.</summary>
+    private void SiftAgain()
+    {
+        bool sure = SensorViewApi.Info.ShowAllUnits, route = Pic.RouteRaised;
+        if (sure == _sure && route == _noRoute) return;
+        _sure = sure; _noRoute = route;
+        try { Map?.Sources?.InvalidateAll(); }
+        catch (Exception e) { Mod.LogOnce("map-lines", e); }
+    }
     private static readonly Func<object, bool> _texts = c => !(c is MapUnitViewModel || c is MapFormationViewModel || c is MapSalvoLabelViewModel || c is WaypointViewModel);
 
     private void Sift(bool on)
     {
         MapSourceSet lines = Map?.Sources;
+        _lines ??= Kept;
         MapLabelRegistry texts = Map?.LabelRegistry;
         // (a replay puts filters of its own there and takes them away afterwards)
         if (lines != null && (on ? lines.Filter == null : ReferenceEquals(lines.Filter, _lines))) lines.Filter = on ? _lines : null;
@@ -245,13 +284,19 @@ internal sealed partial class Skin
         for (int i = 0; i < _gizmos.Children.Count; i++)
         {
             UIElement e = _gizmos.Children[i];
-            if (e is MapPolyline flat && Aiming(flat)) { if (!_ways.Contains(flat)) _ways.Add(flat); }
+            // (where the free camera is: a black mark that shows on our dark ground only over a beam, user 2026-12-23: "it shouldn't show")
+            if (e is FrameworkElement eye && eye.DataContext is FreeCameraViewModel)
+            {
+                if (!_warnings.Contains(eye)) _warnings.Add(eye);
+                eye.Opacity = _covered ? 0f : 1f;
+            }
+            else if (e is MapPolyline flat && Aiming(flat)) { if (!_ways.Contains(flat)) _ways.Add(flat); }
             else if (UnitIconPatch.IconIn(e) is Canvas c)
             {
                 UnitIconPatch.Set(c, _covered);
                 if (c.DataContext is MapUnitViewModel m) Lifted(c, m);
             }
-            else if (e is ContentControl handle && handle.Content is GeoHandleViewModel g) { if (g.ContextMenuOwner is WaypointViewModel w) Lifted(handle, null, w); }
+            else if (e is ContentControl handle && handle.Content is GeoHandleViewModel g) { if (g.ContextMenuOwner is WaypointViewModel w) { Lifted(handle, null, w); if (_covered) Legible(handle); } }
             else if (e is MapControl.MapPanel dip && dip.DataContext is WaypointViewModel at) Lifted(dip, null, at);
             else if (e is MapControl.MapPanel aim && Aiming(aim)) { if (aim.Children.Count > 0 && !(aim.Children[0] is TextBlock)) Lifted(aim, null, null, true); }
             else if (e is Canvas area && Aiming(area)) { if (!_areas.Contains(area)) _areas.Add(area); }
@@ -272,6 +317,21 @@ internal sealed partial class Skin
         if (_covered) Sift(true);
     }
 
+    private readonly Dictionary<TextBlock, Brush> _dark = new Dictionary<TextBlock, Brush>();
+
+    /// <summary>The game's black letters - P and A where a sonobuoy is to be dropped - in white on our dark sea (user 2026-12-23: "invert color of buoy points").</summary>
+    private void Legible(DependencyObject e, int deep = 0)
+    {
+        if (e is TextBlock t && !_dark.ContainsKey(t) && t.Foreground is SolidColorBrush b && b.Color.R + b.Color.G + b.Color.B < 200)
+        {
+            if (_dark.Count > 200) _dark.Clear();
+            _dark[t] = t.Foreground;
+            t.Foreground = Brushes.White;
+        }
+        if (deep > 15) return;
+        for (int i = 0, n = VisualTreeHelper.GetChildrenCount(e); i < n; i++) Legible(VisualTreeHelper.GetChild(e, i), deep + 1);
+    }
+
     /// <summary>Part of the attack being aimed (the game's order state and its further torpedoes).</summary>
     private static bool Aiming(FrameworkElement e) => e.DataContext?.GetType().Name is "AttackingState" or "TorpedoSpreadPreview";
 
@@ -280,8 +340,8 @@ internal sealed partial class Skin
     /// <summary>And its flat line to the target, while ours is drawn along the weapon's way.</summary>
     private readonly List<MapPolyline> _ways = new List<MapPolyline>();
 
-    /// <summary>The game's flat radar warning and jamming signs.</summary>
-    private readonly List<Canvas> _warnings = new List<Canvas>();
+    /// <summary>The game's flat radar warning and jamming signs, and its mark for the free camera.</summary>
+    private readonly List<FrameworkElement> _warnings = new List<FrameworkElement>();
 
     // ---- heights ----
 
@@ -381,15 +441,17 @@ internal sealed partial class Skin
         LiftTo(_pivot + (float)(pixels * _unitsPerMetre / (scale * Mathf.Max(0.5f, Mathf.Cos(_tilt * Mathf.Deg2Rad)))));
     }
 
-    /// <summary>The map dragged: over the sea; the nearer to level, where a pixel up the window is miles of sea, the more of it up and down instead. Either way what is in the picture stays
-    /// with the mouse.</summary>
-    internal void Drag(float dx, float dy)
+    internal static bool Ctrl => TestKey == "ctrl" || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+
+    /// <summary>The map dragged: over the sea only, never up or down (user 2026-12-23: "altitude moving should be ctrl mouse"). Near level, where a pixel up the window is miles of sea, at most
+    /// four times as far as seen from above. With Ctrl: the height alone, the pivot going with the mouse.</summary>
+    internal void Drag(float dx, float dy, bool height = false)
     {
-        float flat = _tilt >= 89.9f ? 1f : Mathf.Clamp01(Mathf.Abs(Mathf.Sin(_tilt * Mathf.Deg2Rad)) / 0.25f);
+        if (height) { LiftBy(-dy); return; }
+        float flat = _tilt >= 89.9f ? 1f : Mathf.Clamp01(Mathf.Abs(Squash) / 0.25f);
         Point c = _map.LocationToView(_map.Center);
         Location to = _map.ViewToLocation(new Point(c.X - dx, c.Y - dy * flat));
         if (to != null) _map.Center = to;
-        LiftBy(dy * (1f - flat));
     }
 
     private ViewTransform _transform;
@@ -402,9 +464,12 @@ internal sealed partial class Skin
         catch (Exception e) { Mod.LogOnce("relay", e); }
     }
 
+    /// <summary>As far as it leans: a little past level, 95 degrees from straight down to either side (user 2026-12-23: "190 degree max, both sides like a book"; before, on to straight up from below).</summary>
+    private const float Lowest = -5f;
+
     private void SetTilt(float tilt)
     {
-        tilt = Mathf.Clamp(tilt, -90f, 90f);
+        tilt = Mathf.Clamp(tilt, Lowest, 90f);
         if (Mathf.Abs(tilt - _tilt) < 0.01f) { _tilt = tilt; return; }
         _tilt = tilt;
         if (_map != null) Relay();
@@ -475,6 +540,7 @@ internal sealed partial class Skin
         _clock.Restart();
         Pic.Draw();
         Raise(height);
+        SiftAgain();
         _took = _took * 0.95f + (float)_clock.Elapsed.TotalMilliseconds * 0.05f;
         _image.InvalidateVisual();
     }
@@ -505,9 +571,9 @@ internal sealed partial class Skin
                 _clickAt = px;
             }
             if (Game.Aiming) return;
-            // middle, or Alt + left: turn and tilt, with Ctrl the pivot up and down; Shift + middle: move the map, also where a unit or a text is in the way of the game's own drag
+            // middle, or Alt + left: turn and tilt, with Ctrl the pivot up and down (Ctrl + left: DragPatch, so a click with Ctrl stays the game's); Shift + middle: move the map, also where a unit or a text is in the way of the game's own drag
             bool alt = TestKey == "alt" || Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt), shift = TestKey == "shift" || Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift),
-                ctrl = TestKey == "ctrl" || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+                ctrl = Ctrl;
             if (e.ChangedButton == MouseButton.Middle) _hold = shift ? Hold.Pan : ctrl ? Hold.Lift : Hold.Turn;
             else if (e.ChangedButton == MouseButton.Left && alt) _hold = ctrl ? Hold.Lift : Hold.Turn;
             else return;
@@ -529,7 +595,7 @@ internal sealed partial class Skin
             Vector2 px = Pixel(p);
             Pic.Hover = _covered && Pic.Ready ? Picker.Under(Pic, px) : null;
             // (dragged with the left button, which the game's control does itself: the map no longer follows)
-            if (_click && Follow && (px - _clickAt).sqrMagnitude > 36f * Picture.Scale * Picture.Scale) Follow = false;
+            if (_click && Follow && !Ctrl && (px - _clickAt).sqrMagnitude > 36f * Picture.Scale * Picture.Scale) Follow = false;
             if (_hold == Hold.None && _covered && Pic.Ready && Game.Aiming && !Game.Drawing && OnMap(e.Source) && Picker.Target(Pic, px) is MapUnitViewModel m)
             {
                 // (the preview for the unit a click would take)
@@ -547,7 +613,7 @@ internal sealed partial class Skin
                 Drag(dx, dy);
                 return;
             }
-            if (_hold == Hold.Lift) { LiftBy(-dy); return; }   // (up is up: the pivot goes with the mouse)
+            if (_hold == Hold.Lift) { Drag(dx, dy, true); return; }   // (up is up: the pivot goes with the mouse)
             _map.Heading = Mathf.Repeat(_map.Heading - dx * Picture.TurnPerPixel, 360f);
             TiltTo(_tilt + dy * Picture.TiltPerPixel);
         }

@@ -32,6 +32,10 @@ internal static partial class Terrain
     private static Plugin.TerrainLookMode _look;
     private static bool _shadowsOn, _contoursOn;
     private static float _contourM = 91.44f;
+    private static TopoShade _topo;                       // the topographic look chosen; null: the standard one, TerrainMath's own colours
+    private static System.Func<float, bool, Color> _topoLines;
+    private static (string look, float strength, float safety) _topoOf;
+    private static int _topoStamp;
 
     /// <summary>Reads the look settings once per frame; the stamp changes when any of them does (every chunk copy is rebuilt then).</summary>
     private static void ReadLook()
@@ -41,6 +45,7 @@ internal static partial class Terrain
         _relief = Mathf.Clamp(Plugin.TerrainRelief.Value, 1f, 10f);
         _shadowsOn = Plugin.TerrainShadows.Value && _look != Plugin.TerrainLookMode.Classic;
         _contoursOn = Plugin.TerrainContours.Value;
+        ReadTopo();
         _contourM = Mathf.Clamp(Plugin.TerrainContourFeet.Value, 50f, 2000f) * 0.3048f;
         float az = Plugin.TerrainSunAzimuth.Value * Mathf.Deg2Rad, el = Mathf.Clamp(Plugin.TerrainSunHeight.Value, 5f, 85f) * Mathf.Deg2Rad;
         _sun = new Vector3(Mathf.Cos(el) * Mathf.Sin(az), Mathf.Sin(el), Mathf.Cos(el) * Mathf.Cos(az));
@@ -54,9 +59,21 @@ internal static partial class Terrain
             h = h * 31 + Mathf.RoundToInt(_contourM);
             h = h * 31 + Mathf.RoundToInt(Plugin.TerrainSunAzimuth.Value);
             h = h * 31 + Mathf.RoundToInt(Plugin.TerrainSunHeight.Value);
+            h = h * 31 + _topoStamp;
             h = h * 31 + Style.Background.GetHashCode();
             _stamp = h;
         }
+    }
+
+    private static void ReadTopo()
+    {
+        if (_look != Plugin.TerrainLookMode.Topographic || M.TopoColours.Value == SensorViewTopoLook.StandardNight && M.TopoStrength.Value > 0.99f) { _topo = null; _topoLines = null; _topoOf = default; _topoStamp = 0; return; }
+        var want = (SensorViewTopo.Of(M.TopoColours.Value), M.TopoStrength.Value, M.TopoSafety.Value * 0.3048f);
+        if (_topo != null && want == _topoOf) return;
+        _topoOf = want;
+        _topo = new TopoShade(SensorViewTopo.ThemeOf(want.Item1), want.Item2, want.Item3);
+        _topoLines = _topo.Line;
+        _topoStamp = want.GetHashCode() | 1;
     }
 
     // ---- shading ------------------------------------------------------------------------------------------------------------------
@@ -66,6 +83,7 @@ internal static partial class Terrain
     {
         if (_look == Plugin.TerrainLookMode.Classic) return BandColor(w.y, n, stepped);
         float shadow = _shadowsOn && _grid != null ? TerrainMath.Shadow(_grid, _gw, _gh, _gx0, _gz0, _gcell, w, _sun, _relief, Runner.MetersPerUnit) : 0f;
+        if (_topo != null) return _topo.At(w.y * Runner.MetersPerUnit, n, stepped, _hill / 0.8f, _relief, _sun, shadow, Style.Background);
         return TerrainMath.Colour(w, n, stepped, _look == Plugin.TerrainLookMode.Topographic, _hill, _relief, _sun, shadow, Style.Background, Runner.MetersPerUnit);
     }
 
@@ -172,7 +190,7 @@ internal static partial class Terrain
 
     /// <summary>The contour segments of one triangle (local corners, world heights): TerrainMath.ContourTri, shared with tools/OfflineRender.</summary>
     private static void ContourTri(Vector3 a, Vector3 b, Vector3 c, float ha, float hb, float hc) =>
-        TerrainMath.ContourTri(a, b, c, ha, hb, hc, _contourM, _look == Plugin.TerrainLookMode.Topographic, Runner.MetersPerUnit, _addSegment);
+        TerrainMath.ContourTri(a, b, c, ha, hb, hc, _contourM, _look == Plugin.TerrainLookMode.Topographic, Runner.MetersPerUnit, _addSegment, _topoLines);
 
     private static void EndContours(ref Mesh mesh, Bounds bounds)
     {

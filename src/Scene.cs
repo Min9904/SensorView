@@ -185,7 +185,6 @@ internal static partial class Scene
             a *= 1f - c.Dim;               // a lost track fading out
             Color col = c.Color;
             if (c.Place == 1) { EllipseSeen++; if (c.EllA > 0f) { EllipseOutline(c, col, a); EllipseCount++; } }
-            if (SymbolStacks.Now.Under(c.Obj)) continue;   // (another symbol of its formation stands for it)
 
             if (c.IsMine)
             {
@@ -246,7 +245,7 @@ internal static partial class Scene
             if (Plugin.ShowVelocity.Value && c.Vel.sqrMagnitude > 1e-9f)
                 Line(c.Pos, c.Pos + c.Vel * Plugin.VelocitySeconds.Value, col, a, a * 0.2f);
 
-            if (symbols && (salvos == null || !salvos.IsMember(c.Obj)))
+            if (symbols)   // (also each of a group: only their labels are one, user 2026-12-23)
             {
                 // on a map the selected one's brackets go round its model
                 bool round = Views.Map && c.Selected && c.Obj != null && Models.Drawn.Contains(c.Obj);
@@ -283,7 +282,14 @@ internal static partial class Scene
 
     private static void DrawSurfaceDropLine(Vector3 pos, Vector3 right, float h, Color col, float a)
     {
-        Looks.DropLine(Gl, pos, new Vector3(pos.x, 0f, pos.z), right, h, col, a * 0.45f, a * 0.15f, a * 0.3f);
+        // (over land it ends on the ground, not at sea level under it, user 2026-12-23)
+        float foot = 0f;
+        if (pos.y > 0f)
+        {
+            try { float ground = Terrain.HeightAt(pos); if (!Terrain.NoHeight(ground) && ground > 0f) foot = Mathf.Min(ground, pos.y); }
+            catch (System.Exception e) { Plugin.LogOnce("dropline-ground", e); }
+        }
+        Looks.DropLine(Gl, pos, new Vector3(pos.x, foot, pos.z), right, h, col, a * 0.45f, a * 0.15f, a * 0.3f);
     }
 
     private static void DrawSeabedColumn(Vector3 pos, float bed, Vector3 right, float h, Color col, float a)
@@ -345,6 +351,40 @@ internal static partial class Scene
         float fan = LookSettings.SurfaceSearchFanDeg.Of(Cats.Of(wb));
         if (fan <= 0f || !(wb is Missile m) || IsAirShot(m) || AntiAirMissile(m)) return -1f;
         return Mathf.Min(fan, sideHalfDeg);
+    }
+
+    private static readonly List<(Vector3 at, Color c)> _slice = new List<(Vector3, Color)>();
+
+    /// <summary>The search area of a missile at ships as a slice (SearchSlice); false: not this one, or not so set - its cone then.</summary>
+    private static bool Slice(WeaponBase wb, Vector3 eye, float face, Vector3 look, float halfDeg, Color col, float alpha, Vector3 cutNormal)
+    {
+        if (M.SurfaceSearch.Value != M.SurfaceSearchMode.Slice || !(wb is Missile m) || IsAirShot(m) || AntiAirMissile(m)) return false;
+        float reach = MapSeekerRange(wb), wall = LookSettings.SurfaceSearchFanDeg.Of(Cats.Of(wb));
+        _slice.Clear();
+        if (!SearchSlice.Build(_slice, eye, face, look, halfDeg, reach, wall, cutNormal, col, alpha)) return false;
+        ClearOutline();
+        Vector3 end = eye + new Vector3(look.x, 0f, look.z).normalized * reach;
+        if (OffScreen(eye, end, reach * Mathf.Tan(Mathf.Min(75f, halfDeg) * Mathf.Deg2Rad))) return true;
+        ConeCount++;
+        DrawLog.Shape("cone", eye, end, reach * Mathf.Sin(halfDeg * Mathf.Deg2Rad));
+        SliceTris();
+        if (!Views.Map && !Plugin.HybridView.Value && M.ConeGlow.Value && Plugin.SoftBeams.Value && LookSettings.BeamGlowStrength.Now > 0f)
+        {
+            // (its glow: the same slice a hair larger, a few times, each faint: a soft edge. Further apart they stood beside it as bands)
+            const int shells = 5;
+            for (int k = 1; k <= shells; k++)
+            {
+                _slice.Clear();
+                if (!SearchSlice.Build(_slice, eye, face, look, halfDeg, reach, wall, cutNormal, col, alpha * 0.13f * LookSettings.BeamGlowStrength.Now, 1f + 0.007f * k)) break;
+                SliceTris();
+            }
+        }
+        return true;
+    }
+
+    private static void SliceTris()
+    {
+        for (int i = 0; i + 2 < _slice.Count; i += 3) Tri(_slice[i].at, _slice[i].c, _slice[i + 1].at, _slice[i + 1].c, _slice[i + 2].at, _slice[i + 2].c);
     }
 
     /// <summary>
@@ -1376,7 +1416,8 @@ internal static partial class Scene
                 float so = Seekers.OpacityOf(kind, false);
                 if (Truth.Filter(SensorViewShapeKind.SearchCone, wb, wb, lockTarget, null, ref col, ref so))
                 {
-                    FovFrustum(seekerPt, seekerR, SeekerAxis(wb, seeker, look), side, MapSeekerRange(wb), col, so, cutN, SurfaceFan(wb, side), SkimNear(wb), SkimTop);
+                    if (!Slice(wb, seekerPt, seekerR, SeekerAxis(wb, seeker, look), side, col, so, cutN))
+                        FovFrustum(seekerPt, seekerR, SeekerAxis(wb, seeker, look), side, MapSeekerRange(wb), col, so, cutN, SurfaceFan(wb, side), SkimNear(wb), SkimTop);
                     SweepBeam(wb, seekerPt, seekerR, side, MapSeekerRange(wb), col, cutN);
                 }
             }
@@ -1417,7 +1458,8 @@ internal static partial class Scene
                 float so = Seekers.OpacityOf(kind, false);
                 if (Truth.Filter(SensorViewShapeKind.SearchCone, wb, wb, wb.CurrentIntendedTargetObject, null, ref col, ref so))
                 {
-                    FovFrustum(seekerPt, seekerR, SeekerAxis(wb, seeker, toIntended), half, MapSeekerRange(wb), col, so, cutN, SurfaceFan(wb, half), SkimNear(wb), SkimTop);
+                    if (!Slice(wb, seekerPt, seekerR, SeekerAxis(wb, seeker, toIntended), half, col, so, cutN))
+                        FovFrustum(seekerPt, seekerR, SeekerAxis(wb, seeker, toIntended), half, MapSeekerRange(wb), col, so, cutN, SurfaceFan(wb, half), SkimNear(wb), SkimTop);
                     SweepBeam(wb, seekerPt, seekerR, half, MapSeekerRange(wb), col, cutN);
                 }
             }

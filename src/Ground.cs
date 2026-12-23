@@ -24,6 +24,8 @@ public sealed class SensorViewGround
         public int Stamp { get; internal set; }
         internal Plugin.TerrainLookMode Mode;
         internal bool Stepped, Squares, Shadows, Contours, LandLines, SeaLines;
+        internal TopoPaint.Options TopoLook;
+        internal TopoShade Shade;        // (for Build: the topographic look of the view in the world, null = the standard one)
         internal float Hill, Relief, ContourM, Land = 1f;
         internal Vector3 Sun;
         internal Color Back;
@@ -38,6 +40,21 @@ public sealed class SensorViewGround
             l.SeaLines = seaLines;
             return l;
         }
+
+        /// <summary>
+        /// API 13, for Paint: a topographic look (TopoPaint, Topo/Theme.cs) instead of Sensor View's terrain colours. look: its id - "midnight", "army-map", "ecdis-day", "cold" ... - or the text
+        /// of a look file (it has line breaks). relief and strength: 1 = as the look has them; contourMetres: 0 = by the zoom; safetyMetres: a chart look's safety depth; bright: 1 = as it is.
+        /// </summary>
+        public Look Topographic(string look, float relief, float strength, float contourMetres, float safetyMetres, float bright)
+        {
+            var l = (Look)MemberwiseClone();
+            l.TopoLook = new TopoPaint.Options { Theme = SensorViewTopo.ThemeOf(look ?? ""), Relief = Mathf.Max(0f, relief), Strength = strength, Every = contourMetres, Safety = safetyMetres };
+            l.Land = Mathf.Max(0f, bright);
+            return l;
+        }
+
+        /// <summary>API 13: a look written out as a look file, to be changed by hand.</summary>
+        public static string TopographicFile(string look) { Topo.Theme t = TopoPaint.Find(look).Clone(); string from = t.Name; t.Id = "my-look"; t.Name = "My look"; return Topo.ThemeIni.Write(t, from); }
 
         /// <summary>The same colours, stepped or not as the user has them, but worked out at the squares' corners instead of one a square: with a fine
         /// grid the steps have clean edges and no squares show.</summary>
@@ -72,6 +89,8 @@ public sealed class SensorViewGround
         public float Step;
         /// <summary>The land's own colour at each point (as bright as it is to be shown); null: colours by height, as Look has them. With it the sea is water, light where shallow.</summary>
         public Color32[] Colours;
+        /// <summary>API 13: colours a step of the heights has each way (1: one a point): ((Width - 1) x Finer + 1) x ((Height - 1) x Finer + 1) of them, from the same first point.</summary>
+        public int Finer = 1;
     }
 
     private Mesh _mesh, _lines;
@@ -95,12 +114,14 @@ public sealed class SensorViewGround
             Topographic = look.Mode != Plugin.TerrainLookMode.Shaded, Stepped = look.Stepped, Shadows = look.Shadows, LandLines = look.LandLines, SeaLines = look.SeaLines,
             Hill = look.Hill, Relief = look.Relief, ContourM = look.ContourM, Sun = look.Sun, Back = look.Back, Land = look.Land,
         };
-        if (from.Colours != null && from.Colours.Length == from.Heights.Length)
+        int finer = Mathf.Max(1, from.Finer), gw = (from.Width - 1) * finer + 1, gh = (from.Height - 1) * finer + 1;
+        if (from.Colours != null && from.Colours.Length == gw * gh)
         {
-            how.Ground = from.Colours; how.GroundW = from.Width; how.GroundH = from.Height; how.GroundStep = texel / from.Step;
-            how.GroundX = At(corner.x + texel * 0.5f, from.First.x); how.GroundY = At(corner.y + texel * 0.5f, from.First.y);
+            how.Ground = from.Colours; how.GroundW = gw; how.GroundH = gh; how.GroundStep = texel / from.Step * finer;
+            how.GroundX = At(corner.x + texel * 0.5f, from.First.x) * finer; how.GroundY = At(corner.y + texel * 0.5f, from.First.y) * finer;
         }
-        Color32[] picture = TerrainBake.Paint(h, texelsWide, texelsHigh, texel, mpu, how, from.Step / texel, corner, threads);
+        Color32[] picture = look.TopoLook != null ? TopoPaint.Paint(h, texelsWide, texelsHigh, texel * mpu, mpu, look.TopoLook, look.LandLines, look.SeaLines, look.Land, look.Back, from.Step / texel, corner, threads)
+            : TerrainBake.Paint(h, texelsWide, texelsHigh, texel, mpu, how, from.Step / texel, corner, threads);
         TerrainBake.Give(h);
 
         float cell = Mathf.Max(size.x, size.y) / Mathf.Max(8, cells);
@@ -143,11 +164,13 @@ public sealed class SensorViewGround
         {
             if (look.Mode == Plugin.TerrainLookMode.Classic) return Terrain.BandColor(at.y, normal, look.Stepped);
             float shadow = look.Shadows ? TerrainMath.Shadow(heights, n, n, x0, z0, cell, at, look.Sun, look.Relief, mpu) : 0f;
+            if (look.Shade != null) return look.Shade.At(at.y * mpu, normal, look.Stepped, look.Hill / 0.8f, look.Relief, look.Sun, shadow, look.Back);
             return TerrainMath.Colour(at, normal, look.Stepped, look.Mode == Plugin.TerrainLookMode.Topographic, look.Hill, look.Relief, look.Sun, shadow, look.Back, mpu);
         }
         // (wide cells climb several contours each: fewer of them, or the hills are all line)
         float nm = cell * mpu / 1852f, every = look.ContourM * (nm < 0.45f ? 1f : nm < 0.9f ? 2f : nm < 2f ? 5f : 10f);
         bool topographic = look.Mode == Plugin.TerrainLookMode.Topographic;
+        System.Func<float, bool, Color> lines = look.Shade != null ? look.Shade.Line : (System.Func<float, bool, Color>)null;
         // the rows in a few strips, each worked out by a thread of its own, then put one after the other
         int strips = Mathf.Clamp(System.Environment.ProcessorCount / 2, 1, 6);
         var part = new (List<Vector3> v, List<Color32> c, List<int> tri, List<Vector3> lv, List<Color32> lc)[strips];
@@ -194,8 +217,8 @@ public sealed class SensorViewGround
                         tri.Add(i); tri.Add(i + n); tri.Add(i + n + 1); tri.Add(i); tri.Add(i + n + 1); tri.Add(i + 1);
                     }
                     if (!look.Contours) continue;
-                    TerrainMath.ContourTri(a, b, e, a.y, b.y, e.y, every, topographic, mpu, Segment);
-                    TerrainMath.ContourTri(a, e, d, a.y, e.y, d.y, every, topographic, mpu, Segment);
+                    TerrainMath.ContourTri(a, b, e, a.y, b.y, e.y, every, topographic, mpu, Segment, lines);
+                    TerrainMath.ContourTri(a, e, d, a.y, e.y, d.y, every, topographic, mpu, Segment, lines);
                 }
             part[number] = (v, c, tri, lv, lc);
         }
@@ -302,7 +325,7 @@ internal static partial class Terrain
         return new SensorViewGround.Look
         {
             Stamp = _stamp * 2 + (Plugin.TerrainBands.Value ? 1 : 0), Mode = _look, Stepped = Plugin.TerrainBands.Value, Squares = Plugin.TerrainBands.Value, Shadows = _shadowsOn, Contours = _contoursOn,
-            Hill = _hill, Relief = _relief, ContourM = _contourM, Sun = _sun, Back = Style.Background, LandLines = _contoursOn, SeaLines = _contoursOn,
+            Shade = _topo, Hill = _hill, Relief = _relief, ContourM = _contourM, Sun = _sun, Back = Style.Background, LandLines = _contoursOn, SeaLines = _contoursOn,
         };
     }
 

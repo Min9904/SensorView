@@ -25,6 +25,10 @@ internal sealed class Picture
     internal float Range = 1000f;                              // world units from bottom to top
     internal float Tilt = 90f;                                 // 90 = straight down, 0 = level, below 0 = from under the sea, looking up
     internal float Lift;                                       // the pivot's height over the sea (world units; below 0 = under it)
+    /// <summary>Seen from under the sea, or turning about a point under it.</summary>
+    internal bool Under => Tilt < -0.2f || Lift < -30f * Orders.Foot;
+    /// <summary>The selected unit's course was drawn at its heights: the game's flat one is not wanted.</summary>
+    internal bool RouteRaised;
     internal float Yaw;                                        // from true north, clockwise
 
     internal Picture(string name)
@@ -40,17 +44,22 @@ internal sealed class Picture
         SensorViewApi.AddCameraView(View);
     }
 
-    /// <summary>A leader's symbol that stands for several of its formation has the formation's name on its label (others that do, further back in a long one, their own: not the same name twice);
-    /// on a whole label the formation's stands over the unit's own.</summary>
+    /// <summary>A label that speaks for several of a formation (their symbols lie over each other): the formation's name and how many, on the leader's; else the unit's own and how many more. On a
+    /// whole label the formation's stands over the unit's own.</summary>
     private string NameOf(ObjectBase o)
     {
         bool whole = View.WholeLabels || o == Hover || o == Game.Selected;
-        return !whole && o.IsFormationLeader && View.StandsFor(o) > 1 && Chart.FormationName(o) is string all ? all : Chart.NameOf(o, whole);
+        int n = View.StandsFor(o);
+        string all = n > 1 ? Chart.FormationName(o) : null;
+        if (all != null && o.IsFormationLeader && !whole) return $"{all} ({n})";
+        return Chart.NameOf(o, whole) + (n > 1 && !(whole && all != null) ? $" +{n - 1}" : "");
     }
 
     private string Head(ObjectBase o)
     {
-        string own = Rows.ChartText.Value ? Chart.Head(o) : null, all = View.StandsFor(o) > 1 ? Chart.FormationName(o) : null;
+        int n = View.StandsFor(o);
+        string own = Rows.ChartText.Value ? Chart.Head(o) : null, all = n > 1 ? Chart.FormationName(o) : null;
+        if (all != null) all = $"{all} ({n})";
         return all == null ? own : own == null ? all : all + "\n" + own;
     }
 
@@ -138,6 +147,8 @@ internal sealed class Picture
         View.StrokePixels = 1.6f * Mathf.Max(0.8f, size);
         View.ModelMinPixels = Least * Scale;
         View.MiniatureOf = Rows.ModelScale.Value > 1.01f ? _sizeOf : null;
+        View.Buoys = Rows.Buoys.Value != BuoyLook.Off;
+        View.BuoyLabels = Rows.Buoys.Value == BuoyLook.Labels;
         View.WholeLabels = Rows.WholeLabels.Value;
         View.LabelStyle = SensorViewLabelStyle.Classic + (int)Rows.LabelStyle.Value;
         View.GroupWeaponLabels = Rows.Munitions.Value;

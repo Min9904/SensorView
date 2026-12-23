@@ -14,7 +14,7 @@ internal sealed partial class Skin
     internal static string TestKey;
 
     internal void CentreOn(ObjectBase o) { if (_map != null && o != null) { _map.ResetTransformCenter(); _map.Center = new Location(Game.ToGeo(o.transform.position)); } }
-    internal void ZoomTo(float level) { if (_map != null) { _map.ResetTransformCenter(); _map.ZoomLevel = level; } }
+    internal void ZoomTo(float level) { if (_map != null) { _zoomGoal = float.NaN; _map.ResetTransformCenter(); _map.ZoomLevel = level; } }
     internal void TurnTo(float heading, float tilt) { if (_map != null) _map.Heading = heading; TiltTo(tilt); }
 
     internal string TestWheel(float x, float y, int delta)

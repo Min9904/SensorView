@@ -6,6 +6,7 @@ using Noesis;
 using SeaPower;
 using SeapowerUI;
 using SeapowerUI.ViewModels;
+using Unity.Mathematics;
 using UnityEngine;
 
 namespace SensorViewMap;
@@ -68,11 +69,29 @@ internal static class Game
     internal const float MetresPerUnit = 67.200066f;
     internal const float UnitsPerNm = 1852f / MetresPerUnit;
 
-    internal static GeoPosition ToGeo(Vector3 world) => Utils.worldPositionFromUnityToLongLat(new Vector3(world.x, 0f, world.z), Globals._currentCenterTile);
+    // The game's own two conversions (Utils) round to a float while the place is still counted in tiles from the corner of the world: steps of up to half a metre and more, several pixels
+    // on a map zoomed in closely, where the picture then trembled (user 2026-12-23: "smooth out movement when zooming in"). The same sums, rounded last.
+    private const double Tile = 330.71396f;   // (world units; the game's own number)
+
+    internal static GeoPosition ToGeo(Vector3 world)
+    {
+        Vector2 mid = Globals._currentCenterTile;
+        if (!Globals.LCCTerrain.Enabled.Data) return Utils.worldPositionFromUnityToLongLat(new Vector3(world.x, 0f, world.z), mid);
+        var tile = new double2(world.x / Tile + Mathf.FloorToInt(mid.x) + 0.5, -world.z / Tile + Mathf.FloorToInt(mid.y) + 0.5);
+        GeoPosition g = Globals.LCCTerrain.LambertProjection.Data.InverseTransform(GridFrame.LccTileToProjected(tile, Globals.LCCTerrain.MapExtent.Data, Globals.LCCTerrain.TexSize.Data));
+        g._height = 0.0;
+        return g;
+    }
 
     internal static Vector3 ToWorld(GeoPosition g)
     {
-        Vector3 v = Utils.longLatToLocalV3(g, Globals._currentCenterTile);
+        Vector2 mid = Globals._currentCenterTile;
+        if (Globals.LCCTerrain.Enabled.Data)
+        {
+            double2 tile = Utils.longLatToLccTileCoord(g);
+            return new Vector3((float)(Tile * (tile.x - Mathf.FloorToInt(mid.x) - 0.5)), 0f, (float)(-Tile * (tile.y - Mathf.FloorToInt(mid.y) - 0.5)));
+        }
+        Vector3 v = Utils.longLatToLocalV3(g, mid);
         v.y = 0f;
         return v;
     }

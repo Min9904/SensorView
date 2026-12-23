@@ -8,6 +8,66 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
+## 2026-12-23 (search slice, topographic map)
+
+- **The search area of a missile at ships is a slice** (user, to-do 165): four flat sides running together at the seeker, cut there as its face is, and at the end of its range one curved wall standing on the sea, all in
+  one colour. The wall is as high for every height, so a high flier's slice slants down and a sea-skimmer's lies flat. The new standard of Surface search (who had the old standard is moved once); the other shapes stay
+  as choices. The same on the map for a planned attack. SearchSlice.cs, SensorViewApi.SearchSliceOf (API 13).
+- **Map: terrain colours "Topographic"**, with the looks and settings of the R.A.T.S. Topographic Map by Lukas Struckl (Ratte), version 1.6.2 (MIT), whose author gave permission on 2026-12-23: 19 looks and our own
+  "Cold", hill shading, colour strength, contour steps, a chart's safety depth, and look files (same format and folder as theirs: BepInEx/config/SeaPowerTopo/themes). The standard stays Sensor View's. src/Topo, TopoPaint.cs, map TopoFile.cs.
+- Choices with more than eight values are stepped through with < and > in both menus.
+- **The topographic looks in the view in the world too** (user): Appearance > Land and sea > Terrain on Topographic has "Topographic look" (the 20 looks and Own file), with colour strength, a chart's safety depth and Look as a
+  file. "Standard, night" is what it was and stays the standard. Light, shadows and contour spacing are Sensor View's. TopoShade.cs; the list and the own file are one for view and map (SensorViewTopo, API 13).
+- **Map, attack being aimed: the line ends where the seeker comes on**, from there its area is drawn (user); on from launch: no line. A weapon without a seeker area keeps its whole line.
+- **Fixed: the planned seeker looked out level instead of down at the target** when the target was nearer than 2 % of its range (user's picture: 2 nm from a ship, from 17,800 ft).
+- Fixed: drop lines went on below the ground; the line to a target stayed after the target was gone. Topographic looks on the map have a grain and are sharper. Colour presets are back (Appearance).
+- Looked at the Topographic Map's newest version (1.8.1): its looks are the same to the byte as 1.6.2's, so 1.6.2 (MIT) stays.
+
+## 2026-12-23 (evening playtest, to-do 164)
+
+- **Map: a line from each missile and torpedo to its target** (user: "there is no green line"), as on the game's map; under Guidance lines. Marks.Targets.
+- **Map: an enemy's trail is at its height** where the game's map prints one, no longer on the sea under it (Trails, Views.KnownHeight).
+- **Bombs that only fall and unguided rockets of others are their model only in Fair** (user): the game's map never shows them (Runner.NoSign). Grouping also counts bombs and rockets.
+- **End X marks are never merged**: each weapon has its own X and text.
+- **Map: no second copy of a course on the sea** below the one at its height, nor of an attack's line.
+- **Map: the centre dot and its ring are blue, and stay on, while the view or the dot is under the sea** (user), and the map leans at most 5 degrees past level (95 from straight down to either side, 190 in all).
+- **Cheat mode: no error ellipses on the map.**
+- **Side colours as in the game**: green is neutral; allies have your own colour, the "Friendly" row is gone. A neutral colour that was still the old gray changes by itself.
+- **Buoy labels in the label styles** (range heard, range pinged, time left, side of the layer), and **Sonobuoys: Off / Symbol only / With labels**, for the view and for the map each. Another side's buoy has no cable any more (to-do 141).
+- **A submarine your sonar holds closely (within half a mile) is drawn at its depth**, with the depth on its label, no longer as a column (user: "at some point sonar should be pinpoint"). The depth is the game's own estimate. Fair only.
+- **Fix: cavitation was invisible** (to-do 101): the game's bubble material has a tint with alpha 0, which was taken over; and just above the water it was left to the game, which shows it only from below.
+- **Map: detail of the game's ground**, a slider (1 to 8) for the terrain "As in the game": the game knows what grows only every half mile. Cover.Paint.
+- **Check mark: the time before it is the game's own number**, with its tenths and below zero (Reaction).
+- **Map: the black letters of buoy drop points are white.**
+- **Map: the line from a weapon to its target goes when the target is lost** (user); it never showed more than your side's own track.
+- Topographic looks: a fine grain in the relief between the game's heights (half a mile apart), as Sensor View's own look has; close up they looked blurred.
+- **Fix: the line down from a unit ends on the ground** over land, no longer at sea level below it; a tank or site has none (user). View and map, waypoints too.
+- **Colour presets are back** (user), under the colours in Appearance: the standard colours, palettes of addons (colour-blind), your own saved ones.
+- **Ship wakes: Off / Hunted ships / Every ship** (user). Every ship: recorded from the moment it is chosen; another side's only while your side has a fix on the ship. For the view and the map. Runner._wakeLog.
+- API 13: SensorViewCameraView.Buoys / BuoyLabels, SensorViewGround.Source.Finer.
+
+## 2026-12-23 (every symbol, group labels, one rule each)
+
+- **Grouping merges labels only** (user: "symbol should still draw even with compression, only label is compressed"): every unit and missile of a group keeps its symbol, in the view in the world and on the map, and can be clicked.
+  The label says how many: "Test Formation (4)", "Ticonderoga +3", "8x SS-N-19". The small number beside the symbol is gone.
+- **The label of a group is in its middle** (user, of one at the first of eight): on the map at the missile nearest to the middle, in the view in the world at the right of the group, level with its middle.
+- **Fix: a small black arrow on the map** (user): the game's mark for the free camera, which shows on our dark ground only over a beam. Hidden while our map is shown.
+- **Height on the map is Ctrl + mouse** (user): hold Ctrl and drag, left or middle button, to move the centre up or down. A drag without Ctrl moves over the sea only; near level it used to change the height too.
+- **Smoother map when zoomed in** (user): the game rounds places to steps of up to about half a metre, several pixels close up; the map now works them out exactly (Game.ToWorld / ToGeo). The wheel glides to its zoom
+  and loses no notch of a fast turn (Skin.ZoomBy); a followed unit is kept to a twentieth of a pixel, not half of one.
+- **Fix: bites flickering out of the planned seeker cone on the map** (user: "random pulsing eating in radar cut"): the cone of a low missile is now cut as one solid by the sea and by its ceiling, no longer ray by ray
+  (Marks.Cone); for a ship the cut is the sea, not the ship's own height.
+- **The map no longer has rules of its own where Sensor View has them** (user): who belongs to a formation (SensorViewApi.FormationOf), and the look of the seeker cone while an attack is planned: colour, strength, on / off and
+  the low fan of missiles at ships are the user's cone settings now, as for the missile in flight (SensorViewApi.PlannedSeeker). API 12.
+- New test mission "SV 25: Checks 127 to 158" (SensorViewTests), loaded and tried in the game.
+
+## 2026-12-23 (volume, window record)
+
+- **Minimum volume and Fixed volume** (user), in General, Measurements and sound; they replace "Keep sound when zoomed out" and "Listener distance". For the unit the camera follows, in percent of its loudest. Minimum (20 % as
+  standard, about the old 300 m): never quieter, however far you zoom out; 0 = as in the game. Fixed (off as standard): always this loud, near or far. Old settings carry over. SoundListener.DistanceFor. Measured in the game.
+- **Map addon: a record of windows that do not appear** (user, of the Flight Deck: "attach debugger"). A window that is off the screen, has no size, is hidden or lies wholly under another, or whose button is clicked over and
+  over, is written with everything about it to `BepInEx/SensorViewMap-windows.txt`, which stays after a restart. Off the screen, without a size or not made at all: it is also opened anew. Windows.Record.
+
 ## 2026-12-23 (Plastic, other mods' sky)
 
 - **Plastic is the standard model style** (user), no longer Holographic. A style already saved in the settings file stays.

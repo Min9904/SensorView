@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace SensorView;
 
-/// <summary>The missile symbols chosen for one camera's last picture, also used by its labels and click picker.</summary>
+/// <summary>Which missiles of one camera's last picture share a label; each keeps its symbol (user 2026-12-23). Also for its click picker.</summary>
 internal sealed class SalvoGroups
 {
     internal static readonly SalvoGroups Main = new SalvoGroups();   // (a camera view has its own: SensorViewCameraView.Salvos)
@@ -67,7 +67,7 @@ internal sealed class SalvoGroups
 
     internal bool TryGet(ObjectBase obj, out Plot plot)
     {
-        if (_picture.Index.Count != 0 && obj is Missile && obj != null && _picture.Index.TryGetValue(obj, out int i))
+        if (_picture.Index.Count != 0 && obj is WeaponBase && obj != null && _picture.Index.TryGetValue(obj, out int i))
         {
             plot = _picture.Plots[i];
             return true;
@@ -77,6 +77,23 @@ internal sealed class SalvoGroups
     }
 
     internal bool IsMember(ObjectBase obj) => TryGet(obj, out Plot p) && p.Count == 0;
+
+    /// <summary>Where the label of a group goes (pixels, from the bottom left): at the right of all of them, level with their middle.</summary>
+    internal Vector3 LabelPlace(in Plot leader)
+    {
+        if (leader.Count <= 1) return leader.Screen;
+        int number = _picture.Index[leader.Obj];
+        float right = float.MinValue, sum = 0f;
+        int n = 0;
+        foreach (Plot p in _picture.Plots)
+        {
+            if (p.Leader != number) continue;
+            right = Mathf.Max(right, p.Screen.x);
+            sum += p.Screen.y;
+            n++;
+        }
+        return n == 0 ? leader.Screen : new Vector3(right, sum / n, leader.Screen.z);
+    }
 
     internal bool Matches(Camera cam) => _camera == cam && _mode == Plugin.Visibility.Value;
 
@@ -111,7 +128,7 @@ internal sealed class SalvoGroups
         {
             Contact c = contacts[i];
             // Keep focus contacts separate. Match ClickPick's fair limit: following an estimate would expose the true spot.
-            if (!(c.Obj is Missile m) || c.Bare || c.LabelOnly || c.Dead || !c.Live || !c.Identified || c.Selected || c.Obj == Runner.Spectated
+            if (!c.IsWeapon || !(c.Obj is WeaponBase m) || c.Bare || c.LabelOnly || c.Dead || !c.Live || !c.Identified || c.Selected || c.Obj == Runner.Spectated
                 || (!all && !c.Own && (c.Place != 0 || c.Ring)) || !Plugin.LabelsBy.On(Cats.Of(m)) || !Scene.ContactSymbolShown(c)) continue;
             Vector3 screen = cam.WorldToScreenPoint(c.Pos);
             if (screen.z < near || screen.z > far || !viewport.Contains(screen) || !FindName(c, out int line, out int nameAt)) continue;

@@ -213,7 +213,8 @@ public static class SensorViewApi
     /// The extension API's version. 1 = ISensorViewExtension, labels, canvas, rules, text, layouts. 2 = SensorViewModule (Frame, DrawScreen,
     /// OnEvent, Settings), SensorViewInfo, SensorViewScreen. Only grows; nothing a version gave is taken away.
     /// </summary>
-    public const int ApiVersion = 11;   // 11 (2026-12-23): GuidanceSymbol - an addon's own label symbol for a guidance state; SensorViewCameraView.GroupWeaponLabels
+    public const int ApiVersion = 13;   // 13 (2026-12-23): camera views' Buoys / BuoyLabels, ground colours finer than its heights. 12: FormationOf, PlannedSeeker
+    // 11 (2026-12-23): GuidanceSymbol - an addon's own label symbol for a guidance state; SensorViewCameraView.GroupWeaponLabels
     // 10 (2026-12-23): layers of a picture (SensorViewLayers), painted ground, a camera view's own symbol size, label style, names and rows; Button and When for menu rows; OpenMenu
     // 9 (2026-12-22): AddCameraView (Sensor View's picture in an addon's camera), SafeFocus
     // 8 (2026-11-09): mod support moved to addons - GuidanceColour, Notching, SeekerLook, LossCause,
@@ -259,6 +260,22 @@ public static class SensorViewApi
     /// fair modes only your own (else your first unit). null: nothing.
     /// </summary>
     public static SeaPower.ObjectBase SafeFocus => Runner.SafeFocus();
+
+    // ---- API 12 (2026-12-23): rules an addon would else have to write a second time ----
+
+    /// <summary>What a unit belongs to as far as you may know it: its formation, yours and your allies' only; null: none, or not to be told.</summary>
+    public static object FormationOf(SeaPower.ObjectBase o) => SymbolStacks.FormationOf(o);
+
+    /// <summary>How the search cone of a weapon that is not fired yet is to look: the user's own cone settings, as they hold once it flies. target: what it is planned for (null: a place).
+    /// ceilingDeg: no higher above the horizon than this (a missile at ships or land), -1: no limit. False: such cones are switched off.</summary>
+    public static bool PlannedSeeker(SeaPower.AmmunitionParameters ap, SeaPower.ObjectBase target, out UnityEngine.Color colour, out float opacity, out float ceilingDeg)
+        => Seekers.Planned(ap, target, out colour, out opacity, out ceilingDeg);
+
+    /// <summary>API 13: the search area of a missile at ships as Sensor View draws it (SearchSlice), as triangles to be drawn as they are, three corners each. wallDeg: PlannedSeeker's ceilingDeg.
+    /// False: the user has another shape for them, or there is none for this place - a cone of your own then.</summary>
+    public static bool SearchSliceOf(System.Collections.Generic.List<(UnityEngine.Vector3 at, UnityEngine.Color colour)> into, UnityEngine.Vector3 eye, UnityEngine.Vector3 look, float halfDeg, float reach,
+                                     float wallDeg, UnityEngine.Color colour, float opacity)
+        => M.SurfaceSearch.Value == M.SurfaceSearchMode.Slice && wallDeg > 0f && SearchSlice.Build(into, eye, reach * 0.0005f, look, halfDeg, reach, wallDeg, default, colour, opacity);
 
     // ---- API 10 (2026-12-23) ----
 

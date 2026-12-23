@@ -197,7 +197,19 @@ internal sealed class SettingsPage : MonoBehaviour
                 name.VerticalAlignment = VerticalAlignment.Center;
                 g.Children.Add(name);
                 var all = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-                foreach (Enum v in Enum.GetValues(now.GetType()))
+                Array of = Enum.GetValues(now.GetType());
+                if (of.Length > 8)       // (more than fit side by side: one at a time, with a button to either side)
+                {
+                    int at = Mathf.Max(0, Array.IndexOf(of, now));
+                    foreach (int by in new[] { -1, 0, 1 })
+                    {
+                        var b = new Button { Content = by < 0 ? "<" : by > 0 ? ">" : at < r.Names.Length ? r.Names[at] : now.ToString(), Focusable = false, MinWidth = by == 0 ? 180f : 0f, Padding = new Thickness(8f, 2f, 8f, 2f), Margin = new Thickness(3f, 0f, 0f, 0f) };
+                        int to = (at + (by == 0 ? 1 : by) + of.Length) % of.Length;
+                        b.Click += (s, e) => { Put(r, of.GetValue(to)); Fill(); };
+                        all.Children.Add(b);
+                    }
+                }
+                else foreach (Enum v in of)
                 {
                     int i = Convert.ToInt32(v);
                     var b = new Noesis.ToggleButton { Content = i < r.Names.Length ? r.Names[i] : v.ToString(), IsChecked = v.Equals(now), Focusable = false, Padding = new Thickness(8f, 2f, 8f, 2f), Margin = new Thickness(3f, 0f, 0f, 0f) };

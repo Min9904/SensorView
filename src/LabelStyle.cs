@@ -340,6 +340,23 @@ internal static class LabelStyle
         }
     }
 
+    /// <summary>A sonobuoy (user 2026-12-23: "I don't think we have revamped buoy labels"): how far it listens and pings, the time it has left; which side of the layer its hydrophone hangs.</summary>
+    internal static void Buoy(LabelFields f, LabelLines lines)
+    {
+        Begin();
+        f.TryGet("name", out string name, out Color c);
+        Put(lines, "name", name, c, "");
+        NewRow();
+        _numbers.Clear();
+        if (f.TryGet("passive", out string v, out c)) Number("passive", LabelSymbols.Noise, v + "nm", v, "Hears ", c);
+        if (f.TryGet("active", out v, out c)) Number("active", LabelSymbols.Activesonar, v + "nm", v, "Pings ", c);
+        if (f.TryGet("life", out v, out c)) Number("life", LabelSymbols.Impact, v, v, "", c);
+        PutNumbers(lines, 0, _numbers.Count);
+        NewRow();
+        string where = f.TryGet("falling", out string falls, out _) ? falls : f.TryGet("layer", out string side, out _) ? side : null;
+        Put(lines, "layer", where, default, "");
+    }
+
     /// <summary>The one line a map gives everybody: the name and the figure that counts.</summary>
     internal static void Short(LabelFields f, LabelLines lines, in Of o)
     {

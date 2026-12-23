@@ -66,17 +66,17 @@ internal static class TiltAnglePatch
 [HarmonyPatch(typeof(MapBase), nameof(MapBase.ZoomMap))]
 internal static class ZoomPatch
 {
-    private static void Prefix(MapBase __instance, ref Point center)
+    // (the wheel asks for so much more than the zoom it is at now: Skin.ZoomBy adds that to where a zoom still running is going, so no notch of a fast turn is lost)
+    private static bool Prefix(MapBase __instance, float zoomLevel)
     {
-        if (Skin.Of(__instance) != null) center = new Point(__instance.ActualWidth * 0.5f, __instance.ActualHeight * 0.5f);
+        Skin skin = Skin.Of(__instance);
+        if (skin == null) return true;
+        skin.ZoomBy(zoomLevel - __instance.ZoomLevel);
+        return false;
     }
-
-    // (zoomed about the middle the control needs no place to hold on to; with the pivot off the sea it would take the wrong one and creep away)
-    private static readonly FieldInfo _anchor = AccessTools.Field(typeof(MapBase), "zoomAnchorLocation");
-    private static void Postfix(MapBase __instance) { if (Skin.Of(__instance) != null) _anchor?.SetValue(__instance, null); }
 }
 
-/// <summary>The left button's drag: ours on a Sensor View map, so it also works where the sea is seen from its edge (Skin.Drag).</summary>
+/// <summary>The left button's drag: ours on a Sensor View map, so it also works where the sea is seen from its edge; with Ctrl it moves the pivot up and down (Skin.Drag).</summary>
 [HarmonyPatch]
 internal static class DragPatch
 {
@@ -91,7 +91,7 @@ internal static class DragPatch
         MapBase map = _mapOf?.Invoke(__instance, null) as MapBase;
         Skin skin = map != null ? Skin.Of(map) : null;
         if (skin == null) return true;
-        try { skin.Drag(args.HorizontalChange - ____lastDelta.X, args.VerticalChange - ____lastDelta.Y); }
+        try { skin.Drag(args.HorizontalChange - ____lastDelta.X, args.VerticalChange - ____lastDelta.Y, Skin.Ctrl); }
         catch (Exception e) { Mod.LogOnce("drag", e); }
         ____lastDelta = new Point(args.HorizontalChange, args.VerticalChange);
         return false;

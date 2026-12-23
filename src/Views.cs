@@ -64,6 +64,8 @@ public sealed class SensorViewCameraView
     /// <summary>API 11: how far apart (nautical miles) two of them may be at most to be counted together; each only has to be so close to the next one, a long line is one group. Never less than 60 pixels,
     /// never more than 200: zoomed in they part.</summary>
     public float GroupWeaponsWithinNm;
+    /// <summary>API 13: sonobuoys in this picture, and their labels (the selected one always has its own).</summary>
+    public bool Buoys = true, BuoyLabels = true;
     /// <summary>API 10: how many units an object's symbol stands for in this picture: 1 for itself alone, 0 when it lies under another one's.</summary>
     public int StandsFor(ObjectBase o) => Stacks.Of(o);
     /// <summary>API 10, with EveryLabel: what a unit is called in its label; null: as in the view in the world.</summary>
@@ -139,7 +141,7 @@ public sealed class SensorViewCameraView
         float d2 = radius * radius;
         foreach (var (obj, px, _) in Drawn)
         {
-            if (obj == null || obj.IsDestroyed || Stacks.Under(obj)) continue;
+            if (obj == null || obj.IsDestroyed) continue;
             float d = (px - pixel).sqrMagnitude;
             if (d < d2) { d2 = d; best = obj; }
         }
@@ -155,7 +157,7 @@ public sealed class SensorViewCameraView
         _near.Clear();
         foreach (var (obj, px, _) in Drawn)
         {
-            if (obj == null || obj.IsDestroyed || Stacks.Under(obj)) continue;
+            if (obj == null || obj.IsDestroyed) continue;
             float d = (px - pixel).sqrMagnitude;
             if (d < radius * radius) _near.Add((d, obj));
         }
@@ -240,11 +242,33 @@ internal static class Views
     internal static bool KnownHeight(ObjectBase o, out float height)
     {
         height = 0f;
-        if (o == null || !(o.IsAirUnit || o.isWeapon())) return false;
+        if (o == null) return false;
+        if (o is Submarine || o is Torpedo) return KnownDepth(o, out height);
+        if (!(o.IsAirUnit || o.isWeapon())) return false;
         var a = Globals._playerTaskforce?.PlottingTable?.VehicleForObject(o)?.Altitude;
         if (!a.HasValue) return false;
         height = a.Value.Value.Estimate;
         return height > 0.001f;
+    }
+
+    private const float Close = 0.5f / 60f;      // half a nautical mile, in degrees
+    private static readonly Dictionary<ObjectBase, (float y, float at)> _depth = new Dictionary<ObjectBase, (float, float)>();
+
+    /// <summary>The depth sonar has worked out (Sonar's TrackAltitude: exact from a ping, a guess round the right one while it only listens), once the contact is held within half a mile:
+    /// before that a depth would say more than its place. The guess is another one every time: drawn as it settles.</summary>
+    private static bool KnownDepth(ObjectBase o, out float depth)
+    {
+        depth = 0f;
+        Vehicle v = Globals._playerTaskforce?.PlottingTable?.VehicleForObject(o);
+        if (v == null || !v.Altitude.HasValue) return false;
+        var e = v.ErrorEllipse;
+        if (v.BearingFan != null || e != null && !(e.SemiMajorAxis < Close)) return false;
+        float now = Time.unscaledTime;
+        depth = Mathf.Min(0f, v.Altitude.Value.Value.Estimate);
+        if (_depth.TryGetValue(o, out var was) && now - was.at < 5f) depth = Mathf.Lerp(was.y, depth, 1f - Mathf.Exp(-(now - was.at) * 0.7f));
+        else if (_depth.Count > 300) _depth.Clear();
+        _depth[o] = (depth, now);
+        return depth < -0.001f;
     }
 
     /// <summary>In such a view: another side's object that is not one of its contacts - nothing starts or ends on it.</summary>

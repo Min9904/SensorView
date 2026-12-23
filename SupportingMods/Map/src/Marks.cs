@@ -69,14 +69,15 @@ internal static class Marks
                 for (int i = 0; i < view.Count; i++)
                 {
                     ObjectBase o = view.ObjectAt(i);
-                    if (view.StandsFor(o) == 0) continue;
                     Vector3 at = view.PlaceAt(i);
                     bool own = o._taskforce == Globals._playerTaskforce;
-                    if (own || !fair || at.y > 0.001f) Stem(at, own ? _own : _ellipse);
+                    if (own || !fair || Mathf.Abs(at.y) > 0.001f) Stem(at, own ? _own : _ellipse);
                     else if (HeightOf(o) != 0f && !(Entry(o)?.ErrorEllipse != null)) Line(at, at + Vector3.up * HeightOf(o), Fade(_ellipse, 0.45f), Fade(_ellipse, 0f));
                 }
             }
+            if ((view.Layers & SensorViewLayers.GuidanceLines) != 0) Targets(view, pal, fair);
             ObjectBase sel = Game.Selected;
+            pic.RouteRaised = false;
             if (signs && Rows.Webs.Value && Chart.LayerOn("FORMATION_ELEMENTS")) Webs(view, Light(Of(pal.ColorOf(MapColor.FormationMembershipLine))));
             // (the unit the game shows below stays when nothing is selected on the map any more: then its course goes, as the game's does, user 2026-12-23)
             if (sel != null && sel._taskforce == Globals._playerTaskforce && Chart.Of(sel)?.Selected == true && view.PlaceOf(sel, out Vector3 s)) Way(pic, cam, sel, s, tilted);
@@ -87,7 +88,40 @@ internal static class Marks
         finally { GL.End(); }
         try { Warnings(pic, cam, pal); }
         catch (Exception e) { Mod.LogOnce("warnings", e); }
-        if (Rows.Pivot.Value && pic.Moved > 0f) Pivot(pic, cam);
+        if (Rows.Pivot.Value && (pic.Moved > 0f || pic.Under)) Pivot(pic, cam);
+    }
+
+    /// <summary>From each missile, torpedo and guided bomb to what it goes for, as the game's map draws it (WeaponContactViewModel; user 2026-12-23: "there is no green line"): yours, and one of
+    /// theirs when the game would show its line - its seeker pings or radiates and is on a unit that can tell. To where the target stands in this picture.</summary>
+    private static readonly HashSet<WeaponBase> _aimed = new HashSet<WeaponBase>();   // weapons that have had a target
+
+    private static void Targets(SensorViewCameraView view, MapPalette pal, bool fair)
+    {
+        Color ours = Light(Of(pal.ColorOf(MapColor.WeaponVectorAllied))), theirs = Light(Of(pal.ColorOf(MapColor.WeaponVectorEnemy)));
+        ObjectBase sel = Game.Selected, followed = SensorViewApi.SafeFocus;
+        for (int i = 0; i < view.Count; i++)
+        {
+            if (!(view.ObjectAt(i) is WeaponBase w) || w._ap == null || w._seeker == null) continue;
+            var kind = w._seeker._guidanceType;
+            if (!(w._ap._type == Ammunition.Type.Missile || w._ap._type == Ammunition.Type.Torpedo || w._ap._type == Ammunition.Type.Bomb && kind != AmmunitionParameters.GuidanceType.None)) continue;
+            if (w is Missile m && m.GroupWingman.Value) continue;   // (it flies with its leader)
+            bool own = w._taskforce == Globals._playerTaskforce;
+            if (!own && fair && !((kind == AmmunitionParameters.GuidanceType.ActiveRadarHoming || kind == AmmunitionParameters.GuidanceType.ActiveSonarHoming || kind == AmmunitionParameters.GuidanceType.ActivePassiveSonarHoming) && w.TargetedAtUnitWhichCanReportDetection())) continue;
+            ObjectBase target = w.CurrentStrongestTargetEcho != null ? w.CurrentStrongestTargetEcho._objectBase : w.CurrentIntendedTargetObject;
+            Vector3 from = view.PlaceAt(i), to = default;
+            if (target != null) { if (_aimed.Count > 1000) _aimed.Clear(); _aimed.Add(w); }
+            if (target == null || !view.PlaceOf(target, out to))
+            {
+                // (its target is gone, or nobody of yours holds it any more: no line to where it was, user 2026-12-23. One fired at a place keeps its line to there)
+                if (_aimed.Contains(w)) continue;
+                GeoPosition g = w.GetMapTargetPosition(Globals._playerTaskforce);
+                if (g._latitude == 0.0 && g._longitude == 0.0) continue;
+                to = Game.ToWorld(g);
+                if (Flat(from, to) < 0.05f) continue;      // (it has none: the game gives the weapon's own place)
+            }
+            Color c = Fade(own ? ours : theirs, w == sel || w == followed ? 0.95f : 0.5f);
+            if (w == sel || w == followed) Thick(from, to, c, c); else Line(from, to, c, c);
+        }
     }
 
     /// <summary>From each unit of a formation to its leader, yours and your allies' (user 2026-12-23: "fleet webbing to indicate which group they are in"). The game's map ties its
@@ -98,7 +132,7 @@ internal static class Marks
         for (int i = 0; i < view.Count; i++)
         {
             ObjectBase o = view.ObjectAt(i);
-            if (o == null || o.IsFormationLeader || view.StandsFor(o) == 0 || Chart.FormationOf(o) == null) continue;
+            if (o == null || o.IsFormationLeader || Chart.FormationOf(o) == null) continue;
             ObjectBase leader = o.Formation.LeaderStation?.UnitObject;
             if (leader != null && leader != o && view.PlaceOf(leader, out Vector3 at)) Line(view.PlaceAt(i), at, c, c);
         }
@@ -122,25 +156,29 @@ internal static class Marks
     /// as high or deep as it was taken (then with a line to the sea and its height); only while the map is moved ("make the center dot only appear when moving").</summary>
     private static void Pivot(Picture pic, Camera cam)
     {
+        // (blue, and there all the time, while the view or the dot itself is under the sea: the sign of it, user 2026-12-23)
+        float seen = pic.Under ? 1f : pic.Moved;
+        Color ink = pic.Under ? new Color(0.2f, 0.62f, 1f, 1f) : Color.white;
+        Color Ink(float alpha) => new Color(ink.r, ink.g, ink.b, alpha);
         Vector3 sea = Game.ToWorld(pic.Centre), at = sea + Vector3.up * pic.Lift;
         float px = _range / Mathf.Max(1, pic.Height) * Picture.Scale;
         Vector3 x = cam.transform.right * px, y = cam.transform.up * px;
         if (Mathf.Abs(pic.Lift) > 30f * Foot)
         {
-            var l = new Color(1f, 1f, 1f, 0.7f * pic.Moved);
+            var l = Ink(0.7f * seen);
             GL.Begin(GL.LINES);
             Thick(at, sea, l, Fade(l, 0.5f));
             Diamond(sea, px * 6f, l);
             GL.End();
-            pic.View.Text(pic.Width * 0.5f + 12f * Picture.Scale, pic.Height * 0.5f - 18f * Picture.Scale, (Mathf.Round(pic.Lift / Foot / 100f) * 100f).ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " ft", new Color(1f, 1f, 1f, pic.Moved));
+            pic.View.Text(pic.Width * 0.5f + 12f * Picture.Scale, pic.Height * 0.5f - 18f * Picture.Scale, (Mathf.Round(pic.Lift / Foot / 100f) * 100f).ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " ft", Ink(seen));
         }
         GL.Begin(GL.TRIANGLES);
-        Disc(at, x * 4.5f, y * 4.5f, new Color(0f, 0f, 0f, 0.7f * pic.Moved));
-        Disc(at, x * 3f, y * 3f, new Color(1f, 1f, 1f, pic.Moved));
+        Disc(at, x * 4.5f, y * 4.5f, new Color(0f, 0f, 0f, 0.7f * seen));
+        Disc(at, x * 3f, y * 3f, Ink(seen));
         GL.End();
-        if (!pic.Turning) return;
+        if (!pic.Turning && !pic.Under) return;
         GL.Begin(GL.LINES);
-        var c = new Color(1f, 1f, 1f, 0.8f);
+        var c = Ink(0.8f);
         float r = px * 26f;
         Vector3 last = at + Vector3.right * r;
         for (int i = 1; i <= Round; i++)
@@ -271,8 +309,8 @@ internal static class Marks
     /// <summary>A known height: a line to the sea with a foot.</summary>
     private static void Stem(Vector3 at, Color c)
     {
-        if (Mathf.Abs(at.y) < 30f * Foot) return;
-        var foot = new Vector3(at.x, 0f, at.z);
+        Vector3 foot = Foot0(at);
+        if (Mathf.Abs(at.y - foot.y) < 30f * Foot) return;      // (on the ground or the sea: a tank, a site, a ship)
         Line(at, foot, Fade(c, 0.6f), Fade(c, 0.35f));
         float r = _range * 0.004f;
         Line(foot - Vector3.right * r, foot + Vector3.right * r, Fade(c, 0.6f), Fade(c, 0.6f));
@@ -294,15 +332,16 @@ internal static class Marks
         {
             List<Vector3> way = Orders.Route(o, from, points);
             for (int i = 1; i < way.Count; i++)
-                if (Mathf.Abs(way[i].y) > 100f * Foot || Mathf.Abs(way[i - 1].y) > 100f * Foot) Thick(way[i - 1], way[i], c, c);
+                if (Mathf.Abs(way[i].y) > 100f * Foot) { pic.RouteRaised = true; break; }
+            // (the game's own line on the sea goes then, all of it is drawn here; user 2026-12-23: "I think the bottom side should not render")
+            for (int i = 1; i < way.Count && pic.RouteRaised; i++) Thick(way[i - 1], way[i], c, c);
         }
         foreach (Orders.Point w in points)
         {
-            Vector3 p = w.At, foot = new Vector3(p.x, 0f, p.z);
-            if (raised && Mathf.Abs(p.y) > 30f * Foot)
+            Vector3 p = w.At, foot = Foot0(p);
+            if (raised && Mathf.Abs(p.y - foot.y) > 30f * Foot)
             {
                 Line(p, foot, Fade(c, 0.7f), Fade(c, 0.35f));
-                Diamond(foot, r * 0.6f, Fade(c, 0.5f));
             }
             // (not where the unit is already, on its station in a formation: only the label would suffer)
             Vector3 off = cam.WorldToScreenPoint(p) - cam.WorldToScreenPoint(from);
@@ -323,13 +362,13 @@ internal static class Marks
         if (a == null) return;
         if (a.Way.Count < 2) return;
         Color c = Light(Of(pal.ColorOf(a.Good ? MapColor.WeaponVectorAllied : MapColor.WeaponMaxRange))), area = Light(Of(pal.ColorOf(MapColor.DrawingLine)));
-        // one line, the way it flies; tilted also its shadow on the sea and a line down from its end (user 2026-12-22: "clean up")
-        for (int i = 1; i < a.Way.Count; i++)
-        {
+        // one line, the way it flies; tilted also a line down from its end (user 2026-12-22: "clean up"; its shadow on the sea went 2026-12-23, as a course's)
+        // up to where the seeker comes on: from there its area says where it goes (user 2026-12-23: "estimated flight travel up to seeker enable then draw the seeker, no more line")
+        bool whole = a.SeekerLeg >= a.Way.Count || !a.Shown;
+        for (int i = 1; i < (whole ? a.Way.Count : a.SeekerLeg); i++)
             Thick(a.Way[i - 1], a.Way[i], c, c);
-            if (tilted) Line(Foot0(a.Way[i - 1]), Foot0(a.Way[i]), Fade(c, 0.3f), Fade(c, 0.3f));
-        }
-        if (tilted && Mathf.Abs(a.To.y) > 30f * Foot) Line(a.To, Foot0(a.To), Fade(c, 0.5f), Fade(c, 0.3f));
+        if (!whole && a.SeekerLeg > 0) Thick(a.Way[a.SeekerLeg - 1], a.SeekerAt, c, c);
+        if (whole && tilted && Mathf.Abs(a.To.y) > 30f * Foot) Line(a.To, Foot0(a.To), Fade(c, 0.5f), Fade(c, 0.3f));
         float r = _range * 0.006f;
         Vector3 x = cam.transform.right * r, y = cam.transform.up * r;
         Thick(a.To - x - y, a.To + x + y, c, c);
@@ -337,9 +376,9 @@ internal static class Marks
         Orders.WayDrawn = true;
         // (an area less than three pixels off the sea would only double the game's lines)
         float off = Mathf.Abs(a.Seeker) * Mathf.Cos(pic.Tilt * Mathf.Deg2Rad) / _range * pic.Height;
-        if (tilted && a.Cone)
+        if (tilted && a.Cone && (pic.View.Layers & SensorViewLayers.SeekerCones) != 0 && SensorViewApi.PlannedSeeker(a.Ammo, a.Target, out Color seeker, out float strength, out float ceiling))
         {
-            Cone(a, area);
+            Cone(a, seeker, strength, ceiling);
             Orders.AreaDrawn = true;
         }
         else if (tilted && off > AreaOff)
@@ -354,39 +393,106 @@ internal static class Marks
         }
     }
 
-    /// <summary>What the seeker sees: a cone as long as its range, cut off where it meets the ground - the patch it looks at there. Solid, no lines (user). Its far
-    /// end is looked at ray by ray, not only round its rim: part of it may lie on the ground and part be at the end of its range (the rim alone made
-    /// "a random cut"). Called between lines.</summary>
-    private static void Cone(Orders.Attack a, Color c)
+    /// <summary>What the seeker sees: a cone as long as its range, cut flat where it meets the sea or the ground, and on top by the ceiling of a shot at ships (rising ahead, as for the one in
+    /// flight: Scene.FovShape). Solid, no lines (user). Cut as a body, by planes, each cut filled: looked at ray by ray, rays a hair above and below level ended miles apart, and with
+    /// every small move of the aim other bites were gone from a low one (user 2026-12-23: "some random pulsing eating in radar cut"). Called between lines.</summary>
+    private static readonly List<(Vector3 at, Color c)> _slice = new List<(Vector3, Color)>();
+
+    private static void Cone(Orders.Attack a, Color c, float strength, float ceilingDeg)
     {
-        Vector3 right = Vector3.Cross(Vector3.up, a.Axis).normalized, up = Vector3.Cross(a.Axis, right);
+        // (a missile at ships: the slice the one in flight has, Sensor View's own)
+        _slice.Clear();
+        if (SensorViewApi.SearchSliceOf(_slice, a.Eye, a.Axis, Mathf.Atan(a.HalfWide) * Mathf.Rad2Deg, a.Reach, ceilingDeg, c, c.a * strength))
+        {
+            GL.End();
+            GL.Begin(GL.TRIANGLES);
+            foreach (var (at, col) in _slice) { GL.Color(col); GL.Vertex(at); }
+            GL.End();
+            GL.Begin(GL.LINES);
+            return;
+        }
+        Vector3 right = Vector3.Cross(Vector3.up, a.Axis).normalized, up = Vector3.Cross(a.Axis, right), ahead = new Vector3(a.Axis.x, 0f, a.Axis.z);
         if (right.sqrMagnitude < 0.5f) { right = Vector3.right; up = Vector3.forward; }
+        // kept is what lies at dot(plane, p - eye) + w >= 0; never the eye itself cut away
+        _cut[0] = new Vector4(0f, 1f, 0f, Mathf.Max(0f, a.Eye.y - a.Floor));
+        _cuts = 1;
+        if (ceilingDeg > 0f && ahead.sqrMagnitude > 1e-6f)
+        {
+            Vector3 n = (ahead.normalized * Mathf.Tan(Mathf.Min(ceilingDeg, 80f) * Mathf.Deg2Rad) - Vector3.up).normalized;
+            _cut[_cuts++] = new Vector4(n.x, n.y, n.z, 0f);
+        }
         for (int k = 0; k <= Deep; k++)
             for (int i = 0; i <= Round; i++)
             {
-                float t = i * Mathf.PI * 2f / Round, out_ = (float)k / Deep;
-                Vector3 d = (a.Axis + right * (a.HalfWide * out_ * Mathf.Cos(t)) + up * (a.HalfHigh * out_ * Mathf.Sin(t))).normalized;
-                float far = a.Reach;
-                if (d.y < -1e-5f && a.Eye.y > a.Floor) far = Mathf.Min(far, (a.Eye.y - a.Floor) / -d.y);
-                _end[k, i] = a.Eye + d * far;
+                float t = i % Round * Mathf.PI * 2f / Round, out_ = (float)k / Deep;
+                _end[k, i] = (a.Axis + right * (a.HalfWide * out_ * Mathf.Cos(t)) + up * (a.HalfHigh * out_ * Mathf.Sin(t))).normalized * a.Reach;
             }
+        _eye = a.Eye;
+        foreach (List<Vector3> l in _rims) l.Clear();
         GL.End();
         GL.Begin(GL.TRIANGLES);
-        GL.Color(Fade(c, 0.12f));
-        for (int i = 0; i < Round; i++) { GL.Vertex(a.Eye); GL.Vertex(_end[Deep, i]); GL.Vertex(_end[Deep, i + 1]); }
-        GL.Color(Fade(c, 0.2f));
+        Color side = Fade(c, strength), end = Fade(c, Mathf.Min(1f, strength * 1.6f));
+        GL.Color(side);
+        for (int i = 0; i < Round; i++) Piece(Vector3.zero, _end[Deep, i], _end[Deep, i + 1], 0, true);
+        GL.Color(end);
         for (int k = 0; k < Deep; k++)
             for (int i = 0; i < Round; i++)
             {
-                GL.Vertex(_end[k, i]); GL.Vertex(_end[k + 1, i]); GL.Vertex(_end[k + 1, i + 1]);
-                if (k > 0) { GL.Vertex(_end[k, i]); GL.Vertex(_end[k + 1, i + 1]); GL.Vertex(_end[k, i + 1]); }
+                Piece(_end[k, i], _end[k + 1, i], _end[k + 1, i + 1], 0, true);
+                if (k > 0) Piece(_end[k, i], _end[k + 1, i + 1], _end[k, i + 1], 0, true);
             }
+        for (int j = 0; j < _cuts; j++) { GL.Color(j == 0 ? end : side); Fill(j); }
         GL.End();
         GL.Begin(GL.LINES);
     }
 
-    private const int Deep = 16;
-    private static readonly Vector3[,] _end = new Vector3[Deep + 1, Round + 1];
+    private const int Deep = 8;
+    private static readonly Vector3[,] _end = new Vector3[Deep + 1, Round + 1];   // (from the eye, as all of these)
+    private static Vector3 _eye;
+    private static readonly Vector4[] _cut = new Vector4[2];
+    private static int _cuts;
+    private static readonly List<Vector3>[] _rims = { new List<Vector3>(), new List<Vector3>() };   // where the body's skin crosses each plane
+    private static readonly List<(float turn, Vector3 at)> _round = new List<(float, Vector3)>();
+    private static Vector3[] _bit = new Vector3[8], _next = new Vector3[8];
+
+    /// <summary>A triangle of the cone's skin, or of a filled cut, less what the planes from this one on take away.</summary>
+    private static void Piece(Vector3 p, Vector3 q, Vector3 r, int first, bool skin)
+    {
+        _bit[0] = p; _bit[1] = q; _bit[2] = r;
+        int n = 3;
+        for (int j = first; j < _cuts && n >= 3; j++)
+        {
+            var plane = new Vector3(_cut[j].x, _cut[j].y, _cut[j].z);
+            int m = 0;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 u = _bit[i], v = _bit[(i + 1) % n];
+                float du = Vector3.Dot(plane, u) + _cut[j].w, dv = Vector3.Dot(plane, v) + _cut[j].w;
+                if (du >= 0f) _next[m++] = u;
+                if (du >= 0f == dv >= 0f) continue;
+                Vector3 x = Vector3.Lerp(u, v, du / (du - dv));
+                _next[m++] = x;
+                if (skin) _rims[j].Add(x);
+            }
+            (_bit, _next) = (_next, _bit);
+            n = m;
+        }
+        for (int i = 1; i + 1 < n; i++) { GL.Vertex(_eye + _bit[0]); GL.Vertex(_eye + _bit[i]); GL.Vertex(_eye + _bit[i + 1]); }
+    }
+
+    /// <summary>The flat face a plane leaves: the body bulges outward everywhere, so the points on its rim go round their middle in order.</summary>
+    private static void Fill(int j)
+    {
+        List<Vector3> rim = _rims[j];
+        if (rim.Count < 3) return;
+        var n = new Vector3(_cut[j].x, _cut[j].y, _cut[j].z);
+        Vector3 x = Vector3.Cross(n, Mathf.Abs(n.x) < 0.9f ? Vector3.right : Vector3.forward).normalized, y = Vector3.Cross(n, x), mid = Vector3.zero;
+        foreach (Vector3 p in rim) mid += p / rim.Count;
+        _round.Clear();
+        foreach (Vector3 p in rim) _round.Add((Mathf.Atan2(Vector3.Dot(p - mid, y), Vector3.Dot(p - mid, x)), p));
+        _round.Sort((p, q) => p.turn.CompareTo(q.turn));
+        for (int i = 0; i < _round.Count; i++) Piece(mid, _round[i].at, _round[(i + 1) % _round.Count].at, j + 1, false);
+    }
 
     private static void Ring(Vector3 at, float degrees, Color c)
     {
@@ -418,7 +524,8 @@ internal static class Marks
         Line(p - Vector3.forward * r, p - Vector3.right * r, c, c); Line(p - Vector3.right * r, p + Vector3.forward * r, c, c);
     }
 
-    private static Vector3 Foot0(Vector3 p) => new Vector3(p.x, 0f, p.z);
+    /// <summary>What is under a place: the sea, or the land where there is some (user 2026-12-23: "the line which goes down, goes down below the terrain, at least for tanks").</summary>
+    private static Vector3 Foot0(Vector3 p) => new Vector3(p.x, p.y > 0f && TerrainUtils.TryGetLCCHeightAt(Game.ToGeo(p), out float ground) && ground > 0f ? Mathf.Min(ground, p.y) : 0f, p.z);
     private static float Flat(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).magnitude;
     private static void Thick(Vector3 a, Vector3 b, Color ca, Color cb) { Line(a, b, ca, cb); Line(a + _thick, b + _thick, ca, cb); }
 

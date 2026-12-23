@@ -162,8 +162,7 @@ internal static class SettingsCatalog
         Custom("Hide unidentified units in 3D", "The game's own option (Options > Gameplay). Strict fair always turns it on.", () => Runner.HideOption, Runner.SetHideOption).When(() => !Plugin.Strict);
         Num("Lost contacts fade over", "How long a lost contact remains at its last known position, in game seconds.", Plugin.LostFadeSeconds, 0f, 600f, 10f, " s").When(() => !Plugin.AllUnits);
         Card("Sides", 1);
-        Row("Own", "Show units you command.", Plugin.ShowOwnUnits, "Own");
-        Row("Friendly", "Show other friendly forces.", Plugin.ShowFriendly, "Friendly");
+        Row("Own", "Show units you command. Allies have the same colour.", Plugin.ShowOwnUnits, "Own");
         Row("Hostile", "Show contacts classified as hostile.", Plugin.ShowHostile, "Hostile");
         Row("Neutral", "Show neutral contacts.", Plugin.ShowNeutral, "Neutral");
         Row("Unknown", "Show contacts whose side has not been determined.", Plugin.ShowUnknown, "Unknown");
@@ -188,8 +187,8 @@ internal static class SettingsCatalog
         Tone("Warnings", "Warning colour for lost targets, damage and failures.", "Warning").When(() => M.WeaponLabels.Value == M.LabelMode.Full && M.WeaponStatus.Value).Under(weaponLabels);
         Row("Hide overlapping labels", "Keep the higher-priority label when two labels overlap.", Plugin.HideOverlappingLabels).When(() => M.UnitLabels.Value != M.LabelMode.Off || M.WeaponLabels.Value != M.LabelMode.Off);
         Row("Crew reaction", "Behind a contact's name, for the selected unit: a tick once its crew has worked the contact out and may engage, the seconds left until then, or wait while others come first. As on the game's map.", M.CrewReaction).When(() => M.UnitLabels.Value != M.LabelMode.Off || M.WeaponLabels.Value != M.LabelMode.Off);
-        Row("Group units", "Units of one formation, yours and your allies', whose symbols overlap are one symbol with their number beside it. Come closer to part them. The map has its own switch.", Plugin.GroupUnits).In(SensorViewLayers.Symbols);
-        MenuItem salvo = Row("Group munitions", "Nearby missiles of the same type, side and course are one symbol with one label (4x). The map has its own switch.", Plugin.GroupSalvos).When(() => M.WeaponLabels.Value != M.LabelMode.Off);
+        Row("Group units", "Units of one formation, yours and your allies', whose symbols overlap share one label: Ticonderoga +3. Every unit keeps its symbol. The map has its own switch.", Plugin.GroupUnits).In(SensorViewLayers.Symbols);
+        MenuItem salvo = Row("Group munitions", "Nearby missiles of the same type, side and course share one label (4x). Each keeps its symbol. The map has its own switch.", Plugin.GroupSalvos).When(() => M.WeaponLabels.Value != M.LabelMode.Off);
         Num("Group within", "Screen distance at which missiles join a salvo.", Plugin.SalvoRadiusPixels, 8f, 96f, 1f, " px").Under(salvo);
         Row("Relative speed", "Show speed relative to the selected unit or followed weapon.", Plugin.ShowRadial).When(() => !styled() && (M.UnitLabels.Value >= M.LabelMode.Compact || M.WeaponLabels.Value >= M.LabelMode.Compact));
         Card("Symbols and movement", 1);
@@ -242,8 +241,8 @@ internal static class SettingsCatalog
         Num("Cone width at the missile", "Width of the cone where it meets the weapon, as a share of the weapon's width.", Plugin.MunitionConeWidth, 5f, 100f, 5f, "%").Times(100f).Under(cones, "Shape");
         Row("Cut at the seeker face", "Align the near end of the cone with the missile nose.", Plugin.ObliqueCones).Under(cones, "Shape");
         Num("Narrow when target fills", "Narrow the cone when the target fills this share of the field of view. Lower values narrow it sooner.", Plugin.SeekerFovFill, 10f, 100f, 5f, "%").Times(100f).When(() => (M.Cones.Value == M.ConeMode.Tracking || M.Cones.Value == M.ConeMode.Both)).Under(cones, "Shape");
-        Row("Surface search", "Sea skimmer uses a low strip during a sea skim and a fan for other surface searches.", M.SurfaceSearch).When(() => (M.Cones.Value == M.ConeMode.Search || M.Cones.Value == M.ConeMode.Both)).Under(cones, "Shape");
-        Num("Fan ceiling", "Angle above the sea for a surface search fan.", Plugin.SurfaceSearchFanDeg, 0.5f, 15f, 0.5f, "°").When(() => (M.Cones.Value == M.ConeMode.Search || M.Cones.Value == M.ConeMode.Both) && M.SurfaceSearch.Value != M.SurfaceSearchMode.FullCone).Under(cones, "Shape");
+        Row("Surface search", "Slice: flat sides from the seeker to a curved wall on the sea, at the end of its range; from high up it slants down. Sea skimmer: a low strip during a sea skim and a fan for other surface searches.", M.SurfaceSearch).When(() => (M.Cones.Value == M.ConeMode.Search || M.Cones.Value == M.ConeMode.Both)).Under(cones, "Shape");
+        Num("Height angle", "How high the slice or fan rises toward its far end.", Plugin.SurfaceSearchFanDeg, 0.5f, 15f, 0.5f, "°").When(() => (M.Cones.Value == M.ConeMode.Search || M.Cones.Value == M.ConeMode.Both) && M.SurfaceSearch.Value != M.SurfaceSearchMode.FullCone).Under(cones, "Shape");
         Num("Reach sea at", "Fraction of seeker range where the lower edge meets the water.", Plugin.SeaSkimmerStartPercent, 1f, 95f, 1f, "%").When(() => (M.Cones.Value == M.ConeMode.Search || M.Cones.Value == M.ConeMode.Both) && M.SurfaceSearch.Value == M.SurfaceSearchMode.SeaSkimmer).Under(cones, "Shape");
         Num("Height at maximum range", "Height of the upper edge at full range.", Plugin.SeaSkimmerEndHeightM, 0f, 1000f, 1f, " ft").Times(3.28084f, Units.Q.Height).When(() => (M.Cones.Value == M.ConeMode.Search || M.Cones.Value == M.ConeMode.Both) && M.SurfaceSearch.Value == M.SurfaceSearchMode.SeaSkimmer).Under(cones, "Shape");
         Tone("Radar beams and seekers", "Shared by radar beams and radar seekers.", "Radar").Under(cones, "Shared colours");
@@ -301,7 +300,7 @@ internal static class SettingsCatalog
         Row("Decoy labels", "Show available names and remaining time on decoys.", M.DecoyLabels).When(() => M.Decoys.Value);
         Row("Line to the decoy", "Connect a fooled weapon to the decoy it follows, where the mode allows.", Plugin.DecoyCaptureLines, "Spoofed").When(() => M.Decoys.Value);
         Card("Other contacts", 1);
-        Row("Sonobuoys", "Show dropped sonar buoys and their hydrophones.", Plugin.ShowSonobuoys, "Sonobuoy").In(SensorViewLayers.Symbols);
+        Row("Sonobuoys", "Off, their symbol only, or with labels. The selected one always has its label.", M.Sonobuoys, "Sonobuoy").In(SensorViewLayers.Symbols);
         Row("Sea mines", "Show known mines using a spiked symbol.", Plugin.ShowMines, "SeaMine").In(SensorViewLayers.Symbols);
         Row("Survivors", "Show life rafts, ejected pilots and parachutists.", Plugin.ShowSurvivors, "Survivors");
         Block("Underwater equipment");
@@ -313,7 +312,7 @@ internal static class SettingsCatalog
         Row("Tow cables", "Connect visible towed equipment to its platform.", M.TowCables, "TowedCable").In(SensorViewLayers.Underwater);
         Card("Underwater motion", 1);
         Row("Towed decoys", "Show towed acoustic decoys.", M.TowedDecoys, "TowedDecoy").In(SensorViewLayers.Underwater);
-        Row("Ship wakes", "Dots along the wake of a ship that a wake-homing torpedo is running at, in the ship's colour, as on the game's map.", Plugin.ShowWakeBubbles).In(SensorViewLayers.Underwater);
+        Row("Ship wakes", "Dots along a wake, in the ship's colour. Hunted ships: only those a wake-homing torpedo is running at. Every ship: recorded from the moment you choose it; another side's ship only while you have a fix on it.", M.Wakes).In(SensorViewLayers.Underwater);
         Row("Cavitation", "Show propeller bubbles near the selected or followed contact, or at all ranges.", M.Cavitation).In(SensorViewLayers.Underwater);
         Row("Sea bed columns", "Connect submerged contacts to the sea floor.", M.Seabed);
 
@@ -370,6 +369,11 @@ internal static class SettingsCatalog
         Block("Land and sea");
         Card("Terrain", 0);
         Row("Terrain", "Topographic: colours by height. Shaded: gray relief. Classic: the first look. As in the game: the game's own ground, as far as the game has it loaded.", M.TerrainLook).Tint(() => Plugin.HybridView.Value && !Plugin.HybridTerrain.Value);
+        MenuItem topo = Row("Topographic look", "The looks of the R.A.T.S. Topographic Map by Lukas Struckl (Ratte), with permission; Cold is Sensor View's own. The last nine are bright: symbols and labels stand out less. Own file: the look file changed last in BepInEx/config/SeaPowerTopo/themes.", M.TopoColours).When(() => M.TerrainLook.Value == M.TerrainMode.Topographic).Tint(() => Plugin.HybridView.Value && !Plugin.HybridTerrain.Value);
+        Num("Colour strength", "How much of a plain gray the look covers.", M.TopoStrength, 0.1f, 1.2f, 0.05f, "%").Times(100f).Under(topo);
+        Num("Chart safety depth", "The depth where shallow water ends on a chart.", M.TopoSafety, 20f, 1600f, 20f, " ft").Under(topo).When(() => M.TopoColours.Value == SensorViewTopoLook.EcdisDay);
+        Put(new MenuItem { Label = "Look as a file", Help = "Writes the look above into a file you can change with a text editor, and turns on Own file. What you save there is taken over by itself.", PressText = "Save",
+            Press = () => { if (SensorViewTopo.Save(M.TopoColours.Value)) M.TopoColours.Value = SensorViewTopoLook.OwnFile; } }).Under(topo);
         Row("Stepped height bands", "Separate terrain heights into distinct colour bands.", Plugin.TerrainBands).When(() => M.TerrainLook.Value == M.TerrainMode.Topographic).Tint(() => Plugin.HybridView.Value && !Plugin.HybridTerrain.Value);
         MenuItem relief = Num("Height exaggeration", "Strength of the terrain relief.", Plugin.TerrainRelief, 1f, 10f, 0.5f, "×").When(() => M.TerrainLook.Value == M.TerrainMode.Shaded || M.TerrainLook.Value == M.TerrainMode.Topographic).Tint(() => Plugin.HybridView.Value && !Plugin.HybridTerrain.Value);
         Num("Relief shading", "Strength of the light and shade on slopes.", Plugin.TerrainHillshade, 0f, 130f, 10f, "%").Times(100f).Under(relief);
@@ -386,6 +390,9 @@ internal static class SettingsCatalog
         EveryColour("Contacts");
         Card("Sensors and weapons", 1);
         EveryColour("Sensors and weapons");
+        Block("Colour presets");
+        Card("Colour presets", 2);
+        Content(OptionsMenu.Part.ColourPresets, "Colour presets, palettes, colour-blind");
 
         // ================================ General ================================
         Tab(General);
@@ -410,8 +417,8 @@ internal static class SettingsCatalog
         Row("Units", "Auto follows the Metric Units mod when support is enabled and the mod is available. Game uses knots, feet and nautical miles.", Plugin.UnitsMode);
         Row("Metric speed", "Speed units for metric labels.", Plugin.MetricSpeed).When(() => Plugin.UnitsMode.Value == Units.Mode.Metric);
         Card("Sound", 1);
-        MenuItem audio = Row("Keep sound when zoomed out", "Keep the listener near the selected action as you zoom away.", Plugin.KeepSoundZoomedOut);
-        Num("Listener distance", "Maximum distance between the listener and the action.", Plugin.SoundListenerDistanceM, 150f, 10000f, 50f, " ft").Times(3.28084f, Units.Q.Height).Under(audio);
+        Num("Minimum volume", "The unit the camera follows is never quieter than this, however far you zoom out. 0: as in the game.", Plugin.MinimumVolume, 0f, 100f, 5f, "%").When(() => Plugin.FixedVolume.Value <= 0f);
+        Num("Fixed volume", "The unit the camera follows is always this loud, near or far. 0: off.", Plugin.FixedVolume, 0f, 100f, 5f, "%");
         Block("Troubleshooting");
         Card("Problems", 0);
         Content(OptionsMenu.Part.Problems, "Missing mods and errors");

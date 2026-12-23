@@ -54,7 +54,7 @@ internal static partial class Scene
           "Map contacts (dashed symbols)", "Lost track fades over (s)", "Precise below (nm)", "Freeze position above (nm)", "Bearing-only fans",
           "Models for identified tracks", "Error ellipses (fair mode)");
         D("drawdist", "Draw distance", DemoDrawDistance, "Draw distance (nm, 0 = no limit)");
-        D("sound", "Sound when zoomed out", DemoSound, "Keep sound when zoomed out", "Listener stays within (ft)");
+        D("sound", "Volume of the followed unit", DemoSound, "Minimum volume", "Fixed volume");
         D("terrain", "Terrain look", DemoTerrain, "Terrain", "Terrain look", "Hill shading", "Relief (height exaggeration)", "Terrain shadows",
           "Sun direction (deg)", "Sun height (deg)", "Stepped terrain bands", "Contour lines", "Contour spacing (ft)", "Grid on land");
         D("layer", "Sonar layer", DemoLayer, "Sonar layer (thermocline)");
@@ -462,14 +462,15 @@ internal static partial class Scene
     }
 
     /// <summary>
-    /// Sound when zoomed out. The followed ship, the game camera (diamond) moving out and back along a dashed line, and where the
+    /// Volume of the followed unit. That ship, the game camera (diamond) moving out and back along a dashed line, and where the
     /// sound is heard (small ring) by the live rule (SoundListener.ListenerPoint): it follows the camera until the camera is
-    /// further out than the setting (the big circles: that distance on the sea and seen from here), then stays at that distance.
+    /// further out than where the minimum volume is heard (the big circles: that distance on the sea and seen from here), then stays there; with a fixed volume it is always there.
     /// </summary>
     private static void DemoSound(PreviewSetup p, Material mat)
     {
-        bool keep = DmB("Keep sound when zoomed out", true);
-        float lim = Mathf.Max(1f, Plugin.SoundListenerDistanceM.Value) / Runner.MetersPerUnit;
+        float set = Plugin.FixedVolume.Value > 0f ? Plugin.FixedVolume.Value : Plugin.MinimumVolume.Value;
+        bool keep = set > 0f;
+        float lim = SoundListener.DistanceFor(keep ? set : 20f);
         PvModels.Set ship = Unit(VesselFolder, ShipTico);
         float r = Mathf.Max(lim * 1.9f, ship.Length * 0.8f);
         Vector3 unit = Vector3.zero, dir = new Vector3(0.45f, 0.5f, -0.74f).normalized;

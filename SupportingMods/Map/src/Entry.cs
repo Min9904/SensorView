@@ -41,7 +41,7 @@ internal static class Mod
     {
         Cfg = new ConfigFile(Path.Combine(Paths.ConfigPath, "local.sensorview.map.cfg"), true);
         Key = Cfg.Bind("Map", "Key", new KeyboardShortcut(KeyCode.RightBracket, KeyCode.LeftControl), "Opens and closes a Sensor View map window.");
-        Tilt = Cfg.Bind("Map", "Tilt", 90f, "How steeply the map window looks down (degrees; 90 = straight down, 0 = level, -90 = straight up from below).");
+        Tilt = Cfg.Bind("Map", "Tilt", 90f, "How steeply the map window looks down (degrees; 90 = straight down, 0 = level, -5 = as far as it leans).");
         Follow = Cfg.Bind("Map", "Follow", true, "The map window stays on the selected unit.");
         Zoom = Cfg.Bind("Window", "Zoom", 10f, "How far the map window is zoomed in (the game's zoom levels: one more is twice as near).");
         Width = Cfg.Bind("Window", "Width", 760f, "");
@@ -77,7 +77,7 @@ internal static class Mod
 /// <summary>The map as Sensor View's options menu shows it (Mods tab): its name and its rows.</summary>
 internal sealed class MapModule : SensorViewModule
 {
-    public override int MinApi => 11;
+    public override int MinApi => 13;
     public override string Name => "Map";
     public override string Description => "A tactical map in Sensor View's look that can be turned and tilted: in windows of its own (Ctrl + ]) and in place of the game's (the diamond on the tactical display's tool bar). These settings are also in the menu of every map window.";
     public override void Settings(SensorViewSettings s) => Rows.Declare(s);

@@ -36,8 +36,7 @@ internal static class Plugin
     // the ships' gear, split out of Jammers (BeamsBy) and Towed arrays (TowedBy) - menu layout editor v4, ships only
     internal static ConfigEntry<bool> ShipMad, ShipVds, ShipTowedDecoys, ShipTowCables;
     internal static ConfigEntry<float> TrailSeconds;
-    internal static ConfigEntry<float> DrawDistanceNm, SoundListenerDistanceM;
-    internal static ConfigEntry<bool> KeepSoundZoomedOut;
+    internal static ConfigEntry<float> DrawDistanceNm, MinimumVolume, FixedVolume;
     internal static ConfigEntry<float> DishAimTolerance;
     internal static ConfigEntry<bool> ClipAtSea;
     internal static ConfigEntry<float> SurfaceSearchFanDeg;
@@ -301,6 +300,23 @@ internal static class Plugin
         M.Bind(config);   // the simple menu's own entries, pushed into the settings above
     }
 
+    /// <summary>[Sound] KeepSoundZoomedOut and SoundListenerDistanceM (until 2026-12-23) as a minimum volume, then out of the file.</summary>
+    private static void OldSound(ConfigFile config)
+    {
+        try
+        {
+            if (!(AccessTools.Property(typeof(ConfigFile), "OrphanedEntries")?.GetValue(config) is Dictionary<ConfigDefinition, string> old)) return;
+            var keep = new ConfigDefinition("Sound", "KeepSoundZoomedOut");
+            var metres = new ConfigDefinition("Sound", "SoundListenerDistanceM");
+            if (old.TryGetValue(keep, out string on) && on.Trim().Equals("false", StringComparison.OrdinalIgnoreCase)) MinimumVolume.Value = 0f;
+            else if (old.TryGetValue(metres, out string m) && float.TryParse(m, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float d) && d > 0f && d != 300f)
+                MinimumVolume.Value = UnityEngine.Mathf.Clamp(UnityEngine.Mathf.Round(Runner.MetersPerUnit * 100f / d), 1f, 100f);
+            old.Remove(keep);
+            old.Remove(metres);
+        }
+        catch (Exception e) { LogOnce("old-sound", e); }
+    }
+
     /// <summary>
     /// Layout 6 (2026-11-24, menu layout editor v4, dev phase: no values carried over - user "override"): missiles split into SAM / SSM
     /// ([*.SAM] / [*.SSM], aircraft [Air.AAM] / [Air.ASM]); the Etc look settings got one copy per weapon / countermeasure section
@@ -523,12 +539,11 @@ internal static class Plugin
         DrawDistanceNm = config.Bind("Visibility", "DrawDistanceNm", 0f,
             "Sensor view: draw contacts, weapons, rounds, explosions and end markers only up to this distance from the camera (nm), in " +
             "both modes; the selected unit is always drawn. 0 = no limit.");
-        KeepSoundZoomedOut = config.Bind("Sound", "KeepSoundZoomedOut", true,
-            "Follow camera (with or without the sensor view): the game's sound listener sits on the camera, so zooming out far puts every " +
-            "sound out of earshot. On = once the camera is further than SoundListenerDistanceM from the unit it orbits, the listener " +
-            "moves along the view line towards that unit and stays that far from it (sounds still pan with the camera). Off = the game's own.");
-        SoundListenerDistanceM = config.Bind("Sound", "SoundListenerDistanceM", 300f,
-            "With KeepSoundZoomedOut: how far from the followed unit the listener stays (metres) once the camera is further out than that.");
+        MinimumVolume = config.Bind("Sound", "MinimumVolume", 20f,
+            "The unit the camera follows is never quieter than this (percent), however far you zoom out (with or without the sensor view). 0 = as in the game.");
+        FixedVolume = config.Bind("Sound", "FixedVolume", 0f,
+            "The unit the camera follows is always this loud (percent), near or far; MinimumVolume then has no effect. 0 = off.");
+        OldSound(config);
         ShowBeams = config.Bind("Display", "SensorBeams", true, "NO LONGER READ - replaced by the per-type settings in [Ship] / [Air] / [AntiSurface] / [AntiAir] / [Etc] (options menu); it only seeded them once. Was: Beams from radars, illuminators, jammers and sonars to what they track, datalink and lock lines, seeker cones, towed cables.");
         ShowRadial = config.Bind("Display", "RadialSpeed", true, "Relative speed in the label, to the weapon you follow (else the selected unit), in kts: plain = closing, minus = opening.");
         ShowWeaponData = config.Bind("Display", "WeaponData", true, "NO LONGER READ - replaced by the per-type settings in [Ship] / [Air] / [AntiSurface] / [AntiAir] / [Etc] (options menu); it only seeded them once. Was: Speed, time in flight and distance travelled for missiles, torpedoes and other weapons.");
@@ -550,11 +565,11 @@ internal static class Plugin
         HideOverlappingLabels = config.Bind("Display", "HideOverlappingLabels", true,
             "Labels are placed most important first and one that would overlap a placed label is left out. false = every label is drawn.");
         GroupSalvos = config.Bind("Display", "GroupSalvos", true,
-            "Group nearby missiles of the same displayed type and side on similar courses. Requires visible symbols and type labels. Each view groups at its own zoom.");
+            "Nearby missiles of the same displayed type and side on similar courses share one label. Requires visible symbols and type labels. Each view groups at its own zoom.");
         GroupUnits = config.Bind("Display", "GroupUnits", false,
-            "In the view in the world: your own and allied units of one formation whose symbols overlap are one symbol with their number. The map has a switch of its own.");
+            "In the view in the world: your own and allied units of one formation whose symbols overlap share one label. Every unit keeps its symbol. The map has a switch of its own.");
         SalvoRadiusPixels = config.Bind("Display", "SalvoRadiusPixels", 28f,
-            new ConfigDescription("Screen distance in pixels at which missile symbols join a salvo. They split a little beyond this distance.",
+            new ConfigDescription("Screen distance in pixels at which missiles join a salvo. They split a little beyond this distance.",
                 new AcceptableValueRange<float>(8f, 96f)));
         ShowTrails = config.Bind("Display", "Trails", true,
             "NO LONGER READ - replaced by the per-type settings in [Ship] / [Air] / [AntiSurface] / [AntiAir] / [Etc] (options menu); it only seeded them once. Was: A fading line behind each ship, submarine, aircraft and land unit showing where it has been (fair mode: where its track was drawn).");

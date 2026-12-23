@@ -60,7 +60,7 @@ internal static class Windows
         float now = Time.unscaledTime;
         if (now < _watchAt) return;
         _watchAt = now + 0.5f;
-        if (!Game.Ready) { _missing.Clear(); _mended.Clear(); _listed = ""; return; }
+        if (!Game.Ready) { _missing.Clear(); _mended.Clear(); _told.Clear(); _clicks.Clear(); _lookAt = 0f; _listed = ""; return; }
         WindowHost host = Host;
         Noesis.ItemsControl list = host == null ? null : Skin.Find<Noesis.ItemsControl>(MainGameView.Instance.OverlayCanvasNew);
         if (list == null) return;
@@ -73,17 +73,102 @@ internal static class Windows
             names += (i > 0 ? ", " : "") + of.GetType().Name.Replace("ViewModel", "");
             string fault = Fault(list, i);
             if (fault == null || of is SceneMapViewModel) { _missing.Remove(of); continue; }
+            if (fault == Hidden) { if (_told.Add(of)) Record($"{of.GetType().Name} is open but hidden"); continue; }   // (may be meant: noted, not touched)
             if (!_missing.TryGetValue(of, out float since)) _missing[of] = now;
             else if (now - since > 1f && (!_mended.TryGetValue(of, out float last) || now - last > 10f)) { broken = of; why = fault; }
         }
-        if (names != _listed) { _listed = names; Mod.Log.LogInfo("Windows open: " + names); }
+        if (names != _listed) { Changed(_listed, names, now); _listed = names; Mod.Log.LogInfo("Windows open: " + names); }
+        if (_lookAt > 0f && now > _lookAt) { _lookAt = 0f; Buried(list, host); }
         if (broken == null) return;
         _mended[broken] = now;
         _missing.Remove(broken);
-        Mod.Log.LogWarning($"{broken.GetType().Name} is open but not on the screen ({why}): opened anew. " + Tell());
+        Record($"{broken.GetType().Name} is open but not on the screen ({why}): opened anew");
         int at = host.Windows.IndexOf(broken);
         host.Windows.RemoveAt(at);
         host.Windows.Add(broken);
+    }
+
+    // ---- the record (user 2026-12-23, of the Flight Deck and Information windows that would not appear: "attach debugger"; not reproduced so far) ----
+
+    private const string Hidden = "hidden";
+    private static readonly HashSet<object> _told = new HashSet<object>();
+    private static readonly Queue<string> _errors = new Queue<string>();
+    private static readonly Dictionary<string, List<float>> _clicks = new Dictionary<string, List<float>>();
+    private static float _lookAt;
+    private static bool _listening;
+    private static string RecordPath => System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "SensorViewMap-windows.txt");
+
+    /// <summary>A window came or went: look at it once it is laid out. The same one four times within ten seconds: somebody clicks its button over and over, so it does not do what it should.</summary>
+    private static void Changed(string before, string after, float now)
+    {
+        if (!_listening)
+        {
+            _listening = true;
+            Application.logMessageReceived += (text, stack, kind) =>
+            {
+                if (kind != LogType.Exception && kind != LogType.Error) return;
+                if (_errors.Count >= 8) _errors.Dequeue();
+                _errors.Enqueue($"{DateTime.Now:HH:mm:ss} {text} {stack?.Split('\n')[0]}");
+            };
+        }
+        _lookAt = now + 1f;
+        var was = new HashSet<string>(before.Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries));
+        var turned = new HashSet<string>(after.Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries));
+        turned.SymmetricExceptWith(was);
+        foreach (string name in turned)
+        {
+            if (!_clicks.TryGetValue(name, out List<float> times)) _clicks[name] = times = new List<float>();
+            times.RemoveAll(t => now - t > 10f);
+            times.Add(now);
+            if (times.Count < 4) continue;
+            times.Clear();
+            Record($"{name} opened and closed again and again");
+        }
+    }
+
+    /// <summary>The newest window, if another lies all over it.</summary>
+    private static void Buried(Noesis.ItemsControl list, WindowHost host)
+    {
+        Rect? Place(int i)
+        {
+            if (!(list.ItemContainerGenerator.ContainerFromIndex(i) is Noesis.FrameworkElement box)) return null;
+            SeapowerUI.Window w = Skin.Find<SeapowerUI.Window>(box);
+            if (w == null || !w.IsVisible) return null;
+            return w.Maximized ? new Rect(0f, 0f, box.ActualWidth, box.ActualHeight) : new Rect(w.X, w.Y, w.ActualWidth, w.ActualHeight);
+        }
+        for (int i = 0; i < host.Windows.Count - 1 && i < list.Items.Count; i++)
+        {
+            object of = host.Windows[i];
+            if (of is SceneMapViewModel || _told.Contains(of) || !(Place(i) is Rect low)) continue;
+            for (int k = i + 1; k < host.Windows.Count && k < list.Items.Count; k++)
+                if (Place(k) is Rect top && top.xMin <= low.xMin + 1f && top.yMin <= low.yMin + 1f && top.xMax >= low.xMax - 1f && top.yMax >= low.yMax - 1f)
+                {
+                    _told.Add(of);
+                    Record($"{of.GetType().Name} lies wholly under {host.Windows[k].GetType().Name}");
+                    break;
+                }
+        }
+    }
+
+    /// <summary>What is known at this moment, into the log and into a file that the next start of the game leaves alone.</summary>
+    internal static void Record(string what)
+    {
+        string text;
+        try
+        {
+            ObjectBase o = Game.Selected;
+            text = $"{what}\n  selected {(o == null ? "nothing" : o.ClassNameShort + " (" + o._type + ")")}, screen {Screen.width}x{Screen.height}, interface shown {MainGameViewModel.GetHudVisible()}, "
+                 + $"map in the tactical display {Rows.Replace.Value}, own maps {_all.Count}, paused {Time.timeScale == 0f}\n  {Tell()}\n  last errors: {(_errors.Count == 0 ? "none" : "\n    " + string.Join("\n    ", _errors))}";
+        }
+        catch (Exception e) { text = what + "\n  (could not look further: " + e.Message + ")"; }
+        Mod.Log.LogWarning(text);
+        try
+        {
+            var file = new System.IO.FileInfo(RecordPath);
+            if (file.Exists && file.Length > 300000) file.Delete();
+            System.IO.File.AppendAllText(RecordPath, $"==== {DateTime.Now:yyyy-MM-dd HH:mm:ss} {text}\n");
+        }
+        catch (Exception e) { Mod.LogOnce("windows-record", e); }
     }
 
     private static string Fault(Noesis.ItemsControl list, int i)
@@ -92,7 +177,8 @@ internal static class Windows
         if (!(list.ItemContainerGenerator.ContainerFromIndex(i) is Noesis.FrameworkElement box)) return "nothing made for it";
         SeapowerUI.Window w = Skin.Find<SeapowerUI.Window>(box);
         if (w == null) return null;                          // (some windows are no frames)
-        if (!w.IsVisible) return null;                       // (the whole interface may be hidden)
+        if (!w.IsVisible) return list.IsVisible && MainGameViewModel.GetHudVisible() ? Hidden : null;   // (the whole interface may be hidden)
+        if (w.Opacity < 0.05f) return "seen through, opacity 0";
         if (w.ActualWidth < 20f || w.ActualHeight < 20f) return $"no size, {w.ActualWidth:0} x {w.ActualHeight:0}";
         if (!w.Maximized && (w.X > box.ActualWidth - 20f || w.Y > box.ActualHeight - 10f || w.X + w.ActualWidth < 20f || w.Y + w.ActualHeight < 10f)) return $"outside the screen, at {w.X:0},{w.Y:0}";
         return null;

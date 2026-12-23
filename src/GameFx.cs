@@ -93,7 +93,8 @@ internal static partial class Scene
         }
         // legacy particle shaders double their tint colour; others use _Color as it is
         Color tint = src.HasProperty(TintId) ? src.GetColor(TintId) * 2f : src.HasProperty(ColorId) ? src.GetColor(ColorId) : Color.white;
-        tint.a = Mathf.Clamp01(tint.a);
+        // (its own shader does not look at this alpha: the cavitation's is 0, and it was drawn, all of it, invisible; user 2026-12-23)
+        tint.a = tint.a < 0.02f ? 1f : Mathf.Clamp01(tint.a);
         m.color = tint;
         // values the UI system normally sets as globals: no texture add, no depth test (as every other fill of the view)
         m.SetVector("_TextureSampleAdd", Vector4.zero);

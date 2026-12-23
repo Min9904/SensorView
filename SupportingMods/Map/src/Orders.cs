@@ -157,11 +157,14 @@ internal static class Orders
         internal readonly List<Vector3> Way = new List<Vector3>();
         internal float Seeker;                           // the height the seeker's area is drawn at
         internal Vector3 SeekerAt;                       // where on the way it comes on
+        internal int SeekerLeg;                          // the point of Way after it; as many as Way has: there is no such place
         internal readonly List<(List<GeoPosition> line, bool faint)> Area = new List<(List<GeoPosition>, bool)>();
         internal readonly List<(Vector3 at, float degrees)> Circles = new List<(Vector3, float)>();   // (a search in circles)
         // a missile's seeker as it is: a cone from where it comes on to the target
         internal bool Cone, OnContact;
         internal Vector3 Eye, Axis;
+        internal AmmunitionParameters Ammo;
+        internal ObjectBase Target;              // null: a place
         internal float Reach, HalfWide, HalfHigh, Floor;  // world units, tangents of half its angles, the ground it ends on
         internal float Min, Max, NoEscape;               // degrees of latitude, as the game has them
         internal string Note;
@@ -209,6 +212,8 @@ internal static class Orders
         if (source == null || source.IsDestroyed || ap == null) return null;
         Attack a = _attack;
         a.Way.Clear(); a.Area.Clear(); a.Circles.Clear(); a.Note = null; a.Cone = false;
+        a.Ammo = ap;
+        a.Target = null;
         a.From = pic.View.PlaceOf(source, out Vector3 at) ? at : source.transform.position;
         a.Min = (float)Get<double>(s, "MinRangeInLat");
         a.Max = (float)Get<double>(s, "MaxRangeInLat");
@@ -219,6 +224,7 @@ internal static class Orders
         ObjectBase target = Get<ObjectBase>(s, "_previewTarget");
         bool ours = target != null && target._taskforce == Globals._playerTaskforce;
         Vector3 to, vel = Vector3.zero;
+        a.Target = target;
         if (target != null)
         {
             if (target == source || target.IsDestroyed || !pic.View.PlaceOf(target, out to)) return a;
@@ -278,12 +284,13 @@ internal static class Orders
         if (!(a.Reach > 0.01f) || half < 0.05f || half > 75f) return;   // (one that sees nearly all round has no cone: flat, at its height)
         eye = a.SeekerAt;
         Vector3 axis = aim - eye;
-        if (new Vector2(axis.x, axis.z).magnitude < a.Reach * 0.02f) axis = middle;   // (on at the target: on along its course)
+        // (on at the target: on along its course. Measured by the way left alone: by a share of its range, one fired two miles from a ship from 18,000 ft looked out level over it, user 2026-12-23)
+        if (axis.magnitude < Mathf.Min(a.Reach * 0.02f, 0.05f * Game.UnitsPerNm)) axis = middle;
         a.Eye = eye;
         a.Axis = axis.normalized;
         a.HalfWide = Mathf.Tan(half * Mathf.Deg2Rad);
         a.HalfHigh = Mathf.Tan((own > 0.05f ? Mathf.Min(half, own) : half) * Mathf.Deg2Rad);
-        a.Floor = target != null && !target.IsAirUnit ? Mathf.Max(0f, aim.y) : 0f;
+        a.Floor = target is LandUnit ? Mathf.Max(0f, aim.y) : 0f;   // (the sea for a ship: its middle moves with the waves, now above, now below a low missile)
         a.OnContact = target != null;
         a.Cone = true;
     }
@@ -305,6 +312,7 @@ internal static class Orders
         Vector3 from = a.From, end = meet ?? to;
         List<Vector3> way = a.Way;
         way.Add(from);
+        a.SeekerLeg = int.MaxValue;
         a.Seeker = 0f;
         float len = Flat(from, end);
         if (len < 0.01f) return true;
@@ -323,7 +331,7 @@ internal static class Orders
                 end.y = to.y;
                 len = Mathf.Max(0.01f, Flat(from, end));
                 bool there = Flight.Fly(way, new Flight.Start(source, from, Launch(source, ap, from, end)), ap, end, to, target, target != null ? target.isAirTarget() : ap._targetType == Ammunition.Target.AAW);
-                a.SeekerAt = AtDistance(way, end, len - SeekerFrom(len));
+                a.SeekerAt = AtDistance(way, end, len - SeekerFrom(len), out a.SeekerLeg);
                 a.Seeker = a.SeekerAt.y;
                 return there;
             }
@@ -391,9 +399,12 @@ internal static class Orders
     }
 
     /// <summary>The point of a way that has this far to go to its end.</summary>
-    private static Vector3 AtDistance(List<Vector3> way, Vector3 end, float left)
+    private static Vector3 AtDistance(List<Vector3> way, Vector3 end, float left, out int leg)
     {
-        for (int i = way.Count - 1; i > 0; i--) if (Flat(way[i - 1], end) >= left) return Vector3.Lerp(way[i], way[i - 1], Mathf.InverseLerp(Flat(way[i], end), Flat(way[i - 1], end), left));
+        leg = way.Count;
+        if (left < 0.01f) return way[way.Count - 1];
+        for (int i = way.Count - 1; i > 0; i--) if (Flat(way[i - 1], end) >= left) { leg = i; return Vector3.Lerp(way[i], way[i - 1], Mathf.InverseLerp(Flat(way[i], end), Flat(way[i - 1], end), left)); }
+        leg = 0;
         return way[0];
     }
 

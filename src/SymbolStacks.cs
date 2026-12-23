@@ -7,9 +7,9 @@ namespace SensorView;
 
 /// <summary>
 /// Symbols that lie over each other in a map (user 2026-12-23: "go look at how game deal with overlapping symbol and do the same"). The game's chart, with Auto Label Placement on
-/// (MapLabelSolverJob, class Formation): units of one formation whose signs overlap are one sign, the leader's, with a small count at its lower right; the others' sign, speed line and
-/// label are not drawn and cannot be clicked. Units of different formations, and contacts of another side, are never merged. The selected one always keeps its own. Who belongs
-/// together says SensorViewCameraView.GroupOf. Beams, trails and models are not touched.
+/// (MapLabelSolverJob, class Formation) units of one formation whose signs overlap are one. Here only their labels are (user, later that day: "symbol should still draw even with
+/// compression, only label is compressed"): every unit keeps its symbol, the leader's label stands for all, with how many more there are. Units of different formations, and contacts of
+/// another side, never share one. The selected one always has its own. Who belongs together says SensorViewCameraView.GroupOf.
 /// </summary>
 internal sealed class SymbolStacks
 {
@@ -22,18 +22,18 @@ internal sealed class SymbolStacks
     internal static SymbolStacks Now => Views.Now != null ? Views.Now.Stacks : Main;
 
     /// <summary>Your own and your allies' units by formation. Another side's never: it would tell who belongs together.</summary>
-    private static readonly Func<ObjectBase, object> _formation = o =>
+    internal static object FormationOf(ObjectBase o)
     {
         if (o is WeaponBase || o.IsDestroyed || o.Formation == null || o._taskforce == null) return null;
         Taskforce us = Globals._playerTaskforce;
         return o._taskforce == us || us != null && us.RelationshipTo(o._taskforce) == RelationsState.Friendly ? o.Formation : null;
-    };
+    }
 
     /// <summary>For the view in the world, once its models are drawn: a unit that shows as its model has no symbol to merge.</summary>
     internal static void BuildMain(Camera cam, List<Contact> contacts)
     {
         bool on = Plugin.GroupUnits.Value && Features.Ours(Feature.Symbols) && Layers.On(SensorViewLayers.Symbols);
-        Main.Build(cam, contacts, on ? _formation : null, 0f, Scene.ContactSymbolShown);
+        Main.Build(cam, contacts, on ? FormationOf : (Func<ObjectBase, object>)null, 0f, Scene.ContactSymbolShown);
     }
 
     private struct One { internal ObjectBase Obj; internal object Group; internal Vector2 At; internal int Rank; internal float Half; }
@@ -43,13 +43,8 @@ internal sealed class SymbolStacks
     private Dictionary<ObjectBase, ObjectBase> _under = new Dictionary<ObjectBase, ObjectBase>(), _was = new Dictionary<ObjectBase, ObjectBase>();
     private Dictionary<ObjectBase, int> _count = new Dictionary<ObjectBase, int>(), _had = new Dictionary<ObjectBase, int>();
 
-    /// <summary>Its symbol is not drawn: another one stands for it.</summary>
-    internal bool Under(ObjectBase o) => _under.Count > 0 && !ReferenceEquals(o, null) && _under.ContainsKey(o);
-
-    /// <summary>How many its symbol stands for: 1 alone, 0 for one that lies under another.</summary>
+    /// <summary>How many its label stands for: 1 alone, 0 for one that another's label speaks for.</summary>
     internal int Of(ObjectBase o) => ReferenceEquals(o, null) ? 1 : _under.ContainsKey(o) ? 0 : _count.TryGetValue(o, out int n) ? n : 1;
-
-    internal bool Any => _count.Count > 0;
 
     internal void Clear() { _under.Clear(); _was.Clear(); _count.Clear(); _had.Clear(); }
 

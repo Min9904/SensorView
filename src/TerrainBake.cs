@@ -304,7 +304,7 @@ internal static class TerrainBake
         c.r += (line.r - c.r) * a; c.g += (line.g - c.g) * a; c.b += (line.b - c.b) * a;
     }
 
-    private static byte Byte(float v) => (byte)(v <= 0f ? 0 : v >= 1f ? 255 : (int)(v * 255f + 0.5f));
+    internal static byte Byte(float v) => (byte)(v <= 0f ? 0 : v >= 1f ? 255 : (int)(v * 255f + 0.5f));
 
     /// <summary>The colours of all heights on flat ground, a metre apart (the shading comes on top).</summary>
     private static Color[] Table(in Look l, bool dry)
@@ -390,7 +390,7 @@ internal static class TerrainBake
     // ---- roughness ----
 
     /// <summary>The slope of three layers of smooth noise at a place.</summary>
-    private static void Grain(float x, float z, out float gx, out float gz)
+    internal static void Grain(float x, float z, out float gx, out float gz)
     {
         gx = gz = 0f;
         float size = 1f, strong = 1f;
@@ -424,7 +424,7 @@ internal static class TerrainBake
     }
 
     /// <summary>Rows on several threads (one: in place).</summary>
-    private static void Each(int count, int threads, Action<int> row)
+    internal static void Each(int count, int threads, Action<int> row)
     {
         if (threads <= 1) { for (int i = 0; i < count; i++) row(i); return; }
         Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = threads }, row);

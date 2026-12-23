@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using SeaPower;
+using SensorView;
 using SeapowerUI;
 using UnityEngine;
 
@@ -59,12 +60,7 @@ internal static class Chart
     }
 
     /// <summary>Units the game's map merges when their symbols overlap: your own and your allies' of one formation. Another side's never: it would tell who belongs together.</summary>
-    internal static object FormationOf(ObjectBase o)
-    {
-        if (o is WeaponBase || o.IsDestroyed || o.Formation == null || o._taskforce == null) return null;
-        Taskforce us = Globals._playerTaskforce;
-        return o._taskforce == us || us != null && us.RelationshipTo(o._taskforce) == RelationsState.Friendly ? o.Formation : null;
-    }
+    internal static object FormationOf(ObjectBase o) => SensorViewApi.FormationOf(o);   // (the rule the view in the world groups by)
 
     internal static string FormationName(ObjectBase o) => string.IsNullOrWhiteSpace(o.Formation?.Name) ? null : o.Formation.Name;
 

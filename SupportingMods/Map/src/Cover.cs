@@ -48,27 +48,48 @@ internal sealed class Cover
     /// The land's colour at each point: the shader's order and thresholds (grass; forest; fields and towns on flat ground; rock on slopes; bare soil; lakes; snow), as bright as its
     /// sun makes them. bright: 1 as in the game, less = darker and grayer, as the other colours. Any thread.
     /// </summary>
-    internal Color32[] Paint(SensorView.SensorViewGround.Source s, Color32[] bare, Color32[] town, float bright)
+    internal Color32[] Paint(SensorView.SensorViewGround.Source s, Color32[] bare, Color32[] town, float bright, int left, int bottom)
     {
         if (Rules == null) return null;
         const float sunlit = 2.3f;               // (measured: the game's grass, fields and towns in the sun against their textures)
         Color grass = Of("Grass"), forest = Of("Forest"), farm = Of("Farmland"), city = Of("City"), soil = Of("Desert"), hill = Of("Hill") * _mountain * 2f, snow = new Color(0.47f, 0.48f, 0.5f), lake = _lake;
         float gray = Mathf.Lerp(0.35f, 1f, bright), light = Mathf.Lerp(0.3f, 1f, bright) * sunlit, toDegrees = 1f / (2f * s.Step);
-        int w = s.Width, h = s.Height;
-        var to = new Color32[w * h];
+        int w = s.Width, h = s.Height, fine = Mathf.Max(1, s.Finer), fw = (w - 1) * fine + 1, fh = (h - 1) * fine + 1;
+        var slopes = new float[w * h];
+        var to = new Color32[fw * fh];
         // (beside the game's cover maps, on the world's coarse heights: what grows there is not known - grass)
         bool map = bare != null && town != null;
-        System.Threading.Tasks.Parallel.For(0, h, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Mathf.Clamp(System.Environment.ProcessorCount / 2, 1, 6) }, y =>
+        var threads = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Mathf.Clamp(System.Environment.ProcessorCount / 2, 1, 6) };
+        System.Threading.Tasks.Parallel.For(0, h, threads, y =>
         {
+            float H(int px, int py) { float v = s.Heights[Mathf.Clamp(py, 0, h - 1) * w + Mathf.Clamp(px, 0, w - 1)]; return float.IsNegativeInfinity(v) ? 0f : Mathf.Max(0f, v); }
             for (int x = 0; x < w; x++)
             {
-                int i = y * w + x;
-                float H(int px, int py) { float v = s.Heights[Mathf.Clamp(py, 0, h - 1) * w + Mathf.Clamp(px, 0, w - 1)]; return float.IsNegativeInfinity(v) ? 0f : Mathf.Max(0f, v); }
-                float gx = (H(x + 1, y) - H(x - 1, y)) * toDegrees, gz = (H(x, y + 1) - H(x, y - 1)) * toDegrees, slope = Mathf.Atan(Mathf.Sqrt(gx * gx + gz * gz)) * Mathf.Rad2Deg;
+                float gx = (H(x + 1, y) - H(x - 1, y)) * toDegrees, gz = (H(x, y + 1) - H(x, y - 1)) * toDegrees;
+                slopes[y * w + x] = Mathf.Atan(Mathf.Sqrt(gx * gx + gz * gz)) * Mathf.Rad2Deg;
+            }
+        });
+        System.Threading.Tasks.Parallel.For(0, fh, threads, y =>
+        {
+            for (int x = 0; x < fw; x++)
+            {
+                float px = x / (float)fine, py = y / (float)fine, grain = 1f;
+                if (fine > 1)
+                {
+                    // Finer than the game's maps (user 2026-12-23: "game terrain quite blurry"): looked up a little beside the place, here and there by another way, so that what they
+                    // blend over half a mile gets an edge; and a grain, as the game's ground textures have. Fixed to the ground: numbers of the height map, not of this picture.
+                    float gx = left + px, gy = bottom + py;
+                    px += (Noise(gx * 2.3f, gy * 2.3f, 1) - 0.5f) * 0.9f + (Noise(gx * 6.1f, gy * 6.1f, 2) - 0.5f) * 0.4f;
+                    py += (Noise(gx * 2.3f, gy * 2.3f, 3) - 0.5f) * 0.9f + (Noise(gx * 6.1f, gy * 6.1f, 4) - 0.5f) * 0.4f;
+                    grain = 1f + (Noise(gx * 3.7f, gy * 3.7f, 5) - 0.5f) * 0.22f + (Noise(gx * 8f, gy * 8f, 6) - 0.5f) * 0.2f;
+                }
+                int x0 = Mathf.Clamp(Mathf.FloorToInt(px), 0, w - 2), y0 = Mathf.Clamp(Mathf.FloorToInt(py), 0, h - 2), i = y0 * w + x0;
+                float fx = Mathf.Clamp01(px - x0), fy = Mathf.Clamp01(py - y0), ka = (1f - fx) * (1f - fy), kb = fx * (1f - fy), kc = (1f - fx) * fy, kd = fx * fy;
+                float slope = slopes[i] * ka + slopes[i + 1] * kb + slopes[i + w] * kc + slopes[i + w + 1] * kd;
                 Color c = grass;
                 if (map)
                 {
-                    Color b = bare[i], t = town[i];
+                    Color b = Mix(bare, i, w, ka, kb, kc, kd), t = Mix(town, i, w, ka, kb, kc, kd);
                     c = Color.Lerp(c, forest, Between(_forest, b.g));
                     c = Color.Lerp(c, farm, Between(_farm, b.b) * Between(_farmSlope, slope));
                     c = Color.Lerp(c, city, Between(_city, t.r) * Between(_citySlope, slope));
@@ -78,11 +99,38 @@ internal sealed class Cover
                     c = Color.Lerp(c, snow, Between(_snow, b.a));
                 }
                 else c = Color.Lerp(c, hill, Between(_hill, slope));
-                float mean = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f;
-                to[i] = new Color((mean + (c.r - mean) * gray) * light, (mean + (c.g - mean) * gray) * light, (mean + (c.b - mean) * gray) * light, 1f);
+                float mean = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f, lit = light * grain;
+                to[y * fw + x] = new Color((mean + (c.r - mean) * gray) * lit, (mean + (c.g - mean) * gray) * lit, (mean + (c.b - mean) * gray) * lit, 1f);
             }
         });
         return to;
+    }
+
+    private static Color Mix(Color32[] m, int i, int w, float ka, float kb, float kc, float kd)
+    {
+        Color32 a = m[i], b = m[i + 1], c = m[i + w], d = m[i + w + 1];
+        const float k = 1f / 255f;
+        return new Color((a.r * ka + b.r * kb + c.r * kc + d.r * kd) * k, (a.g * ka + b.g * kb + c.g * kc + d.g * kd) * k, (a.b * ka + b.b * kb + c.b * kc + d.b * kd) * k, (a.a * ka + b.a * kb + c.a * kc + d.a * kd) * k);
+    }
+
+    /// <summary>A smooth random number from 0 to 1 for a place.</summary>
+    private static float Noise(float x, float y, int seed)
+    {
+        int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y);
+        float fx = x - x0, fy = y - y0;
+        fx = fx * fx * (3f - 2f * fx); fy = fy * fy * (3f - 2f * fy);
+        float a = Hash(x0, y0, seed), b = Hash(x0 + 1, y0, seed), c = Hash(x0, y0 + 1, seed), d = Hash(x0 + 1, y0 + 1, seed);
+        return (a + (b - a) * fx) * (1f - fy) + (c + (d - c) * fx) * fy;
+    }
+
+    private static float Hash(int x, int y, int seed)
+    {
+        unchecked
+        {
+            uint n = (uint)(x * 374761393 + y * 668265263 + seed * 1274126177);
+            n = (n ^ (n >> 13)) * 1274126177u;
+            return ((n ^ (n >> 16)) & 0xFFFF) / 65535f;
+        }
     }
 
     // the shader's thresholds, taken over on the main thread: (none of it, all of it)

@@ -21,10 +21,12 @@ internal static class M
     internal enum LinkMode { Off, Selected, All }
     internal enum ConeMode { Off, Search, Tracking, Both }
     internal enum SeekerStartMode { ModelNose, Manual }
-    internal enum SurfaceSearchMode { FullCone, Fan, SeaSkimmer }
+    internal enum SurfaceSearchMode { FullCone, Fan, SeaSkimmer, Slice }
     internal enum TracerMode { Game, Dashes }
     internal enum DeadMode { Hide, Fade, Keep }
     internal enum CavitationMode { Nearby, All }
+    internal enum WakeMode { Off, Hunted, Every }
+    internal enum BuoyMode { Off, SymbolOnly, Labels }
     internal enum SeabedMode { Off, Followed, All }
     internal enum StyleMode { Holographic, Flat, Plastic, CPU }
     internal enum TerrainMode { Off, Classic, Shaded, Topographic, Game }
@@ -36,7 +38,7 @@ internal static class M
     /// <summary>Button texts that are not simply the value's name split into words.</summary>
     internal static readonly Dictionary<object, string> Names = new Dictionary<object, string>
     {
-        [LabelMode.NamesOnly] = "Names only", [TerrainMode.Game] = "As in the game", [SensorView.LabelStyle.Mode.SymbolsOnly] = "Symbols only", [SensorView.LabelStyle.RowCount.Two] = "2", [SensorView.LabelStyle.RowCount.Three] = "3",
+        [LabelMode.NamesOnly] = "Names only", [BuoyMode.SymbolOnly] = "Symbol only", [BuoyMode.Labels] = "With labels", [WakeMode.Hunted] = "Hunted ships", [WakeMode.Every] = "Every ship", [TerrainMode.Game] = "As in the game", [SensorView.LabelStyle.Mode.SymbolsOnly] = "Symbols only", [SensorView.LabelStyle.RowCount.Two] = "2", [SensorView.LabelStyle.RowCount.Three] = "3",
         [SensorView.LabelStyle.RowCount.Four] = "4", [SymbolSizeMode.FixedOnScreen] = "Fixed on screen", [SymbolSizeMode.ScaleWithZoom] = "Scale with zoom",
         [SeekerStartMode.ModelNose] = "Model nose", [SurfaceSearchMode.FullCone] = "Full cone", [SurfaceSearchMode.SeaSkimmer] = "Sea skimmer",
         [Plugin.EdgeMode.FlatOnly] = "Unshaded", [Units.Mode.Imperial] = "Game",
@@ -52,6 +54,8 @@ internal static class M
         Splashes, Decoys, DecoyLabels, TowedArrays, Vds, DippingSonar, Mad, TowCables, TowedDecoys, Models, HideSymbol, FrontOnly;
     /// <summary>Layers of the view in the world that had no switch of their own (Layers.cs).</summary>
     internal static ConfigEntry<bool> Symbols, WeaponEffects, UnderwaterGear;
+    internal static ConfigEntry<SensorViewTopoLook> TopoColours;
+    internal static ConfigEntry<float> TopoStrength, TopoSafety;
     internal static ConfigEntry<float> ModelMinPixels, ModelOpacity, ModelGlow;
     internal static ConfigEntry<SymbolSizeMode> SymbolSize;
     internal static ConfigEntry<RadarOriginMode> RadarOrigin;
@@ -62,6 +66,8 @@ internal static class M
     internal static ConfigEntry<TracerMode> Tracers;
     internal static ConfigEntry<DeadMode> Destroyed;
     internal static ConfigEntry<CavitationMode> Cavitation;
+    internal static ConfigEntry<BuoyMode> Sonobuoys;
+    internal static ConfigEntry<WakeMode> Wakes;
     internal static ConfigEntry<SeabedMode> Seabed;
     internal static ConfigEntry<StyleMode> ModelStyle;
     internal static ConfigEntry<TerrainMode> TerrainLook;
@@ -119,7 +125,10 @@ internal static class M
             All(Plugin.TrackingConesBy, v != ConeMode.Search);
         });
         SeekerStart = New("SeekerStart", SeekerStartMode.ModelNose, "Cones start at the model's nose, or at a set share of its length.", v => Plugin.SeekerFromShape.Value = v == SeekerStartMode.ModelNose);
-        SurfaceSearch = New("SurfaceSearch", SurfaceSearchMode.SeaSkimmer, "Search cone of missiles at ships: the full cone, a fan along the sea, or a low strip while sea-skimming (a fan otherwise).", v => Plugin.SeaSkimmerCut.Value = v == SurfaceSearchMode.SeaSkimmer);
+        SurfaceSearch = New("SurfaceSearch", SurfaceSearchMode.Slice, "Search cone of missiles at ships: a slice (flat sides, a curved wall on the sea at the end of its range), the full cone, a fan along the sea, or a low strip while sea-skimming (a fan otherwise).", v => Plugin.SeaSkimmerCut.Value = v == SurfaceSearchMode.SeaSkimmer);
+        // (once: the slice for everybody who still has the strip, the standard before it; user 2026-12-23: "should always look like this")
+        var sliced = cfg.Bind("Menu", "SliceMigrated", false, "(the search slice was put in place of the older standard; leave it)");
+        if (!sliced.Value) { if (SurfaceSearch.Value == SurfaceSearchMode.SeaSkimmer) SurfaceSearch.Value = SurfaceSearchMode.Slice; sliced.Value = true; }
         Seekers.Bind(cfg);
 
         GunRounds = New("GunRounds", true, "Shells and close-in weapon fire.", v => All(Plugin.RoundsBy, v));
@@ -142,6 +151,8 @@ internal static class M
         Mad = New("Mad", true, "Magnetic anomaly detectors.");
         TowCables = New("TowCables", true, "Cables between towed gear and its platform.");
         TowedDecoys = New("TowedDecoys", true, "Towed acoustic decoys.");
+        Wakes = New("Wakes", Plugin.ShowWakeBubbles.Value ? WakeMode.Hunted : WakeMode.Off, "Ship wakes as dots: Off, of ships a wake-homing torpedo is running at (Hunted), or of every ship (Every): from when it is turned on, another side's while your side has a fix on it.", v => Plugin.ShowWakeBubbles.Value = v != WakeMode.Off);
+        Sonobuoys = New("Sonobuoys", Plugin.ShowSonobuoys.Value ? BuoyMode.Labels : BuoyMode.Off, "Dropped sonar buoys: Off, their symbol only, or with labels (the selected one always has its label).");
         Cavitation = New("Cavitation", CavitationMode.Nearby, "Propeller bubbles near the selected / followed contact, or at every range.", v => Plugin.AllCavitation.Value = v == CavitationMode.All);
         Seabed = New("SeabedColumns", SeabedMode.Off, "Columns from submerged contacts to the sea bed: Off, Followed or All.", v =>
         {
@@ -168,6 +179,12 @@ internal static class M
             if (v != TerrainMode.Off && v != TerrainMode.Game)
                 Plugin.TerrainLook.Value = v == TerrainMode.Classic ? Plugin.TerrainLookMode.Classic : v == TerrainMode.Shaded ? Plugin.TerrainLookMode.Shaded : Plugin.TerrainLookMode.Topographic;
         });
+
+        TopoColours = New("TerrainTopoLook", SensorViewTopoLook.StandardNight, "Terrain on Topographic: which look (those of the R.A.T.S. Topographic Map; Cold is Sensor View's own; OwnFile: the look file changed last in BepInEx/config/SeaPowerTopo/themes).");
+        TopoStrength = New("TerrainTopoStrength", 1f, "Terrain on Topographic: how strongly its colours cover a plain gray (1 = as the look has it).");
+        TopoSafety = New("TerrainTopoSafetyFeet", 100f, "Terrain on Topographic, look EcdisDay: the depth in feet where shallow water ends.");
+        string[] looks = SensorViewTopo.Names;
+        for (int i = 0; i < looks.Length; i++) Names[(SensorViewTopoLook)i] = looks[i];
 
         MainButton = New("MainButton", ButtonMode.Shown, "The main button: Hidden, Folded to an arrow, or Shown.", v =>
         {
@@ -308,9 +325,11 @@ internal static class Seekers
             }
     }
 
-    internal static Type Of(SeekerBase seeker)
+    internal static Type Of(SeekerBase seeker) => Of(seeker?._guidanceType);
+
+    private static Type Of(AmmunitionParameters.GuidanceType? guidance)
     {
-        switch (seeker?._guidanceType)
+        switch (guidance)
         {
             case AmmunitionParameters.GuidanceType.ActiveRadarHoming: return Type.Active;
             case AmmunitionParameters.GuidanceType.SemiActiveRadarHoming: return Type.Semi;
@@ -351,6 +370,27 @@ internal static class Seekers
             _parsed[hex] = c;
         }
         return c;
+    }
+
+    /// <summary>The look of a weapon's search cone before it is fired (SensorViewApi.PlannedSeeker): what Scene.WeaponLinks will give it.</summary>
+    internal static bool Planned(AmmunitionParameters ap, ObjectBase target, out Color colour, out float opacity, out float ceilingDeg)
+    {
+        colour = default;
+        opacity = 0f;
+        ceilingDeg = -1f;
+        if (ap == null) return false;
+        const AmmunitionParameters.GuidanceType none = AmmunitionParameters.GuidanceType.None;
+        AmmunitionParameters.GuidanceType g = target is LandUnit && ap._landAttackGuidanceType != none ? ap._landAttackGuidanceType
+            : target is Vessel && ap._vesselAttackGuidanceType != none ? ap._vesselAttackGuidanceType : ap._guidanceType;
+        Type t = Of(g);
+        bool tracking = !HasSearch(t);
+        if (!Shows(t, tracking)) return false;
+        if (!ColorUtility.TryParseHtmlString("#" + SharedColour(t)?.Value?.Trim().TrimStart('#'), out Color shared)) shared = Style.Radar;
+        colour = ColourOf(t, tracking, shared);
+        opacity = OpacityOf(t, tracking);
+        bool atAir = target != null ? target.IsAirUnit || target is WeaponBase : ap.TypicalTargetAlt > 0f;
+        if (!atAir && ap._type == Ammunition.Type.Missile && M.SurfaceSearch.Value != M.SurfaceSearchMode.FullCone && Plugin.SurfaceSearchFanDeg.Value > 0f) ceilingDeg = Plugin.SurfaceSearchFanDeg.Value;
+        return true;
     }
 
     /// <summary>The opacity a cone follows until it has its own.</summary>

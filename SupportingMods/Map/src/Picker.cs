@@ -49,7 +49,7 @@ internal static class Picker
     /// <summary>For an order: the nearest unit there the game's map knows (it takes no other as a target), by its symbol only - beside a label is open sea.</summary>
     internal static MapUnitViewModel Target(Picture pic, Vector2 px, float radius = 13f)
     {
-        for (int i = 0; i < pic.View.Count; i++) if (pic.View.StandsFor(pic.View.ObjectAt(i)) > 0 && (pic.View.PixelAt(i) - px).sqrMagnitude < radius * radius * Picture.Scale * Picture.Scale) { _near = true; break; }
+        for (int i = 0; i < pic.View.Count; i++) if ((pic.View.PixelAt(i) - px).sqrMagnitude < radius * radius * Picture.Scale * Picture.Scale) { _near = true; break; }
         if (!_near) return null;
         _near = false;
         pic.View.PickAll(px, radius * Picture.Scale, _here);

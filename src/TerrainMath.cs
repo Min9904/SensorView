@@ -112,7 +112,7 @@ internal static class TerrainMath
     /// contourM metres, every fifth bold, 0 m (the coast) bold; sea bed: SeaContoursFt. Each segment is lifted 1.5 m and handed to add.
     /// </summary>
     internal static void ContourTri(Vector3 a, Vector3 b, Vector3 c, float ha, float hb, float hc, float contourM, bool topographic,
-                                    float metersPerUnit, System.Action<Vector3, Vector3, Color> add)
+                                    float metersPerUnit, System.Action<Vector3, Vector3, Color> add, System.Func<float, bool, Color> lines = null)
     {
         float lo = Mathf.Min(ha, Mathf.Min(hb, hc)) * metersPerUnit, hi = Mathf.Max(ha, Mathf.Max(hb, hc)) * metersPerUnit;
         if (hi - lo < 1e-3f) return;
@@ -120,14 +120,19 @@ internal static class TerrainMath
         {
             int k0 = Mathf.Max(0, Mathf.CeilToInt(Mathf.Max(lo, 0f) / contourM)), k1 = Mathf.FloorToInt(hi / contourM);
             for (int k = k0; k <= k1 && k - k0 < 48; k++)
-                Level(a, b, c, ha, hb, hc, k * contourM / metersPerUnit, LandLine(k % 5 == 0, topographic), metersPerUnit, add);
+            {
+                Color col = lines != null ? lines(k * contourM, k % 5 == 0) : LandLine(k % 5 == 0, topographic);
+                if (col.a > 0.01f) Level(a, b, c, ha, hb, hc, k * contourM / metersPerUnit, col, metersPerUnit, add);
+            }
         }
         if (lo < 0f)
             for (int i = 0; i < SeaContoursFt.Length; i++)
             {
                 float d = -SeaContoursFt[i] * 0.3048f;
                 if (d < lo) break;
-                if (d <= hi) Level(a, b, c, ha, hb, hc, d / metersPerUnit, SeaLine(i % 3 == 2), metersPerUnit, add);
+                if (d > hi) continue;
+                Color col = lines != null ? lines(d, i % 3 == 2) : SeaLine(i % 3 == 2);
+                if (col.a > 0.01f) Level(a, b, c, ha, hb, hc, d / metersPerUnit, col, metersPerUnit, add);
             }
     }
 

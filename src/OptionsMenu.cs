@@ -368,7 +368,7 @@ internal static partial class OptionsMenu
     // ---- the page -----------------------------------------------------------------------------------------------------------------
 
     /// <summary>Pieces the menu draws itself (MenuItem.Part).</summary>
-    internal enum Part { None, ModeText, Problems, ResetAll, ResetColours, Exceptions, Files, DebugStatus, WhoDraws, Extensions }
+    internal enum Part { None, ModeText, Problems, ResetAll, ResetColours, ColourPresets, Exceptions, Files, DebugStatus, WhoDraws, Extensions }
 
     private static void Page(int tab)
     {
@@ -676,6 +676,7 @@ internal static partial class OptionsMenu
         if (t.IsEnum)
         {
             float w = 0f;
+            if (Many(t)) { foreach (object v in Enum.GetValues(t)) w = Mathf.Max(w, SmallW(EnumText(v))); return w + 2f * (StepW + 3f); }
             foreach (object v in Enum.GetValues(t)) w += SmallW(EnumText(v)) + 3f;
             return w - 3f;
         }
@@ -855,8 +856,24 @@ internal static partial class OptionsMenu
 
     private static float SmallW(string text) => Mathf.Ceil(_sbtn.CalcSize(new GUIContent(text)).x);
 
+    private const float StepW = 22f;
+
+    /// <summary>More choices than fit side by side: one at a time, with a button to either side.</summary>
+    private static bool Many(Type t) => Enum.GetValues(t).Length > 8;
+
     private static void EnumButtons(ConfigEntryBase e, float x, float y)
     {
+        if (Many(e.SettingType))
+        {
+            Array all = Enum.GetValues(e.SettingType);
+            int at = Mathf.Max(0, Array.IndexOf(all, e.BoxedValue));
+            float wide = 0f;
+            foreach (object v in all) wide = Mathf.Max(wide, SmallW(EnumText(v)));
+            if (GUI.Button(new Rect(x, y, StepW, 20f), "<", _sbtn)) SetValue(e, all.GetValue((at + all.Length - 1) % all.Length));
+            if (GUI.Button(new Rect(x + StepW + 3f, y, wide, 20f), EnumText(all.GetValue(at)), _sbtnOn)) SetValue(e, all.GetValue((at + 1) % all.Length));
+            if (GUI.Button(new Rect(x + StepW + wide + 6f, y, StepW, 20f), ">", _sbtn)) SetValue(e, all.GetValue((at + 1) % all.Length));
+            return;
+        }
         foreach (object value in Enum.GetValues(e.SettingType))
         {
             string text = EnumText(value);
@@ -1234,6 +1251,7 @@ internal static partial class OptionsMenu
             case Part.ResetColours:
                 ConfirmRow(it.Label, "colours", () => Reset(SettingsCatalog.All.Where(x => x.ColourEntry != null).ToList(), true, true));
                 break;
+            case Part.ColourPresets: ColourPresetsContent(inner); break;
             case Part.Exceptions: ExceptionsPiece(inner); break;
             case Part.Files: FilesPiece(inner); break;
             case Part.DebugStatus: DebugContent(inner); break;
@@ -1690,7 +1708,146 @@ internal static partial class OptionsMenu
 
     private static string PresetDir => Path.Combine(Plugin.ModDirectory, "presets");
 
-    // ---- colour presets (to-do 79): presets/colours/*.ini hold only "Colours|section|key = hex" lines -----------------------------
+    // ---- colour presets (to-do 79; back in the menu 2026-12-23 under Appearance, user: "it should work again"): presets/colours/*.ini hold only "Colours|section|key = hex" lines ----
+
+    private static string ColourPresetDir => Path.Combine(PresetDir, "colours");
+    private static string[] _colourPresets = new string[0];
+    private static string _colourPresetName = "";
+    private static float _coloursRead = -100f;
+
+    private static string ColourKey(MenuItem it) => "Colours|" + it.Entry.Definition.Section + "|" + it.Entry.Definition.Key;
+
+    private static IEnumerable<MenuItem> ColourItems => SettingsCatalog.All.Where(it => it.Colour && it.Entry != null);
+
+    private static void SaveColourPreset(string name)
+    {
+        try
+        {
+            Directory.CreateDirectory(ColourPresetDir);
+            var lines = new List<string> { "# Sensor View colour preset - every colour of the options menu. Load it under Appearance, Colour presets." };
+            foreach (MenuItem it in ColourItems) lines.Add(ColourKey(it) + " = " + it.Entry.GetSerializedValue());
+            File.WriteAllLines(Path.Combine(ColourPresetDir, name + ".ini"), lines);
+            Status(S.MenuPresetSaved.F(name));
+            _colourPresetName = "";
+            GUIUtility.keyboardControl = 0;
+            _coloursRead = -100f;
+        }
+        catch (Exception e) { Status(S.MenuCouldNot.F(e.Message)); }
+    }
+
+    private static void DeleteColourPreset(string name)
+    {
+        try { File.Delete(Path.Combine(ColourPresetDir, name + ".ini")); Status(S.MenuPresetDeleted.F(name)); }
+        catch (Exception e) { Status(S.MenuCouldNot.F(e.Message)); }
+        _coloursRead = -100f;
+    }
+
+    /// <summary>A saved colour preset: only colour lines are applied (any other line in the file is ignored).</summary>
+    private static void LoadColourPreset(string name)
+    {
+        try
+        {
+            var byKey = new Dictionary<string, ConfigEntryBase>(StringComparer.OrdinalIgnoreCase);
+            foreach (MenuItem it in ColourItems) byKey[ColourKey(it)] = it.Entry;
+            int n = 0;
+            foreach (string line in File.ReadAllLines(Path.Combine(ColourPresetDir, name + ".ini")))
+            {
+                if (line.StartsWith("#")) continue;
+                int eq = line.IndexOf(" = ", StringComparison.Ordinal);
+                if (eq < 0 || !byKey.TryGetValue(line.Substring(0, eq).Trim(), out ConfigEntryBase e)) continue;
+                try { e.SetSerializedValue(line.Substring(eq + 3).Trim()); n++; } catch (Exception ex) { Plugin.LogOnce("colour-preset-value", ex); }
+            }
+            AfterColours(name, n);
+        }
+        catch (Exception e) { Status(S.MenuCouldNot.F(e.Message)); }
+    }
+
+    /// <summary>Every colour back to its default, then the palette's colours (by SensorViewColors.cfg key, "RRGGBB") over it.</summary>
+    private static void LoadPalette(string name, IDictionary<string, string> colours)
+    {
+        var map = colours != null ? new Dictionary<string, string>(colours, StringComparer.OrdinalIgnoreCase) : null;
+        int n = 0;
+        foreach (MenuItem it in ColourItems)
+        {
+            if (!(it.Entry is ConfigEntry<string> e)) continue;
+            string v = map != null && map.TryGetValue(e.Definition.Key, out string c) ? c : (string)e.DefaultValue;
+            if (e.Value != v) { e.Value = v; n++; }
+        }
+        AfterColours(name, n);
+    }
+
+    private static void AfterColours(string name, int n)
+    {
+        _edit.Clear();
+        _dirty = true;
+        Style.Apply();
+        Status(S.MenuColourPresetLoaded.F(name, n));
+    }
+
+    /// <summary>Palettes addons offer (API 7, SensorViewApi.OfferColourPreset), copied at the Layout event with the preset list.</summary>
+    private static readonly List<(string module, string name, IDictionary<string, string> colours)> _colourOffers =
+        new List<(string, string, IDictionary<string, string>)>();
+
+    private static void ColourPresetsContent(float inner)
+    {
+        float w1 = ConfirmW(S.MenuLoad.T), w2 = ConfirmW(S.MenuDelete.T);
+        RefreshColourPresets();
+        Rect d = GUILayoutUtility.GetRect(inner, 24f, GUILayout.Width(inner), GUILayout.Height(24f));
+        GUILayout.Space(2f);
+        GUI.Label(new Rect(d.x, d.y, inner - w1 - w2 - 16f, 24f), S.MenuColoursDefault.T + "  " + S.MenuBuiltIn.T, _rowLabel);
+        if (ConfirmAt(new Rect(d.xMax - w2 - 6f - w1, d.y + 2f, w1, 20f), S.MenuLoad.T, "cload-standard", _sbtn)) Defer(() => LoadPalette(S.MenuColoursDefault.T, null));
+        foreach (var (module, oname, colours) in _colourOffers)
+        {
+            Rect r = GUILayoutUtility.GetRect(inner, 24f, GUILayout.Width(inner), GUILayout.Height(24f));
+            GUILayout.Space(2f);
+            GUI.Label(new Rect(r.x, r.y, inner - w1 - w2 - 16f, 24f), S.MenuOfferedRow.F(oname, module), _rowLabel);
+            string n = oname;
+            var c = colours;
+            if (ConfirmAt(new Rect(r.xMax - w2 - 6f - w1, r.y + 2f, w1, 20f), S.MenuLoad.T, "cload-offer:" + module + "/" + n, _sbtn)) Defer(() => LoadPalette(n, c));
+        }
+        foreach (string name in _colourPresets)
+        {
+            Rect r = GUILayoutUtility.GetRect(inner, 24f, GUILayout.Width(inner), GUILayout.Height(24f));
+            GUILayout.Space(2f);
+            GUI.Label(new Rect(r.x, r.y, inner - w1 - w2 - 16f, 24f), name, _rowLabel);
+            string n = name;
+            if (ConfirmAt(new Rect(r.xMax - w2 - 6f - w1, r.y + 2f, w1, 20f), S.MenuLoad.T, "cload:" + n, _sbtn)) Defer(() => LoadColourPreset(n));
+            if (ConfirmAt(new Rect(r.xMax - w2, r.y + 2f, w2, 20f), S.MenuDelete.T, "cdel:" + n, _sbtn)) Defer(() => DeleteColourPreset(n));
+        }
+        Rect s = GUILayoutUtility.GetRect(inner, 26f, GUILayout.Width(inner), GUILayout.Height(26f));
+        string clean = CleanName(_colourPresetName);
+        string btn = _colourPresets.Contains(clean, StringComparer.OrdinalIgnoreCase) ? S.MenuOverwrite.T : S.MenuSave.T;
+        float bw = Mathf.Max(SmallW(S.MenuOverwrite.T), SmallW(S.MenuSave.T)), fw = 150f;
+        GUI.Label(new Rect(s.x, s.y, inner - bw - fw - 16f, 26f), S.MenuSaveColoursAs.T, _rowLabel);
+        _colourPresetName = GUI.TextField(new Rect(s.xMax - bw - 6f - fw, s.y + 3f, fw, 20f), _colourPresetName ?? "", 40, _field);
+        bool was = GUI.enabled;
+        GUI.enabled = was && clean.Length > 0;
+        if (GUI.Button(new Rect(s.xMax - bw, s.y + 3f, bw, 20f), btn, _sbtn)) Defer(() => SaveColourPreset(clean));
+        GUI.enabled = was;
+    }
+
+    /// <summary>The saved ones and the addons', read again every 2 s - only in a Layout event, so the rows stay the same through the event.</summary>
+    private static void RefreshColourPresets()
+    {
+        if (Event.current.type != EventType.Layout || Time.unscaledTime - _coloursRead <= 2f) return;
+        _coloursRead = Time.unscaledTime;
+        _colourOffers.Clear();
+        _colourOffers.AddRange(Extensions.ColourOffers);
+        try
+        {
+            _colourPresets = Directory.Exists(ColourPresetDir)
+                ? Directory.GetFiles(ColourPresetDir, "*.ini").Select(Path.GetFileNameWithoutExtension).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray() : new string[0];
+        }
+        catch (Exception e) { Plugin.LogOnce("colour-presets-list", e); _colourPresets = new string[0]; }
+    }
+
+    private static string CleanName(string s)
+    {
+        var sb = new StringBuilder();
+        foreach (char ch in (s ?? "").Trim())
+            if (char.IsLetterOrDigit(ch) || ch == ' ' || ch == '-' || ch == '_') sb.Append(ch);
+        return sb.ToString().Trim();
+    }
 
     private static void LoadPreset(string name)
     {

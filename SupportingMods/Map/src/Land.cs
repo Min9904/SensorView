@@ -31,7 +31,7 @@ internal sealed class Land
     private Vector3 _newOrigin, _origin;
     private Vector2 _newHalf, _half;             // half of the area there is, along the world's axes
     private float _newTexel, _texel, _retryAt, _askedAt;
-    private (int, float, ContourMode, Cover) _newLook, _look;
+    private (int, float, ContourMode, GroundLook, Cover, int, (string, float, float, float, float)) _newLook, _look;
     private bool _built;
 
     /// <summary>What was asked for last lies within the ground there is.</summary>
@@ -59,7 +59,8 @@ internal sealed class Land
         if (Time.unscaledTime < _retryAt) return;
         SensorViewGround.Look user = SensorViewGround.CurrentLook();
         Cover cover = Rows.Ground.Value == GroundLook.Game ? Cover.Now() : null;
-        var look = (user.Stamp, Rows.Land.Value, Rows.Contours.Value, cover);
+        int detail = cover == null || wide ? 1 : Mathf.Clamp(Mathf.RoundToInt(Rows.Detail.Value), 1, 8);
+        var look = (user.Stamp, Rows.Land.Value, Rows.Contours.Value, Rows.Ground.Value, cover, detail, Rows.Ground.Value == GroundLook.Topographic ? TopoFile.Now() : default);
         bool sharper = texel < _texel * 0.72f;
         if (_built && look == _look && Covers && !sharper) return;
         // (while the wheel still turns, or a slider moves: not every step of it)
@@ -77,6 +78,9 @@ internal sealed class Land
         _newOrigin = at;
         _newLook = look;
         SensorViewGround.Look how = user.For(Rows.Land.Value / 100f, Rows.Contours.Value != ContourMode.Off, Rows.Contours.Value == ContourMode.LandAndSea);
+        float level = Rows.Land.Value / 100f;
+        var (topo, relief, strength, every, safety) = look.Item7;
+        if (topo != null) how = how.Topographic(topo, relief, strength, every, safety, level < 0.55f ? Mathf.Lerp(0.5f, 1f, (level - 0.2f) / 0.35f) : Mathf.Lerp(1f, 1.35f, (level - 0.55f) / 0.45f));
         Heights from = Heights.Now();
         from.WantCover = cover != null;
         float bright = Rows.Land.Value / 100f;
@@ -85,10 +89,17 @@ internal sealed class Land
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
             SensorViewGround.Source source = from.Read(corner, half * 2f, t);
-            if (cover != null) source.Colours = cover.Paint(source, from.Bare, from.Town, bright);
+            if (cover != null)
+            {
+                // (no finer than the picture's own points, nor more of them than it could show)
+                int finer = from.Each > 1 ? 1 : Mathf.Clamp(Mathf.CeilToInt(source.Step / t), 1, detail);
+                while (finer > 1 && (long)source.Width * source.Height * finer * finer > Most) finer--;
+                source.Finer = finer;
+                source.Colours = cover.Paint(source, from.Bare, from.Town, bright, from.Left, from.Bottom);
+            }
             long read = clock.ElapsedMilliseconds;
             SensorViewGround.Built b = SensorViewGround.Paint(how, source, corner, half * 2f, w, h, wide ? 256 : 320);
-            Last = $"{half.x * 2f / Game.UnitsPerNm:0.0} x {half.y * 2f / Game.UnitsPerNm:0.0} nm, {w} x {h} texels of {t * Game.MetresPerUnit:0} m, heights {read} ms ({source.Width} x {source.Height}, off the height map {from.Outside}), painted {clock.ElapsedMilliseconds - read} ms";
+            Last = $"{half.x * 2f / Game.UnitsPerNm:0.0} x {half.y * 2f / Game.UnitsPerNm:0.0} nm, {w} x {h} texels of {t * Game.MetresPerUnit:0} m, heights {read} ms ({source.Width} x {source.Height}, colours {source.Finer} x finer, off the height map {from.Outside}), painted {clock.ElapsedMilliseconds - read} ms";
             return b;
         }, System.Threading.CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);   // (a thread of its own: the game's terrain loader fills the shared ones)
     }
@@ -119,7 +130,7 @@ internal sealed class Land
         private int _pad, _points;
         private Vector2 _centreTile;
         private string _coarsePath;
-        internal int Outside;
+        internal int Outside, Each, Left, Bottom;   // points of the height map in one of the picture's; the first one's number on it, counted east and north
 
         // (the game's own lock on its height map: held while it is copied, so the game cannot free it meanwhile)
         private static readonly System.Reflection.FieldInfo _lock = HarmonyLib.AccessTools.Field(typeof(TerrainManager), "LCCDataLock");
@@ -158,6 +169,7 @@ internal sealed class Land
             int j0 = (int)Math.Floor(-(corner.y + size.y) / (double)Point + oy) - 3 * k, j1 = (int)Math.Ceiling(-corner.y / (double)Point + oy) + 3 * k;
             int w = (i1 - i0) / k + 1, h = (j1 - j0) / k + 1;
             var to = new float[w * h];
+            Each = k; Left = i0; Bottom = -(j0 + (h - 1) * k);
             // (the middle of a block of k points; row r counts from the south)
             float mean = (k - 1) * 0.5f;
             var source = new SensorViewGround.Source

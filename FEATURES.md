@@ -229,16 +229,15 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   the yellow receive cone while it holds it (the whole seeker sector, e.g. 37 nm x 61 deg for an AA-6C, was drawn before). — Scene.WeaponLinks.
 - Draw distance (2026-11-02): contacts, weapons, rounds, explosions and end markers only up to this far from the camera, both modes;
   the selected unit always drawn; 0 = no limit — **[Visibility] DrawDistanceNm** (menu General / View) — Runner.OutOfView.
-- Sound kept when zoomed out (2026-11-02, works with or without the sensor view): with the follow camera further than the set distance
-  from the unit it orbits, the game's sound listener sits on the line from that unit to the camera, that far from the unit (rotation
-  stays the camera's) — **[Sound] KeepSoundZoomedOut, SoundListenerDistanceM** (menu General / Sound) — SoundListener.cs.
+- Volume of the unit the camera follows (2026-12-23, to-do 160), with or without the view: never quieter than a minimum, or always the same - **[Sound] MinimumVolume, FixedVolume** (menu General / Measurements and
+  sound) - SoundListener.cs.
 - **Full mode** (2026-10-26; replaces [Weapons] FullView): nothing held back to declutter - routes of every weapon (fair: every own
   weapon), every unit's datalink / radio-command / wire lines (fair: own munitions only, LinkShown), cavitation at any range, seabed
   columns under every submarine and torpedo, destroyed units
   stay until the game removes them — **[Display] FullMode** — Plugin.Full; Scene.Draw, FromLinkUnit; SceneUnits.DrawCavitation;
   Runner.CollectWake, GoneLongDead. Game 0.9.1 wake bubbles come from WakeBubbleRegistry (Runner.CollectRegistryWakes, 2026-12-15).
 - Kind filters — **[Filters] Air / Surface (ships) / Ground (land units, 2026-10-26) / Subsurface** — Runner.KindShown (also bearing fans).
-- Side filters for other sides' units (2026-10-26) — **[Filters] Friendly / Neutral / Hostile / Unknown** — Runner.SideShown.
+- Side filters for other sides' units (2026-10-26; allies always shown and in your colour, neutral green, 2026-12-23) — **[Filters] Neutral / Hostile / Unknown** — Runner.SideShown.
 - Weapon filters (2026-10-26; replace [Filters] Weapons): your side's, other sides' aimed (commanded or locked) at one of your units or
   weapons, the rest; countermeasures follow Own / Other; end markers follow the weapon's group — **[Filters] OwnWeapons / WeaponsAimedAtUs
   / OtherWeapons** — Runner.WeaponShown, AimedAtUs, LastSeen.Own / AtUs.
@@ -281,7 +280,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   to turn); every target beam held 1.5 s against one-frame drops, ending at once on a hit, a target switch or a released channel —
   SceneIlluminators.EgIlluminator / HeldBeams (2026-11-02).
 - Gun shell hitting a ship: explosion sphere at the shell's own impact size, not the game's target-resized blast — Explosions BlastPatch (2026-11-02).
-- Sonobuoy: small diamond, line down to the hydrophone with a tick — **[Display] Sonobuoys**.
+- Sonobuoy: small diamond, line down to the hydrophone with a tick (your own; another side's has no line, 2026-12-23) — **[Menu] Sonobuoys** Off / SymbolOnly / Labels; labels in the label styles: LabelStyle.Buoy.
   Label (capitalized): name, `Below Layer` / `Above Layer` (hydrophone) or `Falling`, `Passive: x nm    Active: y nm`, timer `HH:MM` (own buoys / Everything) — Runner.Add, Scene.LayerSide.
 - Sea mine: ring with six horns — **[Weapons] SeaMines**.
 - Countermeasures (2026-11-05, to-do 65), each kind its own look: **chaff** = a cloud - a mark ring, rings at 1 and 2 sigma of its
@@ -526,7 +525,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 ## 10. Environment
 
 - Overlapping units of one formation as one symbol with their number — view in the world **[Display] GroupUnits** (off), map "Group units" — SymbolStacks.cs. Munitions: **[Display] GroupSalvos**, map "Group munitions".
-- Map addon: tilt from straight down to straight up from below, a pivot that can leave the sea (Ctrl + middle drag), radar warning and jamming as solids — SupportingMods/Map: Skin, Picture, Marks.Warnings.
+- Map addon: tilt from straight down to 5 degrees past level, a pivot that can leave the sea (Ctrl + left or middle drag; a drag without Ctrl never changes the height), radar warning and jamming as solids — SupportingMods/Map: Skin, Picture, Marks.Warnings.
 - Sea grid, locked to the spectated unit (only zooming changes it, not tilting), faded to the horizon — **[Display] Grid** — Scene.DrawGridPass, DrawGrid, Fade, HorizonFactor.
 - Terrain: the game's visible terrain chunks recoloured by height, deepest sea bed into the background — **[Display] Terrain** — Terrain.cs.
   Since 2026-11-10 (to-do 17) **[Display] TerrainLook**: Topographic (colours + hill-shading rule of the Topographic Map mod, MIT,
@@ -589,3 +588,10 @@ shadow zone, sub masts / snorkel, crush and periscope depth, torpedo min / max d
 - World relocation (2026-11-11, to-do 112): when the game moves the world back to the origin, stored trails, end markers and explosions move with it — Relocation.cs.
 - Terrain shadows are soft and read from the blended height grid; stepped bands colour each grid square as one (2026-11-11, to-do 115) — TerrainLook.Shadow, Terrain.BuildCore.
 - (Removed 2026-12-22) Grid on land ([Display] TerrainGrid): contour lines show the land's shape, and it cost 10 ms a frame, 27 with the map open.
+- Map addon, 2026-12-23 evening: lines from weapons to their targets, blue centre dot and ring under the sea, height only with Ctrl + drag, slider for the detail of the game's ground — Marks.Targets / Pivot, Skin.Drag, Cover.Paint.
+- A submarine or torpedo of another side is drawn at the depth sonar worked out once it is held within half a nautical mile (Fair, view and map) — Views.KnownDepth.
+- Ship wakes: **[Menu] Wakes** Off / Hunted (ships a wake-homing torpedo runs at) / Every (recorded from when it is chosen, others' with a fix only) — Runner.CollectRegistryWakes, _wakeLog.
+- Search slice of missiles at ships: **[Menu] SurfaceSearch** Slice (standard) / FullCone / Fan / SeaSkimmer; wall height by **SurfaceSearchFanDeg** — SearchSlice.cs, Scene.Slice, map Marks.Cone.
+- Map terrain colours Topographic: 19 looks of R.A.T.S. 1.6.2 (MIT, credited), our Cold, a look file; relief, strength, contour step, chart safety depth — src/Topo/*.cs, TopoPaint.cs, map TopoFile.cs, Land.cs.
+- View in the world, Terrain on Topographic: the same looks (Topographic look, colour strength, chart safety depth, look as a file) — TopoShade.cs, SensorViewTopo.
+- Map, attack being aimed: the way up to where the seeker comes on, then only the seeker's area.
