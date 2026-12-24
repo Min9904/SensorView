@@ -66,7 +66,7 @@ internal sealed class Land
         SensorViewGround.Look user = SensorViewGround.CurrentLook();
         Cover cover = Rows.GroundNow == GroundLook.Game ? Cover.Now() : null;
         int detail = cover == null || wide ? 1 : Mathf.Clamp(Mathf.RoundToInt(Rows.Detail.Value), 1, 8);
-        var look = (user.Stamp, Rows.Land.Value, (Rows.ContoursNow, Rows.Area.Value, Rows.Spacing.Value), Rows.GroundNow, cover, detail, Rows.GroundNow == GroundLook.Topographic ? TopoFile.Now() : default);
+        var look = (user.Stamp, Rows.LandNow, (Rows.ContoursNow, Rows.Area.Value, Rows.Spacing.Value), Rows.GroundNow, cover, detail, Rows.GroundNow == GroundLook.Topographic ? TopoFile.Now() : default);
         bool sharper = texel < _texel * 0.72f;
         if (_built && look == _look && Covers && !sharper) return;
         // (while the wheel still turns, or a slider moves: not every step of it)
@@ -83,13 +83,13 @@ internal sealed class Land
         _newAnchor = centre;
         _newOrigin = at;
         _newLook = look;
-        SensorViewGround.Look how = user.For(Rows.Land.Value / 100f, Rows.ContoursNow, Rows.ContoursNow && Rows.Area.Value == ContourArea.LandAndSea).ContoursEvery(Rows.Spacing.Value * 0.3048f);
-        float level = Rows.Land.Value / 100f;
+        SensorViewGround.Look how = user.For(Mathf.Abs(Rows.LandNow) / 100f, Rows.ContoursNow, Rows.ContoursNow && Rows.Area.Value == ContourArea.LandAndSea).ContoursEvery(Rows.Spacing.Value * 0.3048f);
+        float level = Mathf.Abs(Rows.LandNow) / 100f;
         var (topo, relief, strength, every, safety) = look.Item7;
         if (topo != null) how = how.Topographic(topo, relief, strength, every, safety, level < 0.55f ? Mathf.Lerp(0.5f, 1f, (level - 0.2f) / 0.35f) : Mathf.Lerp(1f, 1.35f, (level - 0.55f) / 0.45f));
         Heights from = Heights.Now();
         from.WantCover = cover != null;
-        float bright = Rows.Land.Value / 100f;
+        float bright = Rows.LandNow / 100f;
         var corner = new Vector2(at.x - half.x, at.z - half.y);
         var read0 = _read = new SensorViewGround.Source[1];
         _work = System.Threading.Tasks.Task.Factory.StartNew(() =>

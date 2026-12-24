@@ -38,6 +38,9 @@ internal sealed class Cover
         return o;   // (nothing new: the ground there is need not be painted again)
     }
 
+    // the normal world view: painted land beside the game's own ground, compared in the game (2026-12-24)
+    internal static float World = 0.5f, WorldHill = 1f, WorldGray = 1f;
+
     private Color Of(string layer)
     {
         foreach (var (name, colour) in Layers) if (colour.a > 0f && name.StartsWith(layer + " =", StringComparison.Ordinal)) return colour;
@@ -52,8 +55,8 @@ internal sealed class Cover
     {
         if (Rules == null) return null;
         const float sunlit = 2.3f;               // (measured: the game's grass, fields and towns in the sun against their textures)
-        Color grass = Of("Grass"), forest = Of("Forest"), farm = Of("Farmland"), city = Of("City"), soil = Of("Desert"), hill = Of("Hill") * _mountain * 2f, snow = new Color(0.47f, 0.48f, 0.5f), lake = _lake;
-        float gray = Mathf.Lerp(0.35f, 1f, bright), light = Mathf.Lerp(0.3f, 1f, bright) * sunlit, toDegrees = 1f / (2f * s.Step);
+        Color grass = Of("Grass"), forest = Of("Forest"), farm = Of("Farmland"), city = Of("City"), soil = Of("Desert"), hill = Of("Hill") * _mountain * (bright < 0f ? WorldHill : 2f), snow = new Color(0.47f, 0.48f, 0.5f), lake = _lake;
+        float gray = bright < 0f ? WorldGray : Mathf.Lerp(0.35f, 1f, bright), light = (bright < 0f ? -bright : Mathf.Lerp(0.3f, 1f, bright)) * sunlit, toDegrees = 1f / (2f * s.Step);
         int w = s.Width, h = s.Height, fine = Mathf.Max(1, s.Finer), fw = (w - 1) * fine + 1, fh = (h - 1) * fine + 1;
         var slopes = new float[w * h];
         var to = new Color32[fw * fh];

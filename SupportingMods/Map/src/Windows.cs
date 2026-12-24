@@ -38,6 +38,21 @@ internal static class Windows
     internal static Skin Main => _main;
     internal static bool Has(SceneMapViewModel map) => _all.Exists(w => ReferenceEquals(w.Map, map));
 
+    /// <summary>One of our windows hides all of the 3D view.</summary>
+    internal static bool CoverAll
+    {
+        get
+        {
+            foreach (Own w in _all)
+            {
+                if (w.Frame == null || !w.Skin.Covered) continue;
+                if (w.Frame.Maximized) return true;
+                if (w.Frame.X <= 1f && w.Frame.Y <= 1f && w.Frame.X + w.Frame.ActualWidth >= Screen.width / Picture.Scale - 1f && w.Frame.Y + w.Frame.ActualHeight >= Screen.height / Picture.Scale - 1f) return true;
+            }
+            return false;
+        }
+    }
+
     private static WindowHost Host => MainGameView.Instance?.FindName("WindowHost") as WindowHost ?? (Singleton<WindowHostManager>.InstanceExists() ? Singleton<WindowHostManager>.Instance.CurrentHost : null);
 
     internal static void Toggle() { if (Any) Close(_all[0]); else Open(); }

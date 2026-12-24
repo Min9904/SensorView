@@ -22,7 +22,7 @@ internal static class ViewWorld
     private static readonly List<Renderer> _held = new List<Renderer>();
     private static Material _lift, _gain, _dim, _sea, _cover;
     private static bool _ready, _dark;
-    private static readonly Color DarkSky = new Color(0.05f, 0.1f, 0.16f), Water = new Color(0.032f, 0.075f, 0.118f);   // (with FlatSea: the same sea near and far)
+    private static readonly Color DarkSky = new Color(0.115f, 0.224f, 0.345f), Water = new Color(0.039f, 0.091f, 0.143f);   // (as they are in the finished picture; with FlatSea: the same sea near and far)
 
     /// <summary>The picture is seen from below.</summary>
     internal static bool Up { get; private set; }
@@ -65,11 +65,33 @@ internal static class ViewWorld
         if (water >= 0) mask = _flat || Up ? mask & ~(1 << water) : mask | 1 << water;
         mask = _ground ? mask | 1 << GameNumbers.GroundLayer : mask & ~(1 << GameNumbers.GroundLayer);
         if (_ground && !Plugin.AllUnits) HoldOthers();
+        Measure();
         if (!_flat && !Up) Sea(cam);
+        if (_ground) SeaFirst(cam);
         cam.cullingMask = mask;
         cam.enabled = !_flat && !Up;   // (the game's sea leaves out cameras that are off; back off right after the picture)
         _empty = mask == 0;
         _ready = true;
+    }
+
+    private static CommandBuffer _first;
+
+    /// <summary>The sea's depth before the game's ground is drawn: the sea bed costs as much as land to colour and none of it is seen (71 ms a frame became 40 on a slow graphics card, 2026-12-24).
+    /// A little under the sea, below the troughs of the waves.</summary>
+    private static void SeaFirst(Camera cam)
+    {
+        if (_first == null)
+        {
+            if (_cover == null) _cover = Make(BlendMode.Zero, BlendMode.One, true);
+            if (_cover == null) return;
+            const float far = 100000f, under = -0.15f;
+            var sheet = new Mesh { name = "sea depth", hideFlags = HideFlags.HideAndDontSave };
+            sheet.vertices = new[] { new Vector3(-far, under, -far), new Vector3(-far, under, far), new Vector3(far, under, far), new Vector3(far, under, -far) };
+            sheet.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            _first = new CommandBuffer { name = "Sensor View: sea depth" };
+            _first.DrawMesh(sheet, Matrix4x4.identity, _cover, 0, 0);
+        }
+        cam.AddCommandBuffer(CameraEvent.BeforeForwardOpaque, _first);
     }
 
     /// <summary>A picture higher than this (nautical miles) has the even sea.</summary>
@@ -81,13 +103,15 @@ internal static class ViewWorld
     /// <summary>The game's ground is in this picture.</summary>
     private static bool _ground;
     private static readonly List<Rect> _rects = new List<Rect>();
+    /// <summary>For tests: the painted land also where the game's ground would fill the picture (to compare the two).</summary>
+    internal static bool PaintedOnly;
 
     /// <summary>The game's ground fills the whole picture. Else the view's own ground is all of the land: single pieces of the game's stood in it like bright patches (user 2026-12-24).</summary>
     private static bool Filled(SensorViewCameraView v, Camera cam)
     {
         Vector3 f = cam.transform.forward;
         if (v.Ground == null) return true;
-        if (f.y > -0.03f || v.Span > 200f * Runner.UnitsPerNm) return false;
+        if (PaintedOnly || f.y > -0.03f || v.Span > 200f * Runner.UnitsPerNm) return false;
         _rects.Clear();
         _rects.AddRange(Terrain.GameRects());
         if (_rects.Count == 0) return false;
@@ -107,7 +131,12 @@ internal static class ViewWorld
     /// <summary>The game has everything back as it was.</summary>
     internal static void End(SensorViewCameraView v)
     {
-        if (v.Camera != null) { v.Camera.enabled = false; v.Camera.cullingMask = 0; }
+        if (v.Camera != null)
+        {
+            v.Camera.enabled = false;
+            v.Camera.cullingMask = 0;
+            if (_first != null) v.Camera.RemoveCommandBuffer(CameraEvent.BeforeForwardOpaque, _first);
+        }
         foreach (var (go, layer) in _moved) if (go != null) go.layer = layer;
         _moved.Clear();
         foreach (Renderer r in _held) if (r != null) r.forceRenderingOff = false;
@@ -175,16 +204,20 @@ internal static class ViewWorld
     private static Transform _sky;
     private static Renderer[] _skyParts;
 
+    private static void FindSky()
+    {
+        if (_sky != null) return;
+        GameObject world = GameObject.Find("Environment");
+        _sky = world != null ? world.transform.Find("Skybox") : null;
+        _skyParts = _sky != null ? _sky.GetComponentsInChildren<Renderer>(true) : null;
+        _lights = _sky != null ? _sky.GetComponentsInChildren<Light>(true) : null;
+        if (_sky == null) Plugin.LogOnce("view-world-sky", new InvalidOperationException("the game's sky (Environment/Skybox) was not found: it shows in the map"));
+    }
+
     /// <summary>The sky's dome and its high clouds are models on the units' own layer (seen as a "forcefield" over a ship, user 2026-12-24).</summary>
     private static void HoldSky()
     {
-        if (_sky == null)
-        {
-            GameObject world = GameObject.Find("Environment");
-            _sky = world != null ? world.transform.Find("Skybox") : null;
-            _skyParts = _sky != null ? _sky.GetComponentsInChildren<Renderer>(true) : null;
-            if (_sky == null) Plugin.LogOnce("view-world-sky", new InvalidOperationException("the game's sky (Environment/Skybox) was not found: it shows in the map"));
-        }
+        FindSky();
         if (_skyParts == null) return;
         foreach (Renderer r in _skyParts)
         {
@@ -225,8 +258,10 @@ internal static class ViewWorld
         s.disableUnderwater = true;
         // (there is no sky in this picture: the water mirrors a dark one. The game's pale one made it white at low angles, user 2026-12-24)
         if (Ceto.Ocean.Instance == null) return;
-        Shader.SetGlobalColor("Ceto_DefaultSkyColor", DarkSky);
-        Shader.SetGlobalColor("Ceto_DefaultOceanColor", Water);
+        // (its own colour is lit by the hour, the mirrored sky is not: both so that the sea is the same by day and night once the picture is lightened)
+        Color own = Unlifted(Water);
+        Shader.SetGlobalColor("Ceto_DefaultSkyColor", Unlifted(DarkSky));
+        Shader.SetGlobalColor("Ceto_DefaultOceanColor", new Color(own.r / _light.r, own.g / _light.g, own.b / _light.b, 1f));
         _dark = true;
     }
 
@@ -255,15 +290,34 @@ internal static class ViewWorld
     /// look alike. In stops (1 = twice as bright).</summary>
     internal static void Expose()
     {
-        if (_empty) return;
-        Color a = RenderSettings.ambientLight;
-        float light = a.grayscale;
-        Light sun = RenderSettings.sun;
-        if (sun != null && sun.isActiveAndEnabled) light += sun.intensity * sun.color.grayscale * Mathf.Max(0f, -sun.transform.forward.y);
-        Lift(Mathf.Clamp(Mathf.Log(WantedLight / Mathf.Max(0.02f, light), 2f), 0f, 4f));
+        if (!_empty) Lift(_stops);
     }
 
     private const float WantedLight = 1.25f;
+    private static float _stops;
+    private static Color _light = Color.white;
+    private static Light[] _lights;
+
+    /// <summary>What lights the world now (the sun and the moon on level ground, and the light from all round), and how much lighter the picture has to be.</summary>
+    private static void Measure()
+    {
+        Color l = RenderSettings.ambientLight;
+        FindSky();
+        if (_lights != null)
+            foreach (Light s in _lights)
+                if (s != null && s.isActiveAndEnabled && s.type == LightType.Directional) l += s.color * (s.intensity * Mathf.Max(0f, -s.transform.forward.y));
+        _light = new Color(Mathf.Max(0.02f, l.r), Mathf.Max(0.02f, l.g), Mathf.Max(0.02f, l.b));
+        _stops = Mathf.Clamp(Mathf.Log(WantedLight / _light.grayscale, 2f), 0f, 4f);
+    }
+
+    /// <summary>The colour that Lift makes this one of.</summary>
+    private static Color Unlifted(Color c)
+    {
+        int whole = Mathf.FloorToInt(_stops);
+        float gain = Mathf.Pow(2f, _stops - whole);
+        float Back(float v) { for (int i = 0; i < whole; i++) v = 1f - Mathf.Sqrt(1f - v); return v / gain; }
+        return new Color(Back(c.r), Back(c.g), Back(c.b), 1f);
+    }
 
     /// <summary>The user's step on top, over all of the world in the picture: 0 darker, 1 as it is, 2 to 4 brighter.</summary>
     internal static void Step(int step)

@@ -47,7 +47,20 @@ internal sealed partial class Skin
     /// <summary>It is wanted (the game's own map: while the setting is on; a window of ours: always).</summary>
     internal bool Wanted;
     /// <summary>The map stays on the selected unit, until it is dragged away.</summary>
-    internal bool Follow;
+    internal bool Follow { get => _follow; set { _follow = value; _followed = _instead = null; } }
+    private bool _follow;
+    private ObjectBase _followed, _instead;      // the unit it is on; the one the game took by itself when that was gone
+
+    /// <summary>The unit followed is gone (a missile that hit): the map stays where that was, until another one is selected; not on to whatever the game selects by itself, often far off.</summary>
+    private bool Stays(ObjectBase now)
+    {
+        if (!(_followed is null) && !ReferenceEquals(now, _followed) && (_followed == null || _followed.IsDestroyed)) { _instead = now; _followed = null; }
+        if (!(_instead is null) && ReferenceEquals(now, _instead)) return true;
+        _instead = null;
+        _followed = now;
+        return false;
+    }
+
 
     private MapBase _map;
     private Grid _root;
@@ -104,7 +117,7 @@ internal sealed partial class Skin
         if (_tilt != _goal && _hold == Hold.None) SetTilt(Mathf.MoveTowards(_tilt, _goal, Time.unscaledDeltaTime * 240f));
         Zoom();
         // (also while it is turned, or a fast one is out of the picture before the button is let go, user 2026-12-24)
-        if (Follow && _hold != Hold.Pan && SensorViewApi.SafeFocus is ObjectBase o)
+        if (Follow && _hold != Hold.Pan && SensorViewApi.SafeFocus is ObjectBase o && !Stays(o))
         {
             GeoPosition g = Game.ToGeo(o.transform.position);
             Point p = _map.LocationToView(g);

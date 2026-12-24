@@ -179,3 +179,18 @@ internal static class UnitIconPatch
         if (VisualTreeHelper.GetParent(c) is Panel panel && panel.Children.Count > 0 && panel.Children[0] is Canvas speed && !ReferenceEquals(speed, c)) speed.Opacity = o;
     }
 }
+
+/// <summary>The game does not draw its 3D view while its own map covers it: the same for a Sensor View map that fills the screen (the view behind it costs most of the time of a frame).</summary>
+[HarmonyPatch(typeof(MainGameViewModel), "UpdateWorldRenderingPause")]
+internal static class CoveredPatch
+{
+    private static void Postfix(MainGameViewModel __instance)
+    {
+        try
+        {
+            if (!Windows.CoverAll || __instance.WorldViewDetached || __instance.PipOpen || !__instance.IsHudVisible || !SeaPower.Singleton<SeaPower.CameraManager>.InstanceExists()) return;
+            SeaPower.Singleton<SeaPower.CameraManager>.Instance.SetRenderingPaused(true);
+        }
+        catch (Exception e) { Mod.LogOnce("covered", e); }
+    }
+}

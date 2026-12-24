@@ -82,7 +82,7 @@ internal static class Mod
         ModSettings.SettingsPage.Create("Sensor View - Map", LogOnce);
         var harmony = new Harmony("local.sensorview.map");
         foreach (Type t in new[] { typeof(ToolbarPatch), typeof(MapDrawPatch), typeof(UnitIconPatch), typeof(TiltPatch), typeof(TiltViewportPatch), typeof(TiltAnglePatch), typeof(ZoomPatch), typeof(DragPatch),
-            typeof(MapsUpdatePatch), typeof(MapsStartPatch), typeof(MapsEndPatch), typeof(MaximizePatch), typeof(RestorePatch),
+            typeof(MapsUpdatePatch), typeof(MapsStartPatch), typeof(MapsEndPatch), typeof(MaximizePatch), typeof(RestorePatch), typeof(CoveredPatch),
             typeof(UnseenOrderPatch), typeof(UnseenCrewPatch), typeof(FarSeenPatch), typeof(FarRangePatch), typeof(FarFcrPatch), typeof(FarIlluminatorPatch), typeof(FarSearchPatch), typeof(FarHorizonPatch), typeof(FarLinkPatch) })
         {
             try { Parts.Fits(t); harmony.CreateClassProcessor(t).Patch(); }

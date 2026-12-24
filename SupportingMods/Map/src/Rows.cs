@@ -58,6 +58,8 @@ internal static class Rows
 
     /// <summary>The colours the painted ground has now: with the normal world view it is only the land the game has not loaded.</summary>
     internal static GroundLook GroundNow => World.Value ? GroundLook.Game : Ground.Value;
+    /// <summary>Below 0: Cover's own way for the normal world view, as bright as the game's ground is in it.</summary>
+    internal static float LandNow => World.Value ? -100f * Cover.World : Land.Value;
     internal static bool ContoursNow => ShowContours.Value && !World.Value;
 
     private static SensorViewSettings _in;
