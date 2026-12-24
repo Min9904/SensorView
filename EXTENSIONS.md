@@ -317,7 +317,9 @@ Cone      = rect 1 0.4
 
 Also API 14, questions a module can answer about another mod's weapons (null = not mine): `FlyingDecoy(weapon)` (a countermeasure that flies: symbol, model, trail), `LaserRounds(ammo)` (its gun rounds are a beam), `SpentCarrier(weapon)` (empty after giving off its warheads: no end mark), `LaunchControl(ammo)` -> `SensorViewLaunch` (how it leaves the launcher; the map's preview flies it). `SensorViewApi.LaunchOf(ammo)` reads the answer.
 
-**API 17 (2026-12-24)**, for camera views: `World` draws the game's own sea, land and units under the picture, without clouds, haze and sky (your `Ground` then shows only where the game has no land loaded); `WorldUnits` = false keeps Sensor View's models; `WorldBrightness` (0 to 4) lightens it. For an orthographic camera. In the fair modes only the player's own units come from the game.
+**API 18 (2026-12-24)**: `SensorViewGround.Look.Softer(relief, shadows)`: softer slopes, no mountain shadows on painted ground.
+
+**API 17 (2026-12-24)**, for camera views: `World` draws the game's own sea, land and units under the picture, without clouds, haze and sky (your `Ground` then shows only where the game has no land loaded); `WorldUnits` = false keeps Sensor View's models; `WorldBrightness`: 0 darker, 1 standard (it goes with the light of the hour by itself), 2 to 4 brighter. For an orthographic camera. In the fair modes only the player's own units come from the game.
 
 **API 16 (2026-12-24)**: `SensorViewGround.Over`, called right after the ground is drawn, with its depth still there: for lines and areas on the ground, under grid, symbols and models.
 

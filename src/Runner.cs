@@ -3805,7 +3805,7 @@ internal sealed class Runner : MonoBehaviour
                 bool world = ViewWorld.On;
                 if (world)
                 {
-                    ViewWorld.DrawSea(view);
+                    ViewWorld.DrawSea(view, cam);
                     // (the game's own picture is there with its depth: the grid is hidden by its land; then the land it has not loaded)
                     if (_depthMaterial == null) _depthMaterial = MakeMaterial(depthTest: true);
                     if (_depthMaterial != null) _depthMaterial.SetPass(0);

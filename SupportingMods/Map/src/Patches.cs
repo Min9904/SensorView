@@ -188,7 +188,7 @@ internal static class CoveredPatch
     {
         try
         {
-            if (!Windows.CoverAll || __instance.WorldViewDetached || __instance.PipOpen || !__instance.IsHudVisible || !SeaPower.Singleton<SeaPower.CameraManager>.InstanceExists()) return;
+            if (!Windows.CoverAll || __instance.WorldViewDetached || __instance.ShowPip3D || !__instance.IsHudVisible || !SeaPower.Singleton<SeaPower.CameraManager>.InstanceExists()) return;
             SeaPower.Singleton<SeaPower.CameraManager>.Instance.SetRenderingPaused(true);
         }
         catch (Exception e) { Mod.LogOnce("covered", e); }

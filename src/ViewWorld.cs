@@ -22,8 +22,7 @@ internal static class ViewWorld
     private static readonly List<Renderer> _held = new List<Renderer>();
     private static Material _lift, _gain, _dim, _sea, _cover;
     private static bool _ready, _dark;
-    private static readonly Color DarkSky = new Color(0.115f, 0.224f, 0.345f), Water = new Color(0.039f, 0.091f, 0.143f);   // (as they are in the finished picture; with FlatSea: the same sea near and far)
-
+    
     /// <summary>The picture is seen from below.</summary>
     internal static bool Up { get; private set; }
 
@@ -94,10 +93,12 @@ internal static class ViewWorld
         cam.AddCommandBuffer(CameraEvent.BeforeForwardOpaque, _first);
     }
 
-    /// <summary>A picture higher than this (nautical miles) has the even sea.</summary>
-    private const float WavesNm = 6f;
-    /// <summary>The even sea: the colour the game's water has close in, after Brighten.</summary>
-    private static readonly Color FlatSea = new Color(0.055f, 0.11f, 0.165f);
+    /// <summary>A picture higher than this (nautical miles) has the even sea: the game's waves are a tile of 50 yards, meant to be seen from close by. Foam up to the second.</summary>
+    private const float WavesNm = 1.2f, FoamNm = 0.25f;
+    /// <summary>The sea in the finished picture, seen from above.</summary>
+    private static readonly Color FlatSea = new Color(0.055f, 0.115f, 0.175f);
+    /// <summary>So much lighter is the sea in a picture that leans (as the game's is).</summary>
+    private static float Slant(Camera cam) { float from = 1f + Mathf.Clamp(cam.transform.forward.y, -1f, 0f); return 1f + 0.3f * from * from; }
     private static bool _flat, _empty;
 
     /// <summary>The game's ground is in this picture.</summary>
@@ -146,6 +147,7 @@ internal static class ViewWorld
         {
             Shader.SetGlobalColor("Ceto_DefaultSkyColor", Ceto.Ocean.Instance.defaultSkyColor);
             Shader.SetGlobalColor("Ceto_DefaultOceanColor", Ceto.Ocean.Instance.defaultOceanColor);
+            Shader.SetGlobalColor("Ceto_FoamTint", Ceto.Ocean.Instance.foamTint * Ceto.Ocean.Instance.foamIntensity);
         }
         _dark = false;
         _ready = false;
@@ -258,10 +260,14 @@ internal static class ViewWorld
         s.disableUnderwater = true;
         // (there is no sky in this picture: the water mirrors a dark one. The game's pale one made it white at low angles, user 2026-12-24)
         if (Ceto.Ocean.Instance == null) return;
-        // (its own colour is lit by the hour, the mirrored sky is not: both so that the sea is the same by day and night once the picture is lightened)
-        Color own = Unlifted(Water);
-        Shader.SetGlobalColor("Ceto_DefaultSkyColor", Unlifted(DarkSky));
-        Shader.SetGlobalColor("Ceto_DefaultOceanColor", new Color(own.r / _light.r, own.g / _light.g, own.b / _light.b, 1f));
+        // So that the finished sea has FlatSea's colour, a little lighter toward level (Slant): its own colour is lit by the hour, the mirrored sky is not. The factors are measured in the game
+        // (2026-12-24: from above 0.9 of the first and 0.15 of the second are seen, at 8 degrees 0.31 and 0.74)
+        Color c = Unlifted(FlatSea);
+        Shader.SetGlobalColor("Ceto_DefaultSkyColor", new Color(c.r * 1.32f, c.g * 1.32f, c.b * 1.32f, 1f));
+        Shader.SetGlobalColor("Ceto_DefaultOceanColor", new Color(c.r * 0.89f / _light.r, c.g * 0.89f / _light.g, c.b * 0.89f / _light.b, 1f));
+        // (the foam repeats every 50 yards: only close in, where one does not see it again and again)
+        float foam = cam.orthographic ? Mathf.InverseLerp(FoamNm, FoamNm * 0.4f, cam.orthographicSize * 2f / Runner.UnitsPerNm) : 1f;
+        Shader.SetGlobalColor("Ceto_FoamTint", Ceto.Ocean.Instance.foamTint * (Ceto.Ocean.Instance.foamIntensity * foam));
         _dark = true;
     }
 
@@ -354,14 +360,15 @@ internal static class ViewWorld
     }
 
     /// <summary>Far out: an even sea at its level, with depth (what the game has drawn above it stays).</summary>
-    internal static void DrawSea(SensorViewCameraView v)
+    internal static void DrawSea(SensorViewCameraView v, Camera cam)
     {
         if (!_flat) return;
         if (_sea == null) _sea = Make(BlendMode.One, BlendMode.Zero, true);
         if (_sea == null) return;
         _sea.SetPass(0);
         GL.Begin(GL.QUADS);
-        GL.Color(FlatSea);
+        float slant = Slant(cam);
+        GL.Color(new Color(FlatSea.r * slant, FlatSea.g * slant, FlatSea.b * slant, 1f));
         Quad(new Rect(v.Centre.x - v.Span * 4f, v.Centre.z - v.Span * 4f, v.Span * 8f, v.Span * 8f), Vector3.zero);
         GL.End();
     }

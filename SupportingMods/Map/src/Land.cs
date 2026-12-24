@@ -84,6 +84,7 @@ internal sealed class Land
         _newOrigin = at;
         _newLook = look;
         SensorViewGround.Look how = user.For(Mathf.Abs(Rows.LandNow) / 100f, Rows.ContoursNow, Rows.ContoursNow && Rows.Area.Value == ContourArea.LandAndSea).ContoursEvery(Rows.Spacing.Value * 0.3048f);
+        if (Rows.LandNow < 0f) how = how.Softer(Cover.WorldRelief, false);
         float level = Mathf.Abs(Rows.LandNow) / 100f;
         var (topo, relief, strength, every, safety) = look.Item7;
         if (topo != null) how = how.Topographic(topo, relief, strength, every, safety, level < 0.55f ? Mathf.Lerp(0.5f, 1f, (level - 0.2f) / 0.35f) : Mathf.Lerp(1f, 1.35f, (level - 0.55f) / 0.45f));

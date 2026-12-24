@@ -59,6 +59,9 @@ public sealed class SensorViewGround
         /// <summary>API 13: a look written out as a look file, to be changed by hand.</summary>
         public static string TopographicFile(string look) { Topo.Theme t = TopoPaint.Find(look).Clone(); string from = t.Name; t.Id = "my-look"; t.Name = "My look"; return Topo.ThemeIni.Write(t, from); }
 
+        /// <summary>API 18, for Paint: slopes shaded this much (1 = as the user has them), with or without the shadows of mountains.</summary>
+        public Look Softer(float relief, bool shadows) { var l = (Look)MemberwiseClone(); l.Relief *= Mathf.Max(0f, relief); l.Shadows &= shadows; return l; }
+
         /// <summary>The same colours, stepped or not as the user has them, but worked out at the squares' corners instead of one a square: with a fine
         /// grid the steps have clean edges and no squares show.</summary>
         public Look Fine()

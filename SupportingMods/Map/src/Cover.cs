@@ -39,7 +39,10 @@ internal sealed class Cover
     }
 
     // the normal world view: painted land beside the game's own ground, compared in the game (2026-12-24)
-    internal static float World = 0.5f, WorldHill = 1f, WorldGray = 1f;
+    internal static float World = 0.5f, WorldHill = 1f, WorldGray = 1f, WorldSlope = 0.5f, WorldRelief = 0.45f, SnowFrom = 0.76f, SnowTo = 0.85f;
+    // (snow: that channel is 0.51 where there never is any and rises with the height: 0.63 at the shore to 0.87 at 1,100 m by Trollfjorden in winter, where the game has snow on the tops only)
+    // (the light there makes textures cooler than they are)
+    private static readonly Color Cool = new Color(1f, 1.07f, 1.17f), Green = new Color(1.1f, 1.25f, 1.5f);
 
     private Color Of(string layer)
     {
@@ -54,8 +57,12 @@ internal sealed class Cover
     internal Color32[] Paint(SensorView.SensorViewGround.Source s, Color32[] bare, Color32[] town, float bright, int left, int bottom)
     {
         if (Rules == null) return null;
+        // (the desert is the pale sand of its layer "Seabed", compared at Hormuz and Sidra 2026-12-24; its layer "Desert" is a brown soil the land was muddy with)
         const float sunlit = 2.3f;               // (measured: the game's grass, fields and towns in the sun against their textures)
-        Color grass = Of("Grass"), forest = Of("Forest"), farm = Of("Farmland"), city = Of("City"), soil = Of("Desert"), hill = Of("Hill") * _mountain * (bright < 0f ? WorldHill : 2f), snow = new Color(0.47f, 0.48f, 0.5f), lake = _lake;
+        Color grass = Of("Grass"), forest = Of("Forest"), farm = Of("Farmland"), city = Of("City"), soil = Of("Seabed"), hill = Of("Hill") * _mountain * (bright < 0f ? WorldHill : 2f), snow = new Color(0.47f, 0.48f, 0.5f), lake = _lake;
+        bool world = bright < 0f;
+        if (world) { snow = new Color(0.6f, 0.65f, 0.76f); soil *= Cool; city *= Cool; hill *= Cool; grass *= Green; forest *= Green; farm *= Green; }
+        float slopes_ = world ? WorldSlope : 1f;
         float gray = bright < 0f ? WorldGray : Mathf.Lerp(0.35f, 1f, bright), light = (bright < 0f ? -bright : Mathf.Lerp(0.3f, 1f, bright)) * sunlit, toDegrees = 1f / (2f * s.Step);
         int w = s.Width, h = s.Height, fine = Mathf.Max(1, s.Finer), fw = (w - 1) * fine + 1, fh = (h - 1) * fine + 1;
         var slopes = new float[w * h];
@@ -63,9 +70,9 @@ internal sealed class Cover
         // (beside the game's cover maps, on the world's coarse heights: what grows there is not known - grass)
         bool map = bare != null && town != null;
         var threads = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Mathf.Clamp(System.Environment.ProcessorCount / 2, 1, 6) };
+        float H(int px, int py) { float v = s.Heights[Mathf.Clamp(py, 0, h - 1) * w + Mathf.Clamp(px, 0, w - 1)]; return float.IsNegativeInfinity(v) ? 0f : Mathf.Max(0f, v); }
         System.Threading.Tasks.Parallel.For(0, h, threads, y =>
         {
-            float H(int px, int py) { float v = s.Heights[Mathf.Clamp(py, 0, h - 1) * w + Mathf.Clamp(px, 0, w - 1)]; return float.IsNegativeInfinity(v) ? 0f : Mathf.Max(0f, v); }
             for (int x = 0; x < w; x++)
             {
                 float gx = (H(x + 1, y) - H(x - 1, y)) * toDegrees, gz = (H(x, y + 1) - H(x, y - 1)) * toDegrees;
@@ -96,12 +103,12 @@ internal sealed class Cover
                     c = Color.Lerp(c, forest, Between(_forest, b.g));
                     c = Color.Lerp(c, farm, Between(_farm, b.b) * Between(_farmSlope, slope));
                     c = Color.Lerp(c, city, Between(_city, t.r) * Between(_citySlope, slope));
-                    c = Color.Lerp(c, hill, Between(_hill, slope));
+                    c = Color.Lerp(c, hill, slopes_ * Between(_hill, slope));
                     c = Color.Lerp(c, soil, Between(_desert, b.r));
                     c = Color.Lerp(c, lake, Between(_water, t.g));
-                    c = Color.Lerp(c, snow, Between(_snow, b.a));
+                    c = Color.Lerp(c, snow, Between((SnowFrom, SnowTo), b.a));
                 }
-                else c = Color.Lerp(c, hill, Between(_hill, slope));
+                else c = Color.Lerp(c, hill, slopes_ * Between(_hill, slope));
                 float mean = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f, lit = light * grain;
                 to[y * fw + x] = new Color((mean + (c.r - mean) * gray) * lit, (mean + (c.g - mean) * gray) * lit, (mean + (c.b - mean) * gray) * lit, 1f);
             }
@@ -137,7 +144,7 @@ internal sealed class Cover
     }
 
     // the shader's thresholds, taken over on the main thread: (none of it, all of it)
-    private (float, float) _forest, _farm, _farmSlope, _city, _citySlope, _hill, _desert, _water, _snow = (0.6f, 0.95f);   // (snow: that channel is 0.51 where there is none)
+    private (float, float) _forest, _farm, _farmSlope, _city, _citySlope, _hill, _desert, _water;
     private Color _mountain, _lake;
 
     private void TakeRules()
