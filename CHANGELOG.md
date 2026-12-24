@@ -8,6 +8,16 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
+## 2026-12-24 (map: normal world view)
+
+Sensor View Map, Terrain and grid. Needs this Sensor View (API 17).
+
+- **Normal world view** (off): the game's own sea, land and units in the map, on Sensor View's dark background, without clouds, haze and sky. Symbols, labels, beams and lines lie on top as before. In Fair and Strict only your own units are the game's models; contacts keep Sensor View's at the map's spot, and land sites, flames and wakes of others are left out. Land the game has not loaded is painted in the game's colours.
+- **World brightness** (behind its gear): Plain, Brighter, Bright, Night. The water mirrors a dark sky (the game's pale one made it white at low angles).
+- Seen from below: units only, no water or ground in front of them.
+- **Invert tilt** (off): the middle drag tilts the map the other way.
+- API 17: a camera view's `World`, `WorldUnits`, `WorldBrightness`.
+
 ## 2026-12-24 (fix: the game's own picture got darker)
 
 - **Fixed**: every time Sensor View was switched on and off, the game's normal picture came back darker, and stayed so until the mission was loaded again. The game's soft shadows (ambient occlusion) were applied once more with each switch. Runner.OnPreCull: effects are switched off before their drawing commands are taken.

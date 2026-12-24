@@ -45,6 +45,18 @@ internal static partial class Terrain
         catch (Exception e) { Plugin.LogOnce("game-ground", e); }
     }
 
+    private static readonly List<Rect> _gameRects = new List<Rect>();
+
+    /// <summary>Where the game has ground it may show (between PrepareGame and LeaveGame): x / z in the world.</summary>
+    internal static List<Rect> GameRects()
+    {
+        _gameRects.Clear();
+        if (!Singleton<TerrainManager>.InstanceExists()) return _gameRects;
+        List<TerrainChunk> chunks = Singleton<TerrainManager>.Instance.GetVisibleTerrainChunks();
+        if (chunks != null) foreach (TerrainChunk c in chunks) if (Usable(c) && Shown(c)) _gameRects.Add(RectOf(c));
+        return _gameRects;
+    }
+
     /// <summary>The game has all of its ground and its haze back: after the main camera has drawn.</summary>
     internal static void LeaveGame()
     {

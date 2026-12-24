@@ -307,6 +307,19 @@ public sealed class SensorViewGround
         return drawn || under;
     }
 
+    /// <summary>Into the game's own picture (ViewWorld): cover lays down the depth of what must stay of it. Afterwards the depth is this ground's.</summary>
+    internal void DrawRound(System.Action cover)
+    {
+        cover();
+        if (Under != null && Under._mesh != null && Under.DrawIt()) { GL.Clear(true, false, Color.black); cover(); }
+        if (_mesh == null || !DrawIt()) return;
+        if (Over == null) return;
+        GL.Clear(true, false, Color.black);
+        Terrain.DrawDepth(_mesh, Matrix4x4.Translate(Offset));
+        try { Over(); }
+        catch (System.Exception e) { Plugin.LogOnce("ground-over", e); }
+    }
+
     /// <summary>API 16: drawn on this ground right after it, while its depth still stands (with depth test: hidden where the ground hides it), under the grid, symbols and models.</summary>
     public System.Action Over;
 
@@ -343,6 +356,11 @@ internal static partial class Terrain
     private static bool _paintTried;
 
     /// <summary>Ground that is a picture (SensorViewGround.Paint): its depth first, then the picture where it is nearest. No shader the game ships does both.</summary>
+    internal static void DrawDepth(Mesh ground, Matrix4x4 at)
+    {
+        if (_behind != null && _behind.SetPass(0)) Graphics.DrawMeshNow(ground, at);
+    }
+
     internal static bool DrawPainted(Mesh ground, Texture2D picture, Matrix4x4 at)
     {
         if (!_paintTried)

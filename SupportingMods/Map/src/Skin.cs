@@ -618,7 +618,7 @@ internal sealed partial class Skin
             }
             if (_hold == Hold.Lift) { Drag(dx, dy, true); return; }   // (up is up: the pivot goes with the mouse)
             _map.Heading = Mathf.Repeat(_map.Heading - dx * Mod.TurnPerPixel.Value * Rows.MouseSpeed.Value / 100f, 360f);
-            TiltTo(_tilt + dy * Mod.TiltPerPixel.Value * Rows.MouseSpeed.Value / 100f);
+            TiltTo(_tilt + (Rows.InvertTilt.Value ? -dy : dy) * Mod.TiltPerPixel.Value * Rows.MouseSpeed.Value / 100f);
         }
         catch (Exception x) { Mod.LogOnce("map-move", x); }
     }

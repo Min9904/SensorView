@@ -13,6 +13,7 @@ internal enum SpeedLook { Speed, Relative, Both }
 internal enum GroundLook { SensorView, Game, Topographic }
 /// <summary>The looks of the Topographic Map by R.A.T.S., Sensor View's Cold, and a file of the user's own.</summary>
 internal enum ContourStep { ByZoom, Ft50, Ft100, Ft250, Ft500, Ft1000, Ft2500 }
+internal enum WorldLook { Plain, Brighter, Bright, Night }
 internal enum BuoyLook { Off, SymbolOnly, Labels }
 internal enum LabelLook { Labels, Symbols, SymbolsOnly }
 
@@ -41,8 +42,9 @@ internal static class Rows
 
     internal static readonly List<Section> All = new List<Section>();
 
-    internal static SensorViewSetting<bool> Replace, Terrain, Grid, Models, Symbols, Labels, Trails, Beams, Effects, Decoys, Gear, Merge, Munitions, Webs, WholeLabels, ChartText, Pivot, ShowContours, TerrainWarning, UnseenTargets, PastSensors;
+    internal static SensorViewSetting<bool> Replace, Terrain, Grid, Models, Symbols, Labels, Trails, Beams, Effects, Decoys, Gear, Merge, Munitions, Webs, World, WholeLabels, ChartText, Pivot, InvertTilt, ShowContours, TerrainWarning, UnseenTargets, PastSensors;
     internal static SensorViewSetting<float> Land, SymbolSize, ModelScale, EveryFrames, MunitionsWithin, MunitionsPixels, TextSize, MouseSpeed, Detail, Relief, Strength, Safety, WakeDot, Spacing;
+    internal static SensorViewSetting<WorldLook> WorldLight;
     internal static SensorViewSetting<SensorViewTopoLook> Topo;
     internal static SensorViewSetting<ContourStep> Every;
     internal static SensorViewSetting<BuoyLook> Buoys;
@@ -53,6 +55,10 @@ internal static class Rows
     internal static SensorViewSetting<LineLook> Links;
     internal static SensorViewSetting<RowLook> LabelRows;
     internal static SensorViewSetting<SpeedLook> LabelSpeed;
+
+    /// <summary>The colours the painted ground has now: with the normal world view it is only the land the game has not loaded.</summary>
+    internal static GroundLook GroundNow => World.Value ? GroundLook.Game : Ground.Value;
+    internal static bool ContoursNow => ShowContours.Value && !World.Value;
 
     private static SensorViewSettings _in;
     /// <summary>The rows that can follow Sensor View: is it following, and let it.</summary>
@@ -97,6 +103,8 @@ internal static class Rows
         Card("Terrain and grid", 0);
         Func<bool> land = () => Terrain.Value, chart = () => Terrain.Value && Ground.Value == GroundLook.Topographic;
         Terrain = Same(Switch("Terrain", "Land and sea bed", true, "The ground above and below the water."), "Menu|Terrain", v => v != 0);
+        World = Switch("World", "Normal world view", false, "The game's own sea, land and units, without clouds, haze and sky. In Fair the game's models are your own units; contacts keep Sensor View's. Seen from below: units only.");
+        WorldLight = Choice("WorldLook", "World brightness", WorldLook.Brighter, new[] { "Plain", "Brighter", "Bright", "Night" }, "Plain is darker than the game's own picture.", World, () => World.Value);
         TerrainWarning = Switch("TerrainWarning", "Terrain warning", true, "Red hatching for the selected unit of yours: land as high as your aircraft flies or higher, water shallower than your submarine is deep. Needs Land and sea bed.", (SensorViewSetting<bool>)null, land);
         Grid = Same(Switch("Grid", "Sea grid", true, "A reference grid on the sea."), "Display|Grid");
         // (Sensor View's Terrain: 0 off, 1 classic, 2 shaded, 3 topographic, 4 as in the game)
@@ -127,6 +135,7 @@ internal static class Rows
 
         Card("Map controls", 2);
         MouseSpeed = Slider("MouseSpeed", "Turn and tilt speed", 100f, 20f, 400f, 10f, "%", "How quickly the map turns and tilts with the middle drag.");
+        InvertTilt = Switch("InvertTilt", "Invert tilt", false, "The middle drag tilts the map the other way.", MouseSpeed);
         Pivot = Switch("Pivot", "Centre dot", true, "While you move, turn or zoom the map: a dot at the point it turns about. Ctrl and drag raises or lowers it.", MouseSpeed);
         Button("ResetValues", "Reset advanced controls", "Reset", Mod.ResetValues, "Puts [Values] in BepInEx/config/local.sensorview.map.cfg back to the defaults: degrees per pixel, how far it tilts, the dot's highest and lowest place, how near a click counts.", MouseSpeed);
         EveryFrames = Slider("DrawEvery", "Draw every N frames", 1f, 1f, 10f, 1f, "", "1: every frame. Higher: less work, a choppier map.");

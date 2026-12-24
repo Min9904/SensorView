@@ -105,7 +105,7 @@ internal static class Mod
 /// <summary>The map as Sensor View's options menu shows it (Mods tab): its name and its rows.</summary>
 internal sealed class MapModule : SensorViewModule
 {
-    public override int MinApi => 16;
+    public override int MinApi => 17;
     public override string Name => "Sensor View Map";
     public override string Description => "A tactical map in Sensor View's look that can be turned and tilted: in windows of its own (Ctrl + ]) and in place of the game's (the diamond on the tactical display's tool bar). These settings are also in the menu of every map window.";
     public override void Settings(SensorViewSettings s) => Rows.Declare(s);

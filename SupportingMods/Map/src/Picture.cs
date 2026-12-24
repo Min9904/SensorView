@@ -142,6 +142,9 @@ internal sealed class Picture
         Watch();
         View.Layers = Rows.Layers();
         if (!Chart.LayerOn("CONTACT_ALL_INFO")) View.Layers &= ~SensorViewLayers.Labels;
+        View.World = Rows.World.Value;
+        View.WorldUnits = Rows.Models.Value && Rows.ModelScale.Value <= 1.01f;
+        View.WorldBrightness = (int)Rows.WorldLight.Value;
         float size = Rows.SymbolSize.Value / 100f * Scale;
         View.SymbolPixels = 10f * size;                       // (half a symbol of the game's map: its brackets are 22.5 across)
         View.StrokePixels = 1.6f * Mathf.Max(0.8f, size);

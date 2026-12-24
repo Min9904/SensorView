@@ -99,6 +99,11 @@ internal static class Models
             // the type's own model settings (options menu: Ship / Air / Anti-surface / Anti-air / Etc)
             Cat cat = Cats.Of(c.Obj);
             if (!Views.Map && !Plugin.ModelsBy.On(cat)) continue;   // (a camera view has its own Models switch)
+            if (ViewWorld.Draws(c.Obj))   // (the game's own model is in the picture already: no symbol over it once it is large enough)
+            {
+                if (RadiusOf(c.Obj) * 2f > (Views.Now.ModelMinPixels > 0f ? Views.Now.ModelMinPixels : Plugin.ModelMinPixelsBy.Get(cat)) * wppScale * Vector3.Dot(c.Obj.transform.position - camPos, fwd)) Drawn.Add(c.Obj);
+                continue;
+            }
             float fade = (c.Live ? 1f : 0.5f) * (1f - c.Dim);   // lost track / place / dimmed
             float a = Mathf.Clamp01(Plugin.ModelOpacityBy.Get(cat)) * fade;
             // fair modes: an identified track you spectate has its model where it really is - at the map's spot it jumps with every

@@ -64,9 +64,9 @@ internal sealed class Land
         Covers = _built && Reaches(centre, reach);
         if (Time.unscaledTime < _retryAt) return;
         SensorViewGround.Look user = SensorViewGround.CurrentLook();
-        Cover cover = Rows.Ground.Value == GroundLook.Game ? Cover.Now() : null;
+        Cover cover = Rows.GroundNow == GroundLook.Game ? Cover.Now() : null;
         int detail = cover == null || wide ? 1 : Mathf.Clamp(Mathf.RoundToInt(Rows.Detail.Value), 1, 8);
-        var look = (user.Stamp, Rows.Land.Value, (Rows.ShowContours.Value, Rows.Area.Value, Rows.Spacing.Value), Rows.Ground.Value, cover, detail, Rows.Ground.Value == GroundLook.Topographic ? TopoFile.Now() : default);
+        var look = (user.Stamp, Rows.Land.Value, (Rows.ContoursNow, Rows.Area.Value, Rows.Spacing.Value), Rows.GroundNow, cover, detail, Rows.GroundNow == GroundLook.Topographic ? TopoFile.Now() : default);
         bool sharper = texel < _texel * 0.72f;
         if (_built && look == _look && Covers && !sharper) return;
         // (while the wheel still turns, or a slider moves: not every step of it)
@@ -83,7 +83,7 @@ internal sealed class Land
         _newAnchor = centre;
         _newOrigin = at;
         _newLook = look;
-        SensorViewGround.Look how = user.For(Rows.Land.Value / 100f, Rows.ShowContours.Value, Rows.ShowContours.Value && Rows.Area.Value == ContourArea.LandAndSea).ContoursEvery(Rows.Spacing.Value * 0.3048f);
+        SensorViewGround.Look how = user.For(Rows.Land.Value / 100f, Rows.ContoursNow, Rows.ContoursNow && Rows.Area.Value == ContourArea.LandAndSea).ContoursEvery(Rows.Spacing.Value * 0.3048f);
         float level = Rows.Land.Value / 100f;
         var (topo, relief, strength, every, safety) = look.Item7;
         if (topo != null) how = how.Topographic(topo, relief, strength, every, safety, level < 0.55f ? Mathf.Lerp(0.5f, 1f, (level - 0.2f) / 0.35f) : Mathf.Lerp(1f, 1.35f, (level - 0.55f) / 0.45f));

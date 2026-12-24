@@ -483,6 +483,9 @@ internal sealed class Runner : MonoBehaviour
         return Mathf.Min(deepest * 1.25f + 50f, 200000f);
     }
 
+    /// <summary>What the game's own camera shows, also while the view has it.</summary>
+    internal static int GameMask(Camera main) => _applied && _camera == main ? _cullingMask : main.cullingMask;
+
     private static void Apply(Camera cam)
     {
         if (_applied) Restore();
@@ -3627,6 +3630,7 @@ internal sealed class Runner : MonoBehaviour
             if (Views.Flat) contacts = LayFlat();
             contacts = Shown(contacts, view.Hidden);
             TextGL.Begin(cam);
+            if (ViewWorld.On) ViewWorld.Brighten(view.WorldBrightness);
             if (view.BeforeWorld != null)
             {
                 Hook(view.BeforeWorld, cam);
@@ -3798,11 +3802,21 @@ internal sealed class Runner : MonoBehaviour
             {
                 // terrain first (depth-tested), then the sea grid tested against it so land hides the grid under it, then the depth is
                 // cleared so everything else draws over the terrain as before
-                bool terrain = view?.Ground != null ? Layers.On(SensorViewLayers.Terrain) && view.Ground.Draw() : (view == null || view.Terrain) && Terrain.Draw(cam);
+                bool world = ViewWorld.On;
+                if (world)
+                {
+                    // (the game's own picture is there with its depth: the grid is hidden by its land; then the land it has not loaded)
+                    if (_depthMaterial == null) _depthMaterial = MakeMaterial(depthTest: true);
+                    if (_depthMaterial != null) _depthMaterial.SetPass(0);
+                    Scene.DrawGridPass(cam, _ringCenter, _haveRingCenter, spacingOnly: !view.Grid);
+                    if (view.Ground != null && !ViewWorld.Up && Layers.On(SensorViewLayers.Terrain)) view.Ground.DrawRound(() => ViewWorld.Cover(view, cam));
+                    GL.Clear(true, false, Color.black);
+                }
+                bool terrain = !world && (view?.Ground != null ? Layers.On(SensorViewLayers.Terrain) && view.Ground.Draw() : (view == null || view.Terrain) && Terrain.Draw(cam));
                 if (terrain && view?.Ground != null && cam.transform.forward.y > 0f) GL.Clear(true, false, Color.black);   // (a map seen from below: the sea bed hides nothing)
                 if (_depthMaterial == null) _depthMaterial = MakeMaterial(depthTest: true);
                 if (_depthMaterial != null) _depthMaterial.SetPass(0);
-                Scene.DrawGridPass(cam, _ringCenter, _haveRingCenter, spacingOnly: view != null && !view.Grid);
+                if (!world) Scene.DrawGridPass(cam, _ringCenter, _haveRingCenter, spacingOnly: view != null && !view.Grid);
                 if (terrain) GL.Clear(true, false, Color.black);
                 if (view == null || view.Models) Models.Draw(cam, contacts);
                 else Models.Drawn.Clear();

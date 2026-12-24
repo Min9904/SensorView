@@ -115,6 +115,14 @@ public sealed class SensorViewCameraView
     public Vector3 Centre;
     public float Span = 1f;
 
+    /// <summary>API 17: the game's own sea, ground and units under the picture, without clouds, sky and haze (ViewWorld). Your Ground then shows only as the land the game has not loaded. An
+    /// orthographic camera above the sea.</summary>
+    public bool World;
+    /// <summary>API 17, with World: units as the game draws them (the fair modes: your own); false: Sensor View's models.</summary>
+    public bool WorldUnits = true;
+    /// <summary>API 17, with World: lighter: 0 as the camera sees it, each step doubles what is dark (up to 4).</summary>
+    public int WorldBrightness = 1;
+
     /// <summary>After the contacts are worked out, once a frame: place the camera and call Render.</summary>
     public Action OnCollected;
     /// <summary>Before / after Sensor View's drawing, in the camera's world space. GL.Begin / End are yours; a plain vertex-colour material
@@ -284,7 +292,7 @@ internal static class Views
     internal static bool Unseen(ObjectBase o) => Flat && o != null && o._taskforce != Globals._playerTaskforce && !Runner.DrawnShift.ContainsKey(o);
 
     internal static void Add(SensorViewCameraView v) { if (v != null && !_all.Contains(v)) _all.Add(v); }
-    internal static void Remove(SensorViewCameraView v) { _all.Remove(v); }
+    internal static void Remove(SensorViewCameraView v) { _all.Remove(v); if (v != null && v.World) ViewWorld.Forget(v); }
 
     internal static void Collected()
     {
@@ -301,8 +309,19 @@ internal static class Views
     {
         if (Now != null || v == null || !v.Active || v.Camera == null || !Plugin.Active) return;
         Now = v;
-        try { v.Camera.Render(); }
-        finally { Now = null; }
+        bool world = v.World;
+        try
+        {
+            if (world)
+                try { ViewWorld.Begin(v); }
+                catch (Exception e) { Plugin.LogOnce("view-world", e); }
+            v.Camera.Render();
+        }
+        finally
+        {
+            if (world) ViewWorld.End(v);
+            Now = null;
+        }
     }
 
     internal static void Shift(Vector3 delta) { foreach (SensorViewCameraView v in _all) v.Salvos.Shift(delta); }
