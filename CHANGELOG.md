@@ -8,6 +8,10 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
+## 2026-12-24 (map: normal world view has its own section)
+
+- Sensor View Map: Normal world view and World brightness are a section of their own at the top of the map's settings, in Sensor View's options menu, the game's Mods screen and the menu of the map window. Before: in Terrain and grid.
+
 ## 2026-12-24 (map: normal world view)
 
 Sensor View Map, Terrain and grid. Needs this Sensor View (API 17).

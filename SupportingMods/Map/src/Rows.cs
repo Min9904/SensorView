@@ -75,6 +75,10 @@ internal static class Rows
         Button("Open", "Open new map", "Open", Windows.Open, "Another map window with the same tools. Also in the menu of every map window, and Ctrl + ].");
         Replace = Switch("Replace", "Use in tactical display", false, "The game's own map window shows the Sensor View map; its tools, menus, waypoints and layers stay. The diamond button on its tool bar does the same.");
 
+        Card("Normal world view", 2);   // (a section of its own, user 2026-12-24: it was the third row of the terrain and not found)
+        World = Switch("World", "Normal world view", false, "The game's own sea, land and units, without clouds, haze and sky. In Fair the game's models are your own units; contacts keep Sensor View's. Seen from below: units only.");
+        WorldLight = Choice("WorldLook", "World brightness", WorldLook.Brighter, new[] { "Plain", "Brighter", "Bright", "Night" }, "Plain is darker than the game's own picture.", (SensorViewSetting<bool>)null, () => World.Value);
+
         Card("Contacts", 0);
         Symbols = Same(Switch("Symbols", "Symbols", true, "Track symbols, height lines, mines and sonobuoys."), "Menu|Symbols");
         SymbolSize = Slider("SymbolSize", "Symbol size", 100f, 50f, 200f, 10f, "%", "100: as large as the signs of the game's map.", Symbols, () => Symbols.Value);
@@ -103,8 +107,6 @@ internal static class Rows
         Card("Terrain and grid", 0);
         Func<bool> land = () => Terrain.Value, chart = () => Terrain.Value && Ground.Value == GroundLook.Topographic;
         Terrain = Same(Switch("Terrain", "Land and sea bed", true, "The ground above and below the water."), "Menu|Terrain", v => v != 0);
-        World = Switch("World", "Normal world view", false, "The game's own sea, land and units, without clouds, haze and sky. In Fair the game's models are your own units; contacts keep Sensor View's. Seen from below: units only.");
-        WorldLight = Choice("WorldLook", "World brightness", WorldLook.Brighter, new[] { "Plain", "Brighter", "Bright", "Night" }, "Plain is darker than the game's own picture.", World, () => World.Value);
         TerrainWarning = Switch("TerrainWarning", "Terrain warning", true, "Red hatching for the selected unit of yours: land as high as your aircraft flies or higher, water shallower than your submarine is deep. Needs Land and sea bed.", (SensorViewSetting<bool>)null, land);
         Grid = Same(Switch("Grid", "Sea grid", true, "A reference grid on the sea."), "Display|Grid");
         // (Sensor View's Terrain: 0 off, 1 classic, 2 shaded, 3 topographic, 4 as in the game)

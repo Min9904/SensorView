@@ -162,7 +162,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   symbols, labels — — Runner.DrawWorld.
 
 - **Map: terrain warning** (2026-12-24): red hatching over ground too high for your selected aircraft or too shallow for your selected submarine (Mods, Sensor View Map, Terrain and grid).
-- **Normal world view** (Sensor View Map, Terrain and grid; off): the game's own sea, land and units in the map, without clouds, haze and sky; World brightness behind its gear. **Invert tilt** in Map controls.
+- **Normal world view** (Sensor View Map, a section of its own; off): the game's own sea, land and units in the map, without clouds, haze and sky; World brightness under it. **Invert tilt** in Map controls.
 - **Map: Cheat orders** (2026-12-24): Attack undetected units (on), Ignore sensor range (off). Never outside Cheat (Custom: only with undetected units shown).
 
 ## 2. What is shown (visibility)
