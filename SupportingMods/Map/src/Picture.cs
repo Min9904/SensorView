@@ -186,6 +186,8 @@ internal sealed class Picture
             float far = WideNm * Game.UnitsPerNm;
             _wide.Want(Centre, new Vector2(far, far), 2f * far / WideTexels, wide: true);
             _land.Ground.Under = _land.Covers ? null : _wide.Ground;
+            // (zoomed far out at once, the fine piece is a small square in the picture until the next is painted: rather all of it rough)
+            View.Ground = !_land.Covers && View.World && _land.Share(new Vector2(co * wide + si * high, si * wide + co * high)) < 0.6f ? _wide.Ground : _land.Ground;
             try { _warning.Offset = _land.Ground.Offset; _warning.Want(_land, View.Camera, Range / Height); }
             catch (Exception e) { Mod.LogOnce("terrain-warning", e); }
         }

@@ -83,8 +83,20 @@ internal sealed class Cover
         {
             for (int x = 0; x < fw; x++)
             {
-                float px = x / (float)fine, py = y / (float)fine, grain = 1f;
-                if (fine > 1)
+                float px = x / (float)fine, py = y / (float)fine, grain = 1f, edge = -1f, other = -1f, atX = 0f, atY = 0f;
+                bool rough = false;
+                if (fine > 1 && world)
+                {
+                    // the normal world view stands beside the game's own ground: what the maps blend over half a mile breaks up into patches with ragged edges, down to the picture's own points
+                    int cx = Mathf.Min(x / fine, w - 2), cy = Mathf.Min(y / fine, h - 2);
+                    if (H(cx, cy) <= 0f && H(cx + 1, cy) <= 0f && H(cx, cy + 1) <= 0f && H(cx + 1, cy + 1) <= 0f) { to[y * fw + x] = new Color(grass.r * light, grass.g * light, grass.b * light, 1f); continue; }   // (sea: the ground there is not drawn)
+                    float gx = left + px, gy = bottom + py;
+                    px += (Noise(gx * 2.3f, gy * 2.3f, 1) - 0.5f) * 0.9f + (Noise(gx * 6.1f, gy * 6.1f, 2) - 0.5f) * 0.4f;
+                    py += (Noise(gx * 2.3f, gy * 2.3f, 3) - 0.5f) * 0.9f + (Noise(gx * 6.1f, gy * 6.1f, 4) - 0.5f) * 0.4f;
+                    rough = true; atX = gx; atY = gy;
+                    grain = 1f + (Rough(gx * 1.7f, gy * 1.7f, 37, fine, 5) - 0.5f) * 0.5f;
+                }
+                else if (fine > 1)
                 {
                     // Finer than the game's maps (user 2026-12-23: "game terrain quite blurry"): looked up a little beside the place, here and there by another way, so that what they
                     // blend over half a mile gets an edge; and a grain, as the game's ground textures have. Fixed to the ground: numbers of the height map, not of this picture.
@@ -100,13 +112,23 @@ internal sealed class Cover
                 if (map)
                 {
                     Color b = Mix(bare, i, w, ka, kb, kc, kd), t = Mix(town, i, w, ka, kb, kc, kd);
-                    c = Color.Lerp(c, forest, Between(_forest, b.g));
-                    c = Color.Lerp(c, farm, Between(_farm, b.b) * Between(_farmSlope, slope));
-                    c = Color.Lerp(c, city, Between(_city, t.r) * Between(_citySlope, slope));
-                    c = Color.Lerp(c, hill, slopes_ * Between(_hill, slope));
-                    c = Color.Lerp(c, soil, Between(_desert, b.r));
+                    // (the rough numbers cost most: worked out only where a layer neither covers all of the ground nor none)
+                    float P(float share, bool second)
+                    {
+                        if (!rough) return share;
+                        if (share <= 0.01f) return 0f;
+                        if (share >= 0.99f) return 1f;
+                        if (second) { if (other < 0f) other = Rough(atX + 31.7f, atY - 17.3f, 23, fine, 7); return Patch(share, other); }
+                        if (edge < 0f) edge = Rough(atX, atY, 11, fine, 7);
+                        return Patch(share, edge);
+                    }
+                    c = Color.Lerp(c, forest, P(Between(_forest, b.g), true));
+                    c = Color.Lerp(c, farm, P(Between(_farm, b.b) * Between(_farmSlope, slope), false));
+                    c = Color.Lerp(c, city, P(Between(_city, t.r) * Between(_citySlope, slope), true));
+                    c = Color.Lerp(c, hill, P(slopes_ * Between(_hill, slope), true));
+                    c = Color.Lerp(c, soil, P(Between(_desert, b.r), false));
                     c = Color.Lerp(c, lake, Between(_water, t.g));
-                    c = Color.Lerp(c, snow, Between((SnowFrom, SnowTo), b.a));
+                    c = Color.Lerp(c, snow, P(Between((SnowFrom, SnowTo), b.a), false));
                 }
                 else c = Color.Lerp(c, hill, slopes_ * Between(_hill, slope));
                 float mean = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f, lit = light * grain;
@@ -121,6 +143,26 @@ internal sealed class Cover
         Color32 a = m[i], b = m[i + 1], c = m[i + w], d = m[i + w + 1];
         const float k = 1f / 255f;
         return new Color((a.r * ka + b.r * kb + c.r * kc + d.r * kd) * k, (a.g * ka + b.g * kb + c.g * kc + d.g * kd) * k, (a.b * ka + b.b * kb + c.b * kc + d.b * kd) * k, (a.a * ka + b.a * kb + c.a * kc + d.a * kd) * k);
+    }
+
+    /// <summary>A layer that covers this share of the ground, as patches: all of it where the rough number is below the share.</summary>
+    private static float Patch(float share, float rough)
+    {
+        float t = Mathf.Clamp01((share - Mathf.Clamp01((rough - 0.27f) / 0.46f)) * 5f + 0.5f);
+        return t * t * (3f - 2f * t);
+    }
+
+    /// <summary>A rough random number from 0 to 1 (mostly 0.3 to 0.7): large shapes with ever smaller ones on them, no smaller than the points there are (fine: how many to one of the height map's,
+    /// about half a mile).</summary>
+    private static float Rough(float x, float y, int seed, int fine, int octaves)
+    {
+        float sum = 0f, weight = 0.34f, f = 1.3f;
+        for (int k = 0; k < 7; k++)
+        {
+            sum += weight * (k < octaves && f < fine * 0.7f ? Noise(x * f + k * 5.3f, y * f - k * 3.1f, seed + k) : 0.5f);
+            weight *= 0.68f; f *= 2.35f;
+        }
+        return sum / 0.99f;   // (the weights together)
     }
 
     /// <summary>A smooth random number from 0 to 1 for a place.</summary>

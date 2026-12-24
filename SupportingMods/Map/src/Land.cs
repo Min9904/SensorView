@@ -65,7 +65,7 @@ internal sealed class Land
         if (Time.unscaledTime < _retryAt) return;
         SensorViewGround.Look user = SensorViewGround.CurrentLook();
         Cover cover = Rows.GroundNow == GroundLook.Game ? Cover.Now() : null;
-        int detail = cover == null || wide ? 1 : Mathf.Clamp(Mathf.RoundToInt(Rows.Detail.Value), 1, 8);
+        int detail = cover == null || wide ? 1 : Rows.World.Value ? (Covers ? 64 : 8) : Mathf.Clamp(Mathf.RoundToInt(Rows.Detail.Value), 1, 8);   // (the normal world view: as fine as the picture; quickly and rougher first where there is none yet)
         var look = (user.Stamp, Rows.LandNow, (Rows.ContoursNow, Rows.Area.Value, Rows.Spacing.Value), Rows.GroundNow, cover, detail, Rows.GroundNow == GroundLook.Topographic ? TopoFile.Now() : default);
         bool sharper = texel < _texel * 0.72f;
         if (_built && look == _look && Covers && !sharper) return;
@@ -91,6 +91,7 @@ internal sealed class Land
         Heights from = Heights.Now();
         from.WantCover = cover != null;
         float bright = Rows.LandNow / 100f;
+        long points = Rows.World.Value ? 3000000 : Most;
         var corner = new Vector2(at.x - half.x, at.z - half.y);
         var read0 = _read = new SensorViewGround.Source[1];
         _work = System.Threading.Tasks.Task.Factory.StartNew(() =>
@@ -101,7 +102,7 @@ internal sealed class Land
             {
                 // (no finer than the picture's own points, nor more of them than it could show)
                 int finer = from.Each > 1 ? 1 : Mathf.Clamp(Mathf.CeilToInt(source.Step / t), 1, detail);
-                while (finer > 1 && (long)source.Width * source.Height * finer * finer > Most) finer--;
+                while (finer > 1 && (long)source.Width * source.Height * finer * finer > points) finer--;
                 source.Finer = finer;
                 source.Colours = cover.Paint(source, from.Bare, from.Town, bright, from.Left, from.Bottom);
             }
@@ -112,6 +113,9 @@ internal sealed class Land
             return b;
         }, System.Threading.CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);   // (a thread of its own: the game's terrain loader fills the shared ones)
     }
+
+    /// <summary>How much of a stretch as wide as this it could cover (one side).</summary>
+    internal float Share(Vector2 reach) => _built ? Mathf.Min(_half.x / Mathf.Max(1f, reach.x), _half.y / Mathf.Max(1f, reach.y)) : 0f;
 
     private bool Reaches(GeoPosition centre, Vector2 reach)
     {
