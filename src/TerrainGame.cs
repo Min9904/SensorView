@@ -47,13 +47,14 @@ internal static partial class Terrain
 
     private static readonly List<Rect> _gameRects = new List<Rect>();
 
-    /// <summary>Where the game has ground it may show (between PrepareGame and LeaveGame): x / z in the world.</summary>
+    /// <summary>Where the game has ground a map may show (after PrepareGame): x / z in the world. The fair modes: only what is loaded round the camera. Ground loaded round a detected contact
+    /// lies at its true place, the map has only an estimate of it (seen as white patches beside the ellipses, user 2026-12-24).</summary>
     internal static List<Rect> GameRects()
     {
         _gameRects.Clear();
         if (!Singleton<TerrainManager>.InstanceExists()) return _gameRects;
         List<TerrainChunk> chunks = Singleton<TerrainManager>.Instance.GetVisibleTerrainChunks();
-        if (chunks != null) foreach (TerrainChunk c in chunks) if (Usable(c) && Shown(c)) _gameRects.Add(RectOf(c));
+        if (chunks != null) foreach (TerrainChunk c in chunks) if (Usable(c) && (Plugin.AllUnits ? Shown(c) : _connected.Contains(c))) _gameRects.Add(RectOf(c));
         return _gameRects;
     }
 

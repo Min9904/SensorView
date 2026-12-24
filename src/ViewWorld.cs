@@ -31,7 +31,7 @@ internal static class ViewWorld
     internal static bool On => Views.Now != null && Views.Now.World && _ready;
 
     /// <summary>In the picture being drawn this object is the game's own model.</summary>
-    internal static bool Draws(ObjectBase o) => On && Views.Now.WorldUnits && o != null && _parts.TryGetValue(o, out Parts p) && p.Seen && Ours(o) && (Up || !(o is Submarine || o is Torpedo) || o.transform.position.y > -0.1f);   // (under the water the sea hides it)
+    internal static bool Draws(ObjectBase o) => On && Views.Now.WorldUnits && o != null && _parts.TryGetValue(o, out Parts p) && p.Seen && Ours(o) && (_ground || !(o is LandUnit)) && (Up || !(o is Submarine || o is Torpedo) || o.transform.position.y > -0.1f);   // (under the water the sea hides it)
 
     private static bool Ours(ObjectBase o) => Plugin.AllUnits || o._taskforce != null && o._taskforce == Globals._playerTaskforce;
 
@@ -44,7 +44,9 @@ internal static class ViewWorld
         int water = LayerMask.NameToLayer("Water"), clouds = LayerMask.NameToLayer("Clouds only"), flares = LayerMask.NameToLayer("Flares");
         // (looking up from under the sea: no water and no ground, they would hide everything)
         Up = cam.transform.forward.y > 0f;
-        bool ground = !Up && (v.Layers & SensorViewLayers.Terrain) != 0;
+        Terrain.PrepareGame(main);
+        _ground = !Up && (v.Layers & SensorViewLayers.Terrain) != 0 && Filled(v, cam);
+        bool ground = _ground;
         int mask = 0, sea = water >= 0 && !Up ? 1 << water : 0;
         if (v.WorldUnits)
         {
@@ -66,10 +68,35 @@ internal static class ViewWorld
         mask |= sea | (ground ? 1 << GameNumbers.GroundLayer : 0);
         if (Plugin.AllUnits) HoldSky(); else HoldOthers();
         Sea(cam);
-        Terrain.PrepareGame(main);
         cam.cullingMask = mask;
         cam.enabled = true;   // (the game's sea leaves out cameras that are off; back off right after the picture)
         _ready = true;
+    }
+
+    /// <summary>The game's ground is in this picture.</summary>
+    private static bool _ground;
+    private static readonly List<Rect> _rects = new List<Rect>();
+
+    /// <summary>The game's ground fills the whole picture. Else the view's own ground is all of the land: single pieces of the game's stood in it like bright patches (user 2026-12-24).</summary>
+    private static bool Filled(SensorViewCameraView v, Camera cam)
+    {
+        Vector3 f = cam.transform.forward;
+        if (v.Ground == null) return true;
+        if (f.y > -0.03f || v.Span > 200f * Runner.UnitsPerNm) return false;
+        _rects.Clear();
+        _rects.AddRange(Terrain.GameRects());
+        if (_rects.Count == 0) return false;
+        const int n = 8;
+        for (int i = 0; i <= n; i++)
+            for (int k = 0; k <= n; k++)
+            {
+                Vector3 p = cam.ViewportToWorldPoint(new Vector3(i / (float)n, k / (float)n, cam.nearClipPlane));
+                p += f * (-p.y / f.y);
+                bool on = false;
+                foreach (Rect r in _rects) if (r.Contains(new Vector2(p.x, p.z))) { on = true; break; }
+                if (!on) return false;
+            }
+        return true;
     }
 
     /// <summary>The game has everything back as it was.</summary>
@@ -223,7 +250,7 @@ internal static class ViewWorld
         GL.Begin(GL.QUADS);
         GL.Color(Color.black);
         Quad(new Rect(v.Centre.x - v.Span * 4f, v.Centre.z - v.Span * 4f, v.Span * 8f, v.Span * 8f), Vector3.zero);
-        foreach (Rect r in Terrain.GameRects()) Quad(r, near);
+        if (_ground) foreach (Rect r in _rects) Quad(r, near);
         GL.End();
     }
 

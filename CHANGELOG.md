@@ -8,8 +8,9 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
-## 2026-12-24 (map: normal world view has its own section)
+## 2026-12-24 (map: normal world view, fix and own section)
 
+- **Fixed**: normal world view, bright patches of ground beside land sites. In Fair and Strict they showed where a detected site really is, while the map has only an estimate. The game's own ground is now used only where it fills the whole picture (Fair, Strict: only what is loaded round your camera); else all land is painted.
 - Sensor View Map: Normal world view and World brightness are a section of their own at the top of the map's settings, in Sensor View's options menu, the game's Mods screen and the menu of the map window. Before: in Terrain and grid.
 
 ## 2026-12-24 (map: normal world view)
