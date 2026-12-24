@@ -13,7 +13,7 @@ internal enum SpeedLook { Speed, Relative, Both }
 internal enum GroundLook { SensorView, Game, Topographic }
 /// <summary>The looks of the Topographic Map by R.A.T.S., Sensor View's Cold, and a file of the user's own.</summary>
 internal enum ContourStep { ByZoom, Ft50, Ft100, Ft250, Ft500, Ft1000, Ft2500 }
-internal enum WorldLook { Plain, Brighter, Bright, Night }
+internal enum WorldLook { Darker, Normal, Brighter, Brightest }
 internal enum BuoyLook { Off, SymbolOnly, Labels }
 internal enum LabelLook { Labels, Symbols, SymbolsOnly }
 
@@ -77,7 +77,7 @@ internal static class Rows
 
         Card("Normal world view", 2);   // (a section of its own, user 2026-12-24: it was the third row of the terrain and not found)
         World = Switch("World", "Normal world view", false, "The game's own sea, land and units, without clouds, haze and sky. In Fair the game's models are your own units; contacts keep Sensor View's. Seen from below: units only.");
-        WorldLight = Choice("WorldLook", "World brightness", WorldLook.Brighter, new[] { "Plain", "Brighter", "Bright", "Night" }, "Plain is darker than the game's own picture.", (SensorViewSetting<bool>)null, () => World.Value);
+        WorldLight = Choice("WorldLevel", "World brightness", WorldLook.Normal, new[] { "Darker", "Normal", "Brighter", "Brightest" }, "Normal goes with the light of the hour by itself: night and noon look alike.", (SensorViewSetting<bool>)null, () => World.Value);
 
         Card("Contacts", 0);
         Symbols = Same(Switch("Symbols", "Symbols", true, "Track symbols, height lines, mines and sonobuoys."), "Menu|Symbols");

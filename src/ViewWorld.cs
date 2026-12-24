@@ -14,15 +14,15 @@ namespace SensorView;
 /// </summary>
 internal static class ViewWorld
 {
-    private sealed class Parts { internal Renderer[] All; internal float Until; internal bool Seen; }
+    private sealed class Parts { internal Renderer[] All; internal float Until; internal bool Seen, Here; }
 
     private static readonly Dictionary<ObjectBase, Parts> _parts = new Dictionary<ObjectBase, Parts>();
     private static readonly List<ObjectBase> _gone = new List<ObjectBase>();
     private static readonly List<(GameObject go, int layer)> _moved = new List<(GameObject, int)>();
     private static readonly List<Renderer> _held = new List<Renderer>();
-    private static Material _lift, _cover;
+    private static Material _lift, _gain, _dim, _sea, _cover;
     private static bool _ready, _dark;
-    private static readonly Color DarkSky = new Color(0.03f, 0.06f, 0.1f);
+    private static readonly Color DarkSky = new Color(0.05f, 0.1f, 0.16f), Water = new Color(0.032f, 0.075f, 0.118f);   // (with FlatSea: the same sea near and far)
 
     /// <summary>The picture is seen from below.</summary>
     internal static bool Up { get; private set; }
@@ -31,7 +31,7 @@ internal static class ViewWorld
     internal static bool On => Views.Now != null && Views.Now.World && _ready;
 
     /// <summary>In the picture being drawn this object is the game's own model.</summary>
-    internal static bool Draws(ObjectBase o) => On && Views.Now.WorldUnits && o != null && _parts.TryGetValue(o, out Parts p) && p.Seen && Ours(o) && (_ground || !(o is LandUnit)) && (Up || !(o is Submarine || o is Torpedo) || o.transform.position.y > -0.1f);   // (under the water the sea hides it)
+    internal static bool Draws(ObjectBase o) => On && Views.Now.WorldUnits && o != null && _parts.TryGetValue(o, out Parts p) && p.Seen && p.Here && Ours(o) && (_ground || !(o is LandUnit)) && (Up || !(o is Submarine || o is Torpedo) || o.transform.position.y > -0.1f);   // (under the water the sea hides it)
 
     private static bool Ours(ObjectBase o) => Plugin.AllUnits || o._taskforce != null && o._taskforce == Globals._playerTaskforce;
 
@@ -44,34 +44,39 @@ internal static class ViewWorld
         int water = LayerMask.NameToLayer("Water"), clouds = LayerMask.NameToLayer("Clouds only"), flares = LayerMask.NameToLayer("Flares");
         // (looking up from under the sea: no water and no ground, they would hide everything)
         Up = cam.transform.forward.y > 0f;
+        // (far out the game's water is streaks, rings and blocks: an even sea instead)
+        _flat = !Up && (water < 0 || cam.orthographic && cam.orthographicSize * 2f > WavesNm * Runner.UnitsPerNm);
         Terrain.PrepareGame(main);
         _ground = !Up && (v.Layers & SensorViewLayers.Terrain) != 0 && Filled(v, cam);
-        bool ground = _ground;
-        int mask = 0, sea = water >= 0 && !Up ? 1 << water : 0;
-        if (v.WorldUnits)
+        int mask = 0;
+        bool units = v.WorldUnits && Look(cam);
+        if (units && Plugin.AllUnits)
         {
-            Look();
-            if (Plugin.AllUnits)
-            {
-                mask |= Runner.GameMask(main);
-                if (clouds >= 0) mask &= ~(1 << clouds);
-                if (flares >= 0) mask &= ~(1 << flares);
-            }
-            else
-            {
-                int free = Models.LitLayer(Runner.GameMask(main));
-                if (free >= 0) { mask |= 1 << free; Move(free); }
-            }
+            mask |= Runner.GameMask(main);
+            if (clouds >= 0) mask &= ~(1 << clouds);
+            if (flares >= 0) mask &= ~(1 << flares);
+            HoldSky();
         }
-        if (water >= 0) mask &= ~(1 << water);
-        mask &= ~(1 << GameNumbers.GroundLayer);
-        mask |= sea | (ground ? 1 << GameNumbers.GroundLayer : 0);
-        if (Plugin.AllUnits) HoldSky(); else HoldOthers();
-        Sea(cam);
+        else if (units)
+        {
+            int free = Models.LitLayer(Runner.GameMask(main));
+            if (free >= 0) { mask |= 1 << free; Move(free); }
+        }
+        if (water >= 0) mask = _flat || Up ? mask & ~(1 << water) : mask | 1 << water;
+        mask = _ground ? mask | 1 << GameNumbers.GroundLayer : mask & ~(1 << GameNumbers.GroundLayer);
+        if (_ground && !Plugin.AllUnits) HoldOthers();
+        if (!_flat && !Up) Sea(cam);
         cam.cullingMask = mask;
-        cam.enabled = true;   // (the game's sea leaves out cameras that are off; back off right after the picture)
+        cam.enabled = !_flat && !Up;   // (the game's sea leaves out cameras that are off; back off right after the picture)
+        _empty = mask == 0;
         _ready = true;
     }
+
+    /// <summary>A picture higher than this (nautical miles) has the even sea.</summary>
+    private const float WavesNm = 6f;
+    /// <summary>The even sea: the colour the game's water has close in, after Brighten.</summary>
+    private static readonly Color FlatSea = new Color(0.055f, 0.11f, 0.165f);
+    private static bool _flat, _empty;
 
     /// <summary>The game's ground is in this picture.</summary>
     private static bool _ground;
@@ -108,20 +113,33 @@ internal static class ViewWorld
         foreach (Renderer r in _held) if (r != null) r.forceRenderingOff = false;
         _held.Clear();
         Terrain.LeaveGame();
-        if (_dark && Ceto.Ocean.Instance != null) Shader.SetGlobalColor("Ceto_DefaultSkyColor", Ceto.Ocean.Instance.defaultSkyColor);
+        if (_dark && Ceto.Ocean.Instance != null)
+        {
+            Shader.SetGlobalColor("Ceto_DefaultSkyColor", Ceto.Ocean.Instance.defaultSkyColor);
+            Shader.SetGlobalColor("Ceto_DefaultOceanColor", Ceto.Ocean.Instance.defaultOceanColor);
+        }
         _dark = false;
         _ready = false;
     }
 
-    /// <summary>The parts of every unit (looked for again now and then), and whether the game draws it at all: far from its camera it may not.</summary>
-    private static void Look()
+    /// <summary>The parts of the units in this picture (looked for again now and then), and whether the game draws them at all: far from its camera it may not. False: none is large enough to
+    /// make out (then nothing of the game's units need be drawn).</summary>
+    private static bool Look(Camera cam)
     {
-        if (!Singleton<ObjectsManager>.InstanceExists()) return;
-        float now = Time.unscaledTime;
+        if (!Singleton<ObjectsManager>.InstanceExists()) return false;
+        float now = Time.unscaledTime, wpp = cam.orthographicSize * 2f / Mathf.Max(1, cam.pixelHeight);
+        bool any = false;
+        foreach (Parts p in _parts.Values) p.Here = false;
         foreach (ObjectBase o in Singleton<ObjectsManager>.Instance._listOfAllObjects)
         {
             if (o == null || o.IsDestroyed) continue;
+            float half = Models.RadiusOf(o);
+            if (cam.orthographic && half * 2f < LeastPixels * wpp) continue;
+            Vector3 at = cam.WorldToViewportPoint(o.transform.position);
+            float edge = cam.orthographic ? half / (cam.orthographicSize * 2f) : 0.3f;
+            if (at.x < -edge || at.x > 1f + edge || at.y < -edge || at.y > 1f + edge) continue;
             if (!_parts.TryGetValue(o, out Parts p)) _parts[o] = p = new Parts();
+            p.Here = any = true;
             if (p.All != null && now < p.Until) continue;
             p.All = o.GetComponentsInChildren<Renderer>(true);
             p.Until = now + 1.5f + 0.1f * (_parts.Count % 10);
@@ -130,15 +148,19 @@ internal static class ViewWorld
                 if (r is MeshRenderer or SkinnedMeshRenderer && r.enabled && r.gameObject.activeInHierarchy) { p.Seen = true; break; }
         }
         _gone.Clear();
-        foreach (ObjectBase o in _parts.Keys) if (o == null || o.IsDestroyed) _gone.Add(o);
+        foreach (var kv in _parts) if (kv.Key == null || kv.Key.IsDestroyed || !kv.Value.Here && now > kv.Value.Until + 5f) _gone.Add(kv.Key);
         foreach (ObjectBase o in _gone) _parts.Remove(o);
+        return any;
     }
+
+    /// <summary>A unit shorter than this in the picture (pixels) is left to its symbol.</summary>
+    private const float LeastPixels = 4f;
 
     private static void Move(int free)
     {
         foreach (var kv in _parts)
         {
-            if (!kv.Value.Seen || !Ours(kv.Key)) continue;
+            if (!kv.Value.Here || !kv.Value.Seen || !Ours(kv.Key)) continue;
             foreach (Renderer r in kv.Value.All)
             {
                 if (r == null || !r.enabled) continue;
@@ -176,18 +198,21 @@ internal static class ViewWorld
     private static void HoldOthers()
     {
         if (!Singleton<ObjectsManager>.InstanceExists()) return;
-        Look();
-        foreach (var kv in _parts)
+        foreach (ObjectBase o in Singleton<ObjectsManager>.Instance._listOfAllObjects)
         {
-            if (Ours(kv.Key)) continue;
-            foreach (Renderer r in kv.Value.All)
+            if (!(o is LandUnit) || o.IsDestroyed || Ours(o)) continue;
+            if (!_sites.TryGetValue(o, out Renderer[] all)) _sites[o] = all = o.GetComponentsInChildren<Renderer>(true);
+            foreach (Renderer r in all)
             {
-                if (r == null || r.forceRenderingOff || r.gameObject.layer != GameNumbers.GroundLayer) continue;
+                if (r == null || r.forceRenderingOff) continue;
                 r.forceRenderingOff = true;
                 _held.Add(r);
             }
         }
+        if (_sites.Count > 500) _sites.Clear();
     }
+
+    private static readonly Dictionary<ObjectBase, Renderer[]> _sites = new Dictionary<ObjectBase, Renderer[]>();
 
     /// <summary>The sea for this camera: no mirror pictures (the world drawn once more for each); wakes on it only where every unit may be seen, they are everybody's.</summary>
     private static void Sea(Camera cam)
@@ -196,9 +221,13 @@ internal static class ViewWorld
         if (s == null) s = cam.gameObject.AddComponent<Ceto.OceanCameraSettings>();
         s.disableReflections = true;
         s.disableAllOverlays = !Plugin.AllUnits;
-        s.oceanDepthsMask = 1 << GameNumbers.GroundLayer;
+        // (no looking into the water: the sea bed the game has loaded round a ship stood in it as a dark rectangle, also round one only an estimate is known of)
+        s.disableUnderwater = true;
         // (there is no sky in this picture: the water mirrors a dark one. The game's pale one made it white at low angles, user 2026-12-24)
-        if (Ceto.Ocean.Instance != null) { Shader.SetGlobalColor("Ceto_DefaultSkyColor", DarkSky); _dark = true; }
+        if (Ceto.Ocean.Instance == null) return;
+        Shader.SetGlobalColor("Ceto_DefaultSkyColor", DarkSky);
+        Shader.SetGlobalColor("Ceto_DefaultOceanColor", Water);
+        _dark = true;
     }
 
     /// <summary>The view is gone for good: the sea's textures for its camera too.</summary>
@@ -222,20 +251,65 @@ internal static class ViewWorld
         return m;
     }
 
-    /// <summary>The game brightens its picture afterwards (exposure and colours), this camera has none of that: each time dark parts get twice as bright, bright ones hardly (2x - x x).</summary>
-    internal static void Brighten(int times)
+    /// <summary>The game brightens its picture afterwards (exposure and colours), this camera has none of that: lighter by as much as the light of the hour asks for, so that noon and night
+    /// look alike. In stops (1 = twice as bright).</summary>
+    internal static void Expose()
     {
-        if (times <= 0) return;
+        if (_empty) return;
+        Color a = RenderSettings.ambientLight;
+        float light = a.grayscale;
+        Light sun = RenderSettings.sun;
+        if (sun != null && sun.isActiveAndEnabled) light += sun.intensity * sun.color.grayscale * Mathf.Max(0f, -sun.transform.forward.y);
+        Lift(Mathf.Clamp(Mathf.Log(WantedLight / Mathf.Max(0.02f, light), 2f), 0f, 4f));
+    }
+
+    private const float WantedLight = 1.25f;
+
+    /// <summary>The user's step on top, over all of the world in the picture: 0 darker, 1 as it is, 2 to 4 brighter.</summary>
+    internal static void Step(int step)
+    {
+        if (step == 1) return;
+        if (step > 1) { Lift(0.5f * (step - 1)); return; }
+        if (_dim == null) _dim = Make(BlendMode.Zero, BlendMode.SrcColor, false);
+        Sheet(_dim, new Color(0.6f, 0.6f, 0.6f, 1f), 1);
+    }
+
+    /// <summary>Whole stops by 2x - x x (dark parts twice as bright, bright ones hardly, nothing cut off), the rest by a plain factor before them.</summary>
+    private static void Lift(float stops)
+    {
+        if (!(stops > 0.02f)) return;
+        int whole = Mathf.FloorToInt(stops);
+        float rest = Mathf.Pow(2f, stops - whole) - 1f;
         if (_lift == null) _lift = Make(BlendMode.DstColor, BlendMode.OneMinusDstColor, false);
-        if (_lift == null) return;
+        if (_gain == null) _gain = Make(BlendMode.DstColor, BlendMode.One, false);
+        if (rest > 0.02f) Sheet(_gain, new Color(rest, rest, rest, 0f), 1);
+        if (whole > 0) Sheet(_lift, Color.white, whole);
+    }
+
+    private static void Sheet(Material m, Color c, int times)
+    {
+        if (m == null) return;
         GL.PushMatrix();
         GL.LoadOrtho();
-        _lift.SetPass(0);
+        m.SetPass(0);
         GL.Begin(GL.QUADS);
-        GL.Color(Color.white);
-        for (int i = 0; i < Mathf.Min(times, 4); i++) { GL.Vertex3(0f, 0f, 0f); GL.Vertex3(0f, 1f, 0f); GL.Vertex3(1f, 1f, 0f); GL.Vertex3(1f, 0f, 0f); }
+        GL.Color(c);
+        for (int i = 0; i < times; i++) { GL.Vertex3(0f, 0f, 0f); GL.Vertex3(0f, 1f, 0f); GL.Vertex3(1f, 1f, 0f); GL.Vertex3(1f, 0f, 0f); }
         GL.End();
         GL.PopMatrix();
+    }
+
+    /// <summary>Far out: an even sea at its level, with depth (what the game has drawn above it stays).</summary>
+    internal static void DrawSea(SensorViewCameraView v)
+    {
+        if (!_flat) return;
+        if (_sea == null) _sea = Make(BlendMode.One, BlendMode.Zero, true);
+        if (_sea == null) return;
+        _sea.SetPass(0);
+        GL.Begin(GL.QUADS);
+        GL.Color(FlatSea);
+        Quad(new Rect(v.Centre.x - v.Span * 4f, v.Centre.z - v.Span * 4f, v.Span * 8f, v.Span * 8f), Vector3.zero);
+        GL.End();
     }
 
     /// <summary>Depth only, before the view's own ground is drawn into the game's picture: the sea hides what lies under it, and where the game has its ground loaded, that stays. So the

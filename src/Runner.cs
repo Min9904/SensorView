@@ -3630,7 +3630,7 @@ internal sealed class Runner : MonoBehaviour
             if (Views.Flat) contacts = LayFlat();
             contacts = Shown(contacts, view.Hidden);
             TextGL.Begin(cam);
-            if (ViewWorld.On) ViewWorld.Brighten(view.WorldBrightness);
+            if (ViewWorld.On) ViewWorld.Expose();
             if (view.BeforeWorld != null)
             {
                 Hook(view.BeforeWorld, cam);
@@ -3805,11 +3805,13 @@ internal sealed class Runner : MonoBehaviour
                 bool world = ViewWorld.On;
                 if (world)
                 {
+                    ViewWorld.DrawSea(view);
                     // (the game's own picture is there with its depth: the grid is hidden by its land; then the land it has not loaded)
                     if (_depthMaterial == null) _depthMaterial = MakeMaterial(depthTest: true);
                     if (_depthMaterial != null) _depthMaterial.SetPass(0);
                     Scene.DrawGridPass(cam, _ringCenter, _haveRingCenter, spacingOnly: !view.Grid);
                     if (view.Ground != null && !ViewWorld.Up && Layers.On(SensorViewLayers.Terrain)) view.Ground.DrawRound(() => ViewWorld.Cover(view, cam));
+                    ViewWorld.Step(view.WorldBrightness);
                     GL.Clear(true, false, Color.black);
                 }
                 bool terrain = !world && (view?.Ground != null ? Layers.On(SensorViewLayers.Terrain) && view.Ground.Draw() : (view == null || view.Terrain) && Terrain.Draw(cam));
