@@ -103,7 +103,8 @@ internal sealed partial class Skin
         if (_map == null) { Pic.View.Active = false; return; }
         if (_tilt != _goal && _hold == Hold.None) SetTilt(Mathf.MoveTowards(_tilt, _goal, Time.unscaledDeltaTime * 240f));
         Zoom();
-        if (Follow && _hold == Hold.None && SensorViewApi.SafeFocus is ObjectBase o)
+        // (also while it is turned, or a fast one is out of the picture before the button is let go, user 2026-12-24)
+        if (Follow && _hold != Hold.Pan && SensorViewApi.SafeFocus is ObjectBase o)
         {
             GeoPosition g = Game.ToGeo(o.transform.position);
             Point p = _map.LocationToView(g);
@@ -580,6 +581,7 @@ internal sealed partial class Skin
             if (e.ChangedButton == MouseButton.Middle) _hold = shift ? Hold.Pan : ctrl ? Hold.Lift : Hold.Turn;
             else if (e.ChangedButton == MouseButton.Left && alt) _hold = ctrl ? Hold.Lift : Hold.Turn;
             else return;
+            _click = false;   // (Alt + left turns the map: no click, and no drag that ends the following)
             if (_hold != Hold.Pan) _map.ResetTransformCenter();   // (a zoom still running holds the map by the mouse: it is turned about the dot in the middle)
             _with = e.ChangedButton;
             _from = e.GetPosition(_root);
@@ -597,6 +599,7 @@ internal sealed partial class Skin
             Point p = e.GetPosition(_root);
             Vector2 px = Pixel(p);
             Pic.Hover = _covered && Pic.Ready ? Picker.Under(Pic, px) : null;
+            if (_click && e.LeftButton != MouseButtonState.Pressed) _click = false;   // (let go where this map did not hear of it: the next move is no drag)
             // (dragged with the left button, which the game's control does itself: the map no longer follows)
             if (_click && Follow && !Ctrl && (px - _clickAt).sqrMagnitude > 36f * Picture.Scale * Picture.Scale) Follow = false;
             if (_hold == Hold.None && _covered && Pic.Ready && Game.Aiming && !Game.Drawing && OnMap(e.Source) && Picker.Target(Pic, px) is MapUnitViewModel m)
