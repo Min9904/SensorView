@@ -515,7 +515,7 @@ internal static class Marks
         float x = p.x + 12f * Picture.Scale, y = pic.Height - p.y + 4f * Picture.Scale;
         c = Color.Lerp(c, Color.white, 0.35f);
         c.a = 1f;
-        foreach (string line in text.Split('\n')) { pic.View.Text(x, y, line, c); y += 15f; }
+        foreach (string line in text.Split('\n')) { pic.View.Text(x, y, line, c); y += 15f / 13f * Rows.TextSize.Value; }
     }
 
     private static void Diamond(Vector3 p, float r, Color c)

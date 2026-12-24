@@ -47,7 +47,7 @@ internal static class ModelShade
     private static readonly Dictionary<MeshFilter, Inst> _inst = new Dictionary<MeshFilter, Inst>();
     private static readonly HashSet<int> _bad = new HashSet<int>();
     private const int BudgetPerFrame = 100000;   // vertices reshaded per frame at most (one model may run over it)
-    private static int _budgetFrame = -1, _budget;
+    private static int _budgetFrame = -1;
     private static int _version;
     private static float[] _last = new float[14];
 
@@ -58,7 +58,6 @@ internal static class ModelShade
     {
         if (_budgetFrame == Time.frameCount) return;
         _budgetFrame = Time.frameCount;
-        _budget = BudgetPerFrame;
         float[] now = { Plugin.ShadeLightAngle.Value, Plugin.ShadeLightHeight.Value, Plugin.ShadeSoftness.Value, Plugin.ShadeDark.Value,
             Plugin.ShadeGlow.Value, Plugin.ShadeGlowWhite.Value, Plugin.ShadeSheen.Value, Plugin.ShadeSheenSize.Value, Plugin.ShadeRim.Value,
             Plugin.ShadeRimWidth.Value, Plugin.ShadeContrast.Value, Plugin.ShadeSaturation.Value, Plugin.ShadeLightFixed.Value ? 1f : 0f, Plugin.ShadeBounce.Value };
@@ -206,7 +205,7 @@ internal static class ModelShade
         {
             bool ok = false;
             try { Shade(V, N, into, p); ok = true; }
-            catch (System.Exception) { }
+            catch (System.Exception e) { Plugin.NoteOnce("shade-thread", e); }
             finally
             {
                 i.Next = ok ? into : null;

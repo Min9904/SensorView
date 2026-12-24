@@ -107,7 +107,7 @@ internal static class Arrays
         int tries = _retry.TryGetValue(key, out var old) ? old.tries + 1 : 1;
         _retry[key] = (tries, Time.frameCount);
         if (tries > 1 && !_fromShape.Contains(key)) return faces;   // logged once; the later tries log only when the shape works
-        const float m = 67.200066f;
+        const float m = GameNumbers.MetresPerUnit;
         var parts = new List<string>();
         foreach (Face f in faces)
             parts.Add($"facing {Mathf.Atan2(f.Normal.x, f.Normal.z) * Mathf.Rad2Deg:0} deg (0 = ahead) leaning {Mathf.Asin(Mathf.Clamp(f.Normal.y, -1f, 1f)) * Mathf.Rad2Deg:0} deg at " +
@@ -121,7 +121,7 @@ internal static class Arrays
     /// <summary>Rule 1: flat, leaning-back, panel-sized patches of the readable meshes (unit's own axes, metres for the limits).</summary>
     private static List<Face> FromShape(ObjectBase owner, out string note)
     {
-        const float m = 67.200066f;
+        const float m = GameNumbers.MetresPerUnit;
         var result = new List<Face>();
         List<MeshFilter> filters = Models.DetailedOf(owner);   // (also when the game shows a simpler model far away)
         if (filters == null || filters.Count == 0) { note = "no model"; return result; }
@@ -261,7 +261,7 @@ internal static class Arrays
             if (d.sqrMagnitude < 1e-8f) continue;
             float r = 0.5f * Mathf.Max(hb._scale.x, Mathf.Max(hb._scale.y, hb._scale.z));
             // a sphere / box around the face: the face itself is about half as wide
-            result.Add(new Face { Local = hb._position, Normal = d.normalized, Radius = Mathf.Clamp(r * 0.5f, 1f / 67.200066f, 3f / 67.200066f) });
+            result.Add(new Face { Local = hb._position, Normal = d.normalized, Radius = Mathf.Clamp(r * 0.5f, 1f / GameNumbers.MetresPerUnit, 3f / GameNumbers.MetresPerUnit) });
         }
         return result;
     }

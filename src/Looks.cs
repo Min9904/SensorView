@@ -361,7 +361,7 @@ internal static class Looks
 
     // ---- aircraft chaff / flare bundle ------------------------------------------------------------------------------------
 
-    internal static readonly Color FlareColor = new Color(1f, 0.59f, 0.24f, 1f);
+    internal static Color FlareColor = new Color(1f, 0.59f, 0.24f, 1f);
 
     /// <summary>A smear of 28 twinkling dipole dots along 'vel' (L = smear half length), a dashed track through 'track' (where the
     /// flare has been) and the flare diamond while strength > 0.05. h = the symbol size here (world units).</summary>
@@ -675,10 +675,10 @@ internal static class Looks
     }
 
     /// <summary>Strict fair: the uncertainty ring's radius as a multiple of the symbol size h (just clear of the symbol's outline).</summary>
-    internal const float UncertainRingScale = 1.45f;
+    internal static float UncertainRingScale = 1.45f;
 
     /// <summary>Strict fair: the uncertainty ring's colour - a thin pale yellow, apart from the Unknown side's stronger yellow.</summary>
-    internal static readonly Color UncertainRingColor = new Color(1f, 0.93f, 0.45f, 0.55f);
+    internal static Color UncertainRingColor = new Color(1f, 0.93f, 0.45f, 0.55f);
 
     /// <summary>
     /// Strict fair (user 2026-12-17): a thin circle round the symbol of a track whose position is only estimated (bearing / ESM only, or
@@ -807,7 +807,7 @@ internal static class Looks
         {
             float depth = Vector3.Dot(p - camPos, fwd);
             if (depth <= 0f) continue;
-            float r = WakeDotPx * 0.5f * px * wppScale * depth;
+            float r = WakeDots() * 0.5f * px * wppScale * depth;
             Color c = A(col, Horizon(p, camPos, horizonUnits));
             if (c.a <= 0.01f) continue;
             Vector3 prev = p + right * r;
@@ -822,7 +822,9 @@ internal static class Looks
     }
 
     /// <summary>How wide the game's map draws a wake bubble: 2.5 in Wakebubbles.xaml, 2.9 pixels measured in the user's picture of it.</summary>
-    internal const float WakeDotPx = 2.9f;
+    internal static float WakeDotPx = 2.9f;
+    /// <summary>Set by the mod: a map may have a size of its own.</summary>
+    internal static System.Func<float> WakeDots = () => WakeDotPx;
 
     /// <summary>
     /// A dashed line whose dashes keep the same size on screen (4 px dash, 4 px gap; density 2 = twice as many), cut along its

@@ -17,12 +17,11 @@ internal static class Plugin
 
     internal static ManualLogSource Log = BepInEx.Logging.Logger.CreateLogSource("SensorView");
 
-    internal enum VisibilityMode { Everything, PlayerTracks, Strict }
+    internal enum VisibilityMode { Everything, PlayerTracks, Strict, Custom }
     internal enum RingScope { Selected, Own, All }
 
-    internal static ConfigEntry<bool> Enabled, ShowButton, StartOn, HybridView, ShowLabels, ShowGrid, ShowVelocity, ShowDropLines, SeabedColumns, ShowOwnUnits;
-    internal static ConfigEntry<float> PrecisionMarginNm, FreezeAboveNm;
-    internal static ConfigEntry<bool> ContactEllipses, MapContacts, SteadyContacts;
+    internal static ConfigEntry<bool> Enabled, ShowButton, StartOn, HybridView, ShowLabels, ShowGrid, KeepMinimumVolume, ShowDropLines, SeabedColumns, ShowOwnUnits;
+    internal static ConfigEntry<bool> SteadyContacts;
     internal static ConfigEntry<float> LostFadeSeconds;
     internal static ConfigEntry<bool> GameEffectsOverlay;
     internal static ConfigEntry<bool> GameLookEffects, GameLookJets, GameLookCountermeasures;   // the game's effects, tinted (GameFx.cs)
@@ -36,25 +35,24 @@ internal static class Plugin
     // the ships' gear, split out of Jammers (BeamsBy) and Towed arrays (TowedBy) - menu layout editor v4, ships only
     internal static ConfigEntry<bool> ShipMad, ShipVds, ShipTowedDecoys, ShipTowCables;
     internal static ConfigEntry<float> TrailSeconds;
-    internal static ConfigEntry<float> DrawDistanceNm, MinimumVolume, FixedVolume;
+    internal static ConfigEntry<float> DrawDistanceNm, MinimumVolume;
     internal static ConfigEntry<float> DishAimTolerance;
     internal static ConfigEntry<bool> ClipAtSea;
     internal static ConfigEntry<float> SurfaceSearchFanDeg;
     internal static ConfigEntry<string> MenuTab;
     internal static ConfigEntry<string> ExtensionsOff, FeatureOwners;
     internal static ConfigEntry<bool> ButtonCollapsed;
-    internal static ConfigEntry<bool> CarriedMunitions, SeaSkimmerCut;
-    internal static ConfigEntry<float> SeaSkimmerEndHeightM, SeaSkimmerStartPercent;
+    internal static ConfigEntry<bool> CarriedMunitions;
     internal static ConfigEntry<string> MenuFolds;
     internal static ConfigEntry<float> MenuScale, MenuX, MenuY;
     /// <summary>SensorView.cfg (the options menu lists, resets and saves presets of its entries).</summary>
     internal static ConfigFile Cfg;
 
     /// <summary>"Show all units" on (Everything): every unit and weapon at its true position; off = fair mode.</summary>
-    internal static bool AllUnits => Visibility.Value == VisibilityMode.Everything;
+    internal static bool AllUnits => ViewRules.All;
 
     /// <summary>Fair or Strict fair: only what your side has tracked (every former "PlayerTracks" test).</summary>
-    internal static bool Fair => Visibility.Value != VisibilityMode.Everything;
+    internal static bool Fair => !ViewRules.All;
 
     /// <summary>
     /// Strict fair (to-do 120, user 2026-12-17): no more than the game's map or its 3D view would show. Own units keep everything;
@@ -85,11 +83,6 @@ internal static class Plugin
     internal static ConfigEntry<float> WeaponTrailSeconds;
     internal static ConfigEntry<int> PerTypeLayout;
     internal static ConfigEntry<float> FillLayerCap;
-    // the old top view window (TopView.cs), back for comparison with the mod Sensor View Map
-    internal enum ScreenCorner { TopLeft, TopRight, BottomLeft, BottomRight }
-    internal static ConfigEntry<float> TopViewRangeNm, TopViewSize, TopViewX, TopViewY, TopViewEveryFrames;
-    internal static ConfigEntry<bool> TopViewEnabled, TopViewWindow, TopViewMinimap;
-    internal static ConfigEntry<ScreenCorner> TopViewCorner;
 
     /// <summary>
     /// The horizon limit: a switch of "Show all units, enemy" (Mode tab, listed only while that is on; back on whenever it is turned
@@ -109,7 +102,7 @@ internal static class Plugin
     internal static ConfigEntry<float> AirRingAltitudeMeters;
     internal static ConfigEntry<float> ConeOpacity, ReceiveConeOpacity, MunitionConeWidth, DestroyedHideSeconds, SeekerFovFill, SeekerFramePosition;
     internal static ConfigEntry<bool> SeekerFromShape;
-    internal static ConfigEntry<bool> ObliqueCones, BeamFromDish, MunitionsOpaque, RoundedConeEnds, PerfLog, ExtensionDebug, SoftBeams, IowaSurprise;
+    internal static ConfigEntry<bool> ObliqueCones, BeamFromDish, MunitionsOpaque, RoundedConeEnds, PerfLog, ExtensionDebug, SoftBeams;
     internal static ConfigEntry<float> LaserRadiusM, LaserMinWidthPx, BeamGlowWidth, BeamGlowStrength;
     internal static ConfigEntry<bool> UnitStats, ShowTerrain, TerrainBands;
     internal static ConfigEntry<float> ModelOpacity, ModelGlow, ModelMinPixels;
@@ -136,7 +129,7 @@ internal static class Plugin
     internal static ConfigEntry<string> PresetCycle;
     internal static ConfigEntry<bool> FixedSizes, ShapeRules;
     internal static ConfigEntry<float> SymbolFeet, FixedMinPixels;
-    internal static ConfigEntry<float> VelocitySeconds, IconPixels, SymbolLineOpacity, ButtonOffsetX, ButtonOffsetY;
+    internal static ConfigEntry<float> IconPixels, SymbolLineOpacity, ButtonOffsetX, ButtonOffsetY;
     internal static ConfigEntry<bool> DebugRecord;
     internal static ConfigEntry<bool> DebugCommands;
     internal static ConfigEntry<float> DebugDumpSeconds;
@@ -298,6 +291,20 @@ internal static class Plugin
         }
         if (PerTypeLayout.Value < 6) MigrateMenuLayout4(config);
         M.Bind(config);   // the simple menu's own entries, pushed into the settings above
+        Looks.WakeDots = () => Views.Now != null && Views.Now.WakeDotPixels > 0f ? Views.Now.WakeDotPixels : Looks.WakeDotPx;
+    }
+
+    /// <summary>What a settings file still holds under a key that is not bound (any more); null: nothing.</summary>
+    internal static string Orphan(ConfigFile config, string section, string key)
+    {
+        try { return AccessTools.Property(typeof(ConfigFile), "OrphanedEntries")?.GetValue(config) is Dictionary<ConfigDefinition, string> old && old.TryGetValue(new ConfigDefinition(section, key), out string v) ? v.Trim() : null; }
+        catch (Exception e) { LogOnce("orphan-" + key, e); return null; }
+    }
+
+    internal static void DropOrphan(ConfigFile config, string section, string key)
+    {
+        try { (AccessTools.Property(typeof(ConfigFile), "OrphanedEntries")?.GetValue(config) as Dictionary<ConfigDefinition, string>)?.Remove(new ConfigDefinition(section, key)); config.Save(); }
+        catch (Exception e) { LogOnce("drop-orphan-" + key, e); }
     }
 
     /// <summary>[Sound] KeepSoundZoomedOut and SoundListenerDistanceM (until 2026-12-23) as a minimum volume, then out of the file.</summary>
@@ -414,6 +421,7 @@ internal static class Plugin
     {
         if (_initialized) return;
         _initialized = true;
+        ErrorLog.Begin();
         var config = new ConfigFile(SettingsFile(Entry.Guid + ".cfg", ConfigFileName), true);
         // registering a setting writes the whole file while this is on: 850+ times, 6.5 s of every game start. Written once at the end instead
         config.SaveOnConfigSet = false;
@@ -428,6 +436,7 @@ internal static class Plugin
 
     private static void Init(ConfigFile config)
     {
+        try { Values.Init(); } catch (Exception e) { LogOnce("values", e); }   // (before the menu's rows, some of which are of this file)
         Extensions.Register("SensorView.Rules", new Rules());   // [Rule:...] sections of SensorViewExceptions.ini
         Extensions.Register("SensorView.Guidance", new GuidanceRules());   // [Guidance:...] sections (extension API 5)
         // Sensor View's own features built as modules (to-do 74 stage 5)
@@ -449,12 +458,6 @@ internal static class Plugin
             "Move the button down, in pixels from the top edge (69 = below the game's time-compression buttons).");
         MenuTab = config.Bind("General", "MenuTabName", "Tactical view", "The options menu tab last open (by name).");
         ShowSurvivors = config.Bind("Misc", "ShowSurvivors", true, "Life rafts (downed aircrew, ships' survivors) and ejected pilots coming down.");
-        SeaSkimmerCut = config.Bind("Display", "SeaSkimmerCut", true,
-            "A sea-skimming anti-ship missile's search cone is drawn as what its seeker looks down on, projected from the seeker: under a " +
-            "line from the seeker to SeaSkimmerEndHeightM above the sea at the seeker range, above a line from the seeker down to the sea at " +
-            "SeaSkimmerSeaPercent of the range, and above the sea; off = the usual cone.");
-        SeaSkimmerStartPercent = config.Bind("Display", "SeaSkimmerSeaPercent", 5f, "Where the strip's lower edge reaches the sea, in % of the seeker range (1 to 95).");
-        SeaSkimmerEndHeightM = config.Bind("Display", "SeaSkimmerEndHeightM", 75f, "End height: the strip's height above the sea at the seeker range, in metres (75 reaches the top of the tallest ships; the menu shows it in feet).");
         CarriedMunitions = config.Bind("Display", "CarriedMunitions", true,
             "Unit models include the munitions still on them (missiles and bombs on an aircraft's pylons, a launcher's loaded rounds).");
         MenuFolds = config.Bind("General", "MenuFolds", "", "Options menu sections opened / folded away by hand (key=1 open, key=0 folded).");
@@ -480,8 +483,6 @@ internal static class Plugin
             "With the game's 3D picture kept (HybridView): Sensor View's own unit models are drawn over the game's (the model settings apply).");
         ShowLabels = config.Bind("Display", "Labels", true, "NO LONGER READ - replaced by the per-type settings in [Ship] / [Air] / [AntiSurface] / [AntiAir] / [Etc] (options menu); it only seeded them once. Was: Class / altitude / speed text next to each track.");
         ShowGrid = config.Bind("Display", "Grid", true, "Sea grid and range rings.");
-        ShowVelocity = config.Bind("Display", "VelocityVectors", false, "A line from each track in its direction of travel.");
-        VelocitySeconds = config.Bind("Display", "VelocityVectorSeconds", 120f, "How far ahead the velocity vector reaches, in seconds of travel.");
         ShowDropLines = config.Bind("Display", "DropLines", true, "NO LONGER READ - replaced by the per-type settings in [Ship] / [Air] / [AntiSurface] / [AntiAir] / [Etc] (options menu); it only seeded them once. Was: A line from every airborne or submerged track down to the sea surface.");
         SeabedColumns = config.Bind("Display", "SeabedColumns", true,
             "NO LONGER READ - replaced by the per-type settings in [Ship] / [Air] / [AntiSurface] / [AntiAir] / [Etc] (options menu); it only seeded them once. Was: The spectated submarine or torpedo, and torpedoes the spectated unit launched, under water: a column from them down to the sea bed (the game's terrain height there), notched at " +
@@ -510,28 +511,17 @@ internal static class Plugin
             "(identified class names only once identified; beams only for your own units). " +
             "Strict = strict fair: no more than the game's own map and 3D view show - your own units keep everything, identified allies " +
             "and neutrals the fair rules, every other contact is only its name at the map's position. Choosing Strict turns the game's " +
-            "Hide Unidentified In 3D on; leaving it puts that option back as it was (StrictReturn).");
+            "Hide Unidentified In 3D on; leaving it puts that option back as it was (StrictReturn). " +
+            "Custom = your own difficulty: the rules in [Custom].");
+        ViewRules.Bind(config);
         StrictReturn = config.Bind("Visibility", "StrictReturn", "",
             "Set by Sensor View: whether the game's Hide Unidentified In 3D was on or off when Strict was chosen (on / off; empty = not in " +
             "Strict). Leaving Strict puts the option back to it.");
-        MapContacts = config.Bind("Visibility", "MapContacts", true,
-            "Fair mode: identified tracks and tracks with a precise fix (radar / visual) are drawn where they really are; an unidentified track whose " +
-            "position is only estimated is drawn with a DASHED symbol at the map's position (moves when the minimap does), as military symbols mark a " +
-            "suspected position; a lost (faded) track stays dashed at its last known spot and fades out over LostFadeSeconds.");
         SteadyContacts = config.Bind("Visibility", "SteadyContacts", true,
             "Fair and Strict: a contact with a fix (radar, visual) moves every frame, on maps with its measured height too. Off: it is carried on " +
             "from one update of the game's map to the next. Contacts without a fixed place (ESM, sonar bearings) follow the game's map either way.");
         LostFadeSeconds = config.Bind("Visibility", "LostFadeSeconds", 120f,
-            "Fair mode with MapContacts: game seconds a lost (faded) track takes to fade out at its last known position.");
-        ContactEllipses = config.Bind("Visibility", "ContactEllipses", false,
-            "Fair mode, experimental (off): draw tracks by how well the game knows their position - precise at the true position, else at the " +
-            "game's estimate with its error ellipse, or held still when the ellipse is huge (PrecisionMarginNm / FreezeAboveNm). Off = every " +
-            "track with a position is drawn where it really is.");
-        PrecisionMarginNm = config.Bind("Visibility", "PrecisionMarginNm", 0.25f,
-            "Fair mode: a track whose error ellipse (the game's, as on the map) is smaller than this (nm; or 1.5 hull lengths for big ships) " +
-            "counts as precise and is drawn where it really is. Larger: drawn at the game's estimate with the ellipse outline, moving when the map does.");
-        FreezeAboveNm = config.Bind("Visibility", "FreezeAboveNm", 4f,
-            "Fair mode: a track whose error ellipse is larger than this (nm) is held where it was last drawn, dimmed, with no ellipse.");
+            "Fair and Strict: game seconds a lost (faded) track takes to fade out at its last known position.");
 
         HorizonLimit = config.Bind("Visibility", "HorizonLimit", true,
             "With Mode = Cheat (General tab; listed only then): off = contacts beyond the camera's horizon are drawn too. " +
@@ -539,10 +529,8 @@ internal static class Plugin
         DrawDistanceNm = config.Bind("Visibility", "DrawDistanceNm", 0f,
             "Sensor view: draw contacts, weapons, rounds, explosions and end markers only up to this distance from the camera (nm), in " +
             "both modes; the selected unit is always drawn. 0 = no limit.");
-        MinimumVolume = config.Bind("Sound", "MinimumVolume", 20f,
-            "The unit the camera follows is never quieter than this (percent), however far you zoom out (with or without the sensor view). 0 = as in the game.");
-        FixedVolume = config.Bind("Sound", "FixedVolume", 0f,
-            "The unit the camera follows is always this loud (percent), near or far; MinimumVolume then has no effect. 0 = off.");
+        KeepMinimumVolume = config.Bind("Sound", "KeepMinimumVolume", true, "The unit the camera follows never gets quieter than MinimumVolume, however far you zoom out. false = as in the game.");
+        MinimumVolume = config.Bind("Sound", "MinimumVolume", 20f, "How loud the unit the camera follows stays when you zoom out, in percent of its loudest (with or without the sensor view).");
         OldSound(config);
         ShowBeams = config.Bind("Display", "SensorBeams", true, "NO LONGER READ - replaced by the per-type settings in [Ship] / [Air] / [AntiSurface] / [AntiAir] / [Etc] (options menu); it only seeded them once. Was: Beams from radars, illuminators, jammers and sonars to what they track, datalink and lock lines, seeker cones, towed cables.");
         ShowRadial = config.Bind("Display", "RadialSpeed", true, "Relative speed in the label, to the weapon you follow (else the selected unit), in kts: plain = closing, minus = opening.");
@@ -733,7 +721,7 @@ internal static class Plugin
         ReceiveConeOpacity = config.Bind("Display", "ReceiveConeOpacity", 0.30f,
             "Opacity of receive cones where they leave the target: seekers that home on an illuminated target (semi-active radar, " +
             "semi-active laser) draw their cone from the target into the seeker head, as wide as the weapon.");
-        MunitionConeWidth = config.Bind("Display", "MunitionConeEndWidth", 0.3f,
+        MunitionConeWidth = config.Bind("Display", "MunitionConeEndWidth", 0.1f,
             "Sensor cones are drawn as frustums: at a weapon's end the frustum is this fraction of the weapon's width across (0.3 = 30 % of the missile's width); " +
             "at a ship's sensor it is as wide as the sensor itself; at an aircraft it starts from a point; at the target it runs on until " +
             "the whole target is inside. Seeker cones are hidden while the target is outside the seeker's widest field of view.");
@@ -762,18 +750,6 @@ internal static class Plugin
         SoftBeams = config.Bind("Display", "SoftBeams", true,
             "Every beam and cone (radar, CIWS, command and laser beams, seeker tracking, search and receive cones, addon cones) gets a soft " +
             "glow halo round it (brightest at the shape, fading out), like a flashlight. The shape itself is drawn as before.");
-        TopViewEnabled = config.Bind("TopView", "Enabled", false, "The old top view window (Alt + the toggle key). Off since 2026-12-22: the addon Sensor View - Map took its place.");
-        TopViewWindow = config.Bind("TopView", "Window", false,
-            "A window with Sensor View seen from straight above, north up, over the unit the camera follows (Alt + the toggle key). Works " +
-            "with the view on or off.");
-        TopViewMinimap = config.Bind("TopView", "Minimap", false, "Show the top view as a compact minimap. Switch with the Mini and Expand buttons.");
-        TopViewCorner = config.Bind("TopView", "MinimapCorner", ScreenCorner.TopRight, "Screen corner for the minimap. Open the top view and use Mini to dock it there.");
-        TopViewRangeNm = config.Bind("TopView", "RangeNm", 20f, "How far the top view shows, across (nm; mouse wheel over it, - / +).");
-        TopViewSize = config.Bind("TopView", "Size", 420f, "The top view's picture size (px, square, 240 to 1400).");
-        TopViewEveryFrames = config.Bind("TopView", "EveryFrames", 2f, "The top view is drawn every this many frames (1 = every frame; it costs " +
-            "about as much as the view itself each time it is drawn).");
-        TopViewX = config.Bind("TopView", "X", 40f, "Where the top view window is (px from the left).");
-        TopViewY = config.Bind("TopView", "Y", 120f, "Where the top view window is (px from the top).");
         FillLayerCap = config.Bind("Display", "FillLayerCap", 4f,
             "Overlapping beams and cones: at most this many filled layers on one spot, so where many overlap the area gets darker but never " +
             "solid (one cone already shows its front and back wall: 2-3 layers). Nearly coincident cones share their glow. 0: no cap or shared glow. 1 to 7.");
@@ -790,18 +766,13 @@ internal static class Plugin
         PerfLog = config.Bind("Debug", "PerfLog", false,   // was true: a line every 10 s for every player (bug list 2026-11-12 #33)
             "Every 10 real seconds in a mission, one \"Perf\" line in LogOutput.log: fps and frame time, Sensor View's own draw and collect time " +
             "(average and worst), and what it drew (contacts, cones, triangles, shells, models, text).");
-        IowaSurprise = config.Bind("Debug", "IowaSurprise", false,
-            "Gameplay, not display: when a mission loads, each base Iowa on the player's or the enemy's side has a 10 % chance to be the supercharged test Iowa " +
-            "(sv_bb_iowa_super; needs the SensorViewTests data folder ticked). Saved games are not changed. " +
-            "While on, every Iowa also gets: 133-round bursts from the stock Iowa's 5 inch mounts, guns that keep their real fire rate at low fps / high time compression, " +
-            "and radio-command guided 5 inch shells (IowaGuns.cs). Off = none of that code is installed.");
         ExtensionDebug = config.Bind("Debug", "ExtensionDebug", false,
             "Debug for addons (to-do 80): every extension's world and screen drawing (and the label lines it changed) in its own colour, " +
             "its name and draw time at the first thing it drew, and a top-left panel listing every extension with its time and what it drew.");
         ObliqueCones = config.Bind("Display", "ObliqueSeekerCones", true,
             "A munition's seeker cone is cut flat at the seeker end by a plane square to the weapon's own heading (an obliquely cut cone: " +
             "the cut is an ellipse when the cone points away from the heading). Off: the cut is square to the cone's own axis.");
-        SeekerFovFill = config.Bind("Display", "SeekerFovFill", 1f,
+        SeekerFovFill = config.Bind("Display", "SeekerFovFill", 0.3f,
             "Close in, a seeker frustum narrows onto the aim point once the target would fill more than this share of the seeker's " +
             "field of view (0.5 = half of it, 1 = all of it); from there its angle stays at that share, so it narrows steadily with range.");
         ConeOpacity = config.Bind("Display", "SeekerConeOpacity", 0.12f, "Opacity of the solid seeker cones: active seekers (as wide as the target), true passive seekers (as wide as their field of view), search cones at half (nose end; the far end is about half again).");
@@ -822,8 +793,8 @@ internal static class Plugin
             "Light the models with the game's own lighting instead of Sensor View's shading: the game's Standard shader in the side colour, " +
             "lit by the game's sun and sky as its 3D view is (darker at dusk and night, fog as the game has it). Nothing added. The Shade* " +
             "light settings do not apply then.");
-        ShadeGameSmoothness = config.Bind("Models", "ShadeGameSmoothness", 0.2f, "Game lighting: surface smoothness (0 = matte, 1 = glossy).");
-        ShadeGameMetallic = config.Bind("Models", "ShadeGameMetallic", 0.3f,
+        ShadeGameSmoothness = config.Bind("Models", "ShadeGameSmoothness", 0.9f, "Game lighting: surface smoothness (0 = matte, 1 = glossy).");
+        ShadeGameMetallic = config.Bind("Models", "ShadeGameMetallic", 0.2f,
             "Game lighting: how metallic the surfaces are (0 = paint / plastic, 1 = bare metal reflecting the game's sky).");
         ShadeGameShadows = config.Bind("Models", "ShadeGameShadows", true,
             "Game lighting: the models cast and receive the game's sun shadows (superstructure shading the deck). Only solid models " +
@@ -854,21 +825,21 @@ internal static class Plugin
             "Leave out large, flat terrain decals at the base of land sites so the terrain shows through.");
         AircraftSolid = config.Bind("Models", "AircraftSolid", true,
             "Aircraft and helicopters drawn solid whatever the model opacity; only their glass (canopy, windshield) stays see-through.");
-        ShadeLightAngle = config.Bind("Models", "ShadeLightAngle", -45f, "Where the light comes from, degrees clockwise from north (-45 = north-west); with ShadeLightFixed off round the camera's view (0 = from behind the camera).");
-        ShadeLightHeight = config.Bind("Models", "ShadeLightHeight", 45f, "How high the light stands, degrees above the horizon.");
+        ShadeLightAngle = config.Bind("Models", "ShadeLightAngle", -135f, "Where the light comes from, degrees clockwise from north (-45 = north-west); with ShadeLightFixed off round the camera's view (0 = from behind the camera).");
+        ShadeLightHeight = config.Bind("Models", "ShadeLightHeight", 20f, "How high the light stands, degrees above the horizon.");
         ShadeLightFixed = config.Bind("Models", "ShadeLightFixed", true, "The light stands still in the world like a sun (ShadeLightAngle = degrees from north, clockwise; height above the horizon). Off: it goes round with the camera.");
-        ShadeOutline = config.Bind("Models", "ShadeOutline", true, "A thin bright line round the model's silhouette.");
+        ShadeOutline = config.Bind("Models", "ShadeOutline", false, "A thin bright line round the model's silhouette.");
         ShadeOutlineWidth = config.Bind("Models", "ShadeOutlineWidth", 1.1f, "How thick that line is, in pixels.");
         ShadeOpacity = config.Bind("Models", "ShadeOpacity", 1f, "Opacity of models in the CPU style (1 = solid); the other styles have ModelOpacity.");
-        ShadeBounce = config.Bind("Models", "ShadeBounce", 0.5f, "Light thrown back from below onto the shaded side, so it keeps its shape (0 = none).");
+        ShadeBounce = config.Bind("Models", "ShadeBounce", 0.3f, "Light thrown back from below onto the shaded side, so it keeps its shape (0 = none).");
         ShadeSoftness = config.Bind("Models", "ShadeSoftness", 0.08f, "0 = a hard edge between lit and dark sides, 1 = a soft wrap-around fade.");
-        ShadeDark = config.Bind("Models", "ShadeDark", 0.36f, "Brightness of the side facing away from the light (0 = black).");
+        ShadeDark = config.Bind("Models", "ShadeDark", 0.14f, "Brightness of the side facing away from the light (0 = black).");
         ShadeGlow = config.Bind("Models", "ShadeGlow", 0f, "Surface glow: the model gives off its own light in its colour, strongest where lit.");
-        ShadeGlowWhite = config.Bind("Models", "ShadeGlowWhite", 0.3f, "How far the lit parts run toward white.");
+        ShadeGlowWhite = config.Bind("Models", "ShadeGlowWhite", 0.1f, "How far the lit parts run toward white.");
         ShadeSheen = config.Bind("Models", "ShadeSheen", 0f, "Sheen (0 = matte).");
         ShadeSheenSize = config.Bind("Models", "ShadeSheenSize", 0f, "Sheen size: 0 = a tight glint, 1 = broad satin.");
-        ShadeRim = config.Bind("Models", "ShadeRim", 0f, "Rim light on the model's outline.");
-        ShadeRimWidth = config.Bind("Models", "ShadeRimWidth", 0.35f, "Rim width: 0 = a thin edge, 1 = wide.");
+        ShadeRim = config.Bind("Models", "ShadeRim", 1f, "Rim light on the model's outline.");
+        ShadeRimWidth = config.Bind("Models", "ShadeRimWidth", 0.45f, "Rim width: 0 = a thin edge, 1 = wide.");
         ShadeContrast = config.Bind("Models", "ShadeContrast", 1.05f, "Contrast of the shaded colour.");
         ShadeSaturation = config.Bind("Models", "ShadeSaturation", 1.05f, "Colour strength (0 = grey, 1 = the side colour as is).");
         ModelFrontOnly = config.Bind("Models", "FrontSurfaceOnly", true, "NO LONGER READ - replaced by the per-type settings in [Ship] / [Air] / [AntiSurface] / [AntiAir] / [Etc] (options menu); it only seeded them once. Was: Draw only each model's nearest surface (still see-through), so decks and parts inside the hull no longer pile up into a bright blob. false = every surface adds up, as before.");
@@ -877,97 +848,17 @@ internal static class Plugin
         GlowBloom = config.Bind("Models", "GlowBloom", true,
             "Leave the game's bloom effect running in the sensor view so bright models glow. If the picture looks washed out, set false.");
         BindPerType(config);
-        try
-        {
-            var harmony = new HarmonyLib.Harmony(Entry.Guid);
-            harmony.CreateClassProcessor(typeof(ForceVisible)).Patch();
-        }
-        catch (Exception e)
-        {
-            Log.LogError("ForceVisible patch failed, hidden units stay without a model: " + e); Reflect.PatchFailed("ForceVisible patch failed, hidden units stay without a model");
-        }
-        try
-        {
-            var harmony = new HarmonyLib.Harmony(Entry.Guid + ".iowa");
-            harmony.CreateClassProcessor(typeof(IowaSurprise)).Patch();
-        }
-        catch (Exception e)
-        {
-            Log.LogError("Iowa surprise patch failed (no effect on anything else): " + e);
-        }
-        IowaGuns.Apply();   // IOWA-GUNS (removable, see IowaGuns.cs): Iowa burst / frame cap / guided 5 in, only while IowaSurprise is on
-        try
-        {
-            var harmony = new HarmonyLib.Harmony(Entry.Guid + ".blast");
-            harmony.CreateClassProcessor(typeof(BlastPatch)).Patch();
-        }
-        catch (Exception e)
-        {
-            Log.LogError("BlastPatch failed, no explosion spheres: " + e); Reflect.PatchFailed("BlastPatch failed, no explosion spheres");
-        }
-        try
-        {
-            var harmony = new HarmonyLib.Harmony(Entry.Guid + ".airburst");
-            harmony.CreateClassProcessor(typeof(AirburstPatch)).Patch();
-        }
-        catch (Exception e)
-        {
-            Log.LogError("AirburstPatch failed, shells that burst in the air draw no sphere: " + e); Reflect.PatchFailed("AirburstPatch failed, shells that burst in the air draw no sphere");
-        }
-        try
-        {
-            var harmony = new HarmonyLib.Harmony(Entry.Guid + ".ciwseffects");
-            harmony.CreateClassProcessor(typeof(CiwsUpdatePatch)).Patch();
-            harmony.CreateClassProcessor(typeof(CiwsEffectPatch)).Patch();
-        }
-        catch (Exception e)
-        {
-            Log.LogError("CIWS effect patches failed, CIWS / gun round puffs are not drawn: " + e); Reflect.PatchFailed("CIWS effect patches failed, CIWS / gun round puffs are not drawn");
-        }
-        try
-        {
-            var harmony = new HarmonyLib.Harmony(Entry.Guid + ".endpos");
-            harmony.CreateClassProcessor(typeof(DestructionPatch)).Patch();
-            harmony.CreateClassProcessor(typeof(DestroyedFlagPatch)).Patch();
-        }
-        catch (Exception e)
-        {
-            Log.LogError("End position patches failed, weapon end markers use the last collected position: " + e); Reflect.PatchFailed("End position patches failed, weapon end markers use the last collected position");
-        }
-        try
-        {
-            // why weapons end (Ends.cs): kills of weapons and their killer, units hit, decoyed / jammed, the game's destruction reasons
-            var harmony = new HarmonyLib.Harmony(Entry.Guid + ".ends");
-            harmony.CreateClassProcessor(typeof(KillPatch)).Patch();
-            harmony.CreateClassProcessor(typeof(ShellHitPatch)).Patch();
-            harmony.CreateClassProcessor(typeof(CiwsKillPatch)).Patch();
-            harmony.CreateClassProcessor(typeof(HitUnitPatch)).Patch();
-            harmony.CreateClassProcessor(typeof(DecoyedPatch)).Patch();
-            harmony.CreateClassProcessor(typeof(JammedPatch)).Patch();
-            harmony.CreateClassProcessor(typeof(DestructionLogPatch)).Patch();
-        }
-        catch (Exception e)
-        {
-            Log.LogError("End-reason patches failed, weapon end markers fall back to guesses: " + e); Reflect.PatchFailed("End-reason patches failed, weapon end markers fall back to guesses");
-        }
-        try
-        {
-            var harmony = new HarmonyLib.Harmony(Entry.Guid + ".hoj");
-            harmony.CreateClassProcessor(typeof(JamEchoPatch)).Patch();
-        }
-        catch (Exception e)
-        {
-            Log.LogError("Home-on-jam patch failed, missiles homing on jammers are drawn as their main seeker: " + e); Reflect.PatchFailed("Home-on-jam patch failed, missiles homing on jammers are drawn as their main seeker");
-        }
-        try
-        {
-            var harmony = new HarmonyLib.Harmony(Entry.Guid + ".mouse");
-            harmony.CreateClassProcessor(typeof(MouseStatePatch)).Patch();
-        }
-        catch (Exception e)
-        {
-            Log.LogError("Mouse state patch failed, a click on the Sensor View menu may also reach the 3D world: " + e); Reflect.PatchFailed("Mouse state patch failed, a click on the Sensor View menu may also reach the 3D world");
-        }
+        // each patch on its own: one that a game update breaks does not keep the ones after it from being applied (2026-12-24)
+        Patches("", "Units the game hides stay without a model", typeof(ForceVisible));
+        Patches(".blast", "No explosion spheres", typeof(BlastPatch));
+        Patches(".airburst", "Shells that burst in the air draw no sphere", typeof(AirburstPatch));
+        Patches(".ciwseffects", "CIWS / gun round puffs are not drawn", typeof(CiwsUpdatePatch), typeof(CiwsEffectPatch));
+        Patches(".endpos", "Weapon end markers use the last collected position", typeof(DestructionPatch), typeof(DestroyedFlagPatch));
+        // why weapons end (Ends.cs): kills of weapons and their killer, units hit, decoyed / jammed, the game's destruction reasons
+        Patches(".ends", "Weapon end markers know less about why it ended", typeof(KillPatch), typeof(ShellHitPatch), typeof(CiwsKillPatch), typeof(HitUnitPatch), typeof(DecoyedPatch),
+            typeof(JammedPatch), typeof(DestructionLogPatch));
+        Patches(".hoj", "Missiles homing on jammers are drawn as their main seeker", typeof(JamEchoPatch));
+        Patches(".mouse", "A click on the Sensor View menu may also reach the 3D world", typeof(MouseStatePatch));
         try
         {
             // to-do 87: the game's interface (Noesis) takes no mouse event while the pointer is on the menu (NoesisMousePatch)
@@ -976,7 +867,7 @@ internal static class Plugin
             System.Reflection.MethodBase pe = nv == null ? null
                 : HarmonyLib.AccessTools.Method(nv, "ProcessEvent", new[] { typeof(UnityEngine.Event), typeof(bool), typeof(bool) });
             if (pe == null) Reflect.PatchFailed("Menu clicks while the game's interface is under the menu: NoesisView.ProcessEvent not found");
-            else new HarmonyLib.Harmony(Entry.Guid + ".noesis").Patch(pe, prefix: new HarmonyLib.HarmonyMethod(typeof(NoesisMousePatch), "Prefix"));
+            else { Reflect.Fits(typeof(NoesisMousePatch)); new HarmonyLib.Harmony(Entry.Guid + ".noesis").Patch(pe, prefix: new HarmonyLib.HarmonyMethod(typeof(NoesisMousePatch), "Prefix")); }
         }
         catch (Exception e)
         {
@@ -984,7 +875,22 @@ internal static class Plugin
         }
         Runner.Ensure();
         QA.Init();
-        Log.LogInfo($"Sensor View {Version} loaded. Config: {Cfg?.ConfigFilePath}");
+        Log.LogInfo($"Sensor View {Version} loaded. Config: {Cfg?.ConfigFilePath}{ErrorLog.Versions()}");
+    }
+
+    /// <summary>Applies a group of patches, each one for itself. without: what is missing when one fails (log and Problems card).</summary>
+    private static void Patches(string id, string without, params Type[] patches)
+    {
+        var harmony = new HarmonyLib.Harmony(Entry.Guid + id);
+        foreach (Type t in patches)
+        {
+            try { Reflect.Fits(t); harmony.CreateClassProcessor(t).Patch(); }
+            catch (Exception e)
+            {
+                Log.LogError($"{t.Name} failed. {without}: {e}{ErrorLog.Explain(e)}{ErrorLog.Versions()}");
+                Reflect.PatchFailed($"{without} ({t.Name})");
+            }
+        }
     }
 
     /// <summary>Enabled in the config and ticked in the Mods menu.</summary>
@@ -1015,15 +921,17 @@ internal static class Plugin
         return _menuValue = true;
     }
 
-    private static readonly System.Collections.Generic.HashSet<string> _logged = new System.Collections.Generic.HashSet<string>();
+    /// <summary>An error, in the log (ErrorLog: in full once, then counted) and in the Problems card.</summary>
     internal static void LogOnce(string key, Exception e)
     {
-        if (_logged.Add(key))
+        if (ErrorLog.Tell(Log, key, e))
         {
-            Log.LogError($"[{key}] {e}");
             if (Errors.Count >= 200) Errors.RemoveAt(0);
             Errors.Add(key + ": " + e);
         }
         QA.Error(key, e);
     }
+
+    /// <summary>Something that failed where the code goes on with a stand-in: a warning in the log, nothing in the Problems card.</summary>
+    internal static void NoteOnce(string key, Exception e) => ErrorLog.Tell(Log, key, e, BepInEx.Logging.LogLevel.Warning);
 }

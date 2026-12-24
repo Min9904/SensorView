@@ -309,7 +309,7 @@ internal static partial class Scene
         }
         if (_fireArrays == null) return false;
         Compartments comp;
-        try { comp = o.Compartments; } catch { return false; }
+        try { comp = o.Compartments; } catch (System.Exception e) { Plugin.NoteOnce("fires-compartments", e); return false; }
         if (comp == null) return false;
         foreach (var f in _fireArrays)
         {

@@ -11,9 +11,9 @@ internal sealed class SalvoGroups
 {
     internal static readonly SalvoGroups Main = new SalvoGroups();   // (a camera view has its own: SensorViewCameraView.Salvos)
 
-    private const float SplitScale = 1.25f, CloseJoinScale = 1.12f;
-    private const float JoinCourse = 0.990268f, SplitCourse = 0.978148f;   // cosines of 8 and 12 degrees
-    private const float CloseUnits = 0.08f * Runner.UnitsPerNm;
+    internal static float SplitScale = 1.25f, CloseJoinScale = 1.12f;
+    internal static float JoinCourse = 0.990268f, SplitCourse = 0.978148f;   // cosines of 8 and 12 degrees
+    internal static float CloseUnits = 0.08f * Runner.UnitsPerNm;
 
     internal struct Plot
     {
@@ -39,7 +39,7 @@ internal sealed class SalvoGroups
     private readonly Dictionary<(int x, int y, string name, RelationsState rel, bool own, Taskforce side, string ammo), int> _heads
         = new Dictionary<(int, int, string, RelationsState, bool, Taskforce, string), int>();
     private Camera _camera;
-    private Plugin.VisibilityMode _mode;
+    private int _rules;
     private float _radius;
 
     internal IReadOnlyList<Plot> Plots => _picture.Plots;
@@ -76,7 +76,6 @@ internal sealed class SalvoGroups
         return false;
     }
 
-    internal bool IsMember(ObjectBase obj) => TryGet(obj, out Plot p) && p.Count == 0;
 
     /// <summary>Where the label of a group goes (pixels, from the bottom left): at the right of all of them, level with their middle.</summary>
     internal Vector3 LabelPlace(in Plot leader)
@@ -95,7 +94,7 @@ internal sealed class SalvoGroups
         return n == 0 ? leader.Screen : new Vector3(right, sum / n, leader.Screen.z);
     }
 
-    internal bool Matches(Camera cam) => _camera == cam && _mode == Plugin.Visibility.Value;
+    internal bool Matches(Camera cam) => _camera == cam && _rules == ViewRules.Stamp;
 
     internal void PlaceLabel(ObjectBase obj)
     {
@@ -114,14 +113,14 @@ internal sealed class SalvoGroups
             return;
         }
         float radius = Plugin.SalvoRadiusPixels.Value;
-        if (_camera != cam || _mode != Plugin.Visibility.Value || _radius != radius) Clear();
+        if (_camera != cam || _rules != ViewRules.Stamp || _radius != radius) Clear();
         _camera = cam;
-        _mode = Plugin.Visibility.Value;
+        _rules = ViewRules.Stamp;
         _radius = radius;
         (_picture, _previous) = (_previous, _picture);
         _picture.Clear();
         _heads.Clear();
-        bool all = _mode == Plugin.VisibilityMode.Everything;
+        bool all = Plugin.AllUnits;
         Rect viewport = cam.pixelRect;
         float near = cam.nearClipPlane, far = cam.farClipPlane;
         for (int i = 0; i < contacts.Count; i++)

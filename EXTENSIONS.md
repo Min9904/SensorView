@@ -311,8 +311,16 @@ Link      = none
 Cone      = rect 1 0.4
 ```
 
-`SensorViewSettings.Preview(title, text, sizeNm, draw)` described a picture for the last declared row (the menu's "?" pictures are gone since 2026-12-22: the call is harmless and shows nothing): a live picture on a sea grid around
-(0, 0, 0), with `Count` 0, `Camera` null and no dashed lines. The preview page shows all the module's rows and a Reset view button.
+`SensorViewSettings.Preview(title, text, sizeNm, draw)` does nothing any more (the menu has no "?" pictures since 2026-12-22); it is kept so older addons load.
+
+**API 14 (2026-12-24)**: `SensorViewCameraView.TextSize` (label text and symbols in pixels, 0 = 13) and `GroupWeaponsWithinPixels` (60); `SensorViewApi.LogError(log, key, exception)` writes an error the way Sensor View does (in full once, then counted, with versions and what the game has instead of a missing member); `MembersLike(type, name)` gives that last part alone.
+
+Also API 14, questions a module can answer about another mod's weapons (null = not mine): `FlyingDecoy(weapon)` (a countermeasure that flies: symbol, model, trail), `LaserRounds(ammo)` (its gun rounds are a beam), `SpentCarrier(weapon)` (empty after giving off its warheads: no end mark), `LaunchControl(ammo)` -> `SensorViewLaunch` (how it leaves the launcher; the map's preview flies it). `SensorViewApi.LaunchOf(ammo)` reads the answer.
+
+**API 16 (2026-12-24)**: `SensorViewGround.Over`, called right after the ground is drawn, with its depth still there: for lines and areas on the ground, under grid, symbols and models.
+
+**API 15 (2026-12-24)**, for settings in the menu's Mods tab: `Card` (which of the two columns / cards a row is in), `Behind` (a row behind another one's gear), `Follow` (a setting that follows one of Sensor View's, with a button to go its own way; `Following`, `Own`, `Live` on the setting), `Buttons`, `Text`, `Texts` (option names), `Unit`, `Old` (former key names); `SensorViewApi.ValueOf` reads a Sensor View setting. Add-ons built for older versions load unchanged. Example: `SupportingMods/Map/src/Rows.cs`.
+
 New canvas calls: `Line(a, b, colorA, colorB)`, `Triangle(a, b, c, color)` and a colour per corner, `HorizonFade(p)` (1 near,
 0 at the horizon), `PixelSize(at)` and `SymbolPixels`.
 

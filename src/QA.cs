@@ -883,8 +883,8 @@ internal sealed class QA : MonoBehaviour
         sb.Append($", contacts {Runner.ContactCount} (weapons {Runner.WeaponContactCount})");
         sb.Append($", cones {Scene.ConeCount}, routes {Scene.RouteCount}, notes {Scene.Notes.Count}, fans {Runner.Fans.Count}");
         sb.Append($", wakes {Runner.Wakes.Count(kv => kv.Value.Count > 0)}, markers {Runner.Markers.Count}, blasts {Explosions.Count}");
-        sb.Append($", ellipses drawn {Scene.EllipseCount}/{Scene.EllipseSeen}, map true {Runner.PlaceMapTrue} estimated {Runner.PlaceMapEstimated} lost {Runner.PlaceMapLost}");
-        sb.Append($", placed precise {Runner.PlacePrecise} ellipse {Runner.PlaceEllipse} frozen {Runner.PlaceFrozen} [{string.Join("; ", Runner.PlaceLog)}]");
+        sb.Append($", map true {Runner.PlaceMapTrue} estimated {Runner.PlaceMapEstimated} lost {Runner.PlaceMapLost}");
+        sb.Append($", placed [{string.Join("; ", Runner.PlaceLog)}]");
         sb.Append($", models {Models.Drawn.Count}, text items {TextGL.LastItems}, font {TextGL.FontName}");
         sb.Append($", draw {Runner.DrawMsAverage:F2} ms, frame {Time.smoothDeltaTime * 1000f:F1} ms, errors {_errors}, terrain reload frames {Runner.TerrainReloadFrames}");
         sb.Append(WeaponsInFlight());

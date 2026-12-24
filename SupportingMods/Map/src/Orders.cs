@@ -178,7 +178,7 @@ internal static class Orders
     internal static bool AreaDrawn;
     /// <summary>And the weapon's way: the game's flat line to the target is not needed.</summary>
     internal static bool WayDrawn;
-    private static readonly string[] _areaLines = { "BearingSeekerArc", "BearingSeekerSides", "BearingPortRail", "BearingStarboardRail", "BearingSeekerEndArc", "BearingCenterLine" };
+    internal static readonly string[] _areaLines = { "BearingSeekerArc", "BearingSeekerSides", "BearingPortRail", "BearingStarboardRail", "BearingSeekerEndArc", "BearingCenterLine" };
 
     private static float _workedAt = -1f;
     private static object _workedFor;
@@ -194,11 +194,24 @@ internal static class Orders
         ObjectBase on = Get<ObjectBase>(s, "_previewTarget");
         GeoPosition place = Get<GeoPosition>(s, "_bearingPreviewMousePosition");
         bool same = ReferenceEquals(s, _workedFor) && ReferenceEquals(on, _workedOn) && (on != null || place._latitude == _workedAtPlace._latitude && place._longitude == _workedAtPlace._longitude);
-        if (same && Time.unscaledTime - _workedAt < 0.125f) { AreaDrawn = WayDrawn = false; return _worked ? _attack : null; }
+        // (a long way takes longer to work out: then less often, also while the mouse moves)
+        if (Time.unscaledTime - _workedAt < (same ? Mathf.Max(0.125f, _took * 10f) : ReferenceEquals(s, _workedFor) ? _took * 4f : 0f)) { AreaDrawn = WayDrawn = false; return _worked ? _attack : null; }
         _workedAt = Time.unscaledTime; _workedFor = s; _workedOn = on; _workedAtPlace = place;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         Attack a = Work(pic);
+        _took = Mathf.Min((float)sw.Elapsed.TotalSeconds, 0.1f);
         _worked = a != null;
         return a;
+    }
+
+    private static float _took;   // seconds the last one was worked on
+
+    /// <summary>For tests: milliseconds one calculation takes.</summary>
+    internal static double TimeOne(Picture pic)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 5; i++) Work(pic);
+        return sw.Elapsed.TotalMilliseconds / 5;
     }
 
     private static Attack Work(Picture pic)
@@ -478,7 +491,7 @@ internal static class Orders
     {
         Attack a = Aimed(pic);
         if (a == null) return $"no attack ({Game.State?.GetType().Name})";
-        string s = $"good {a.Good} game line {a.Shown} from {a.From.y / Foot:0} ft, {a.Way.Count} points, {Flat(a.From, a.To) / Game.UnitsPerNm:0.0} nm, ends {a.To.y / Foot:0} ft, seeker at {a.Seeker / Foot:0} ft, cone {(a.Cone ? $"{a.Reach / Game.UnitsPerNm:0.0} nm, {Mathf.Atan(a.HalfWide) * 2f * Mathf.Rad2Deg:0.0} x {Mathf.Atan(a.HalfHigh) * 2f * Mathf.Rad2Deg:0.0} deg, down {-Mathf.Asin(a.Axis.y) * Mathf.Rad2Deg:0.0} deg" : "none")}, {a.Area.Count} area lines, max {a.Max / PerUnit / Game.UnitsPerNm:0.0} nm, heights";
+        string s = $"good {a.Good} game line {a.Shown} from {a.From.y / Foot:0} ft, {a.Way.Count} points in {Flight.Steps} steps, {Flat(a.From, a.To) / Game.UnitsPerNm:0.0} nm, ends {a.To.y / Foot:0} ft, seeker at {a.Seeker / Foot:0} ft, cone {(a.Cone ? $"{a.Reach / Game.UnitsPerNm:0.0} nm, {Mathf.Atan(a.HalfWide) * 2f * Mathf.Rad2Deg:0.0} x {Mathf.Atan(a.HalfHigh) * 2f * Mathf.Rad2Deg:0.0} deg, down {-Mathf.Asin(a.Axis.y) * Mathf.Rad2Deg:0.0} deg" : "none")}, {a.Area.Count} area lines, max {a.Max / PerUnit / Game.UnitsPerNm:0.0} nm, heights";
         for (int i = 0; i < a.Way.Count; i += Mathf.Max(1, a.Way.Count / 10)) s += $" {a.Way[i].y / Foot:0}";
         return s;
     }

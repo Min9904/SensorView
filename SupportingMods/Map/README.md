@@ -6,10 +6,10 @@ A Sensor View addon: the tactical map in Sensor View's look, on its camera views
   menu, its keys. Swapped is only the look: its globe picture (RenderedLayer) for ours under it; its unit symbols invisible (still clickable); its texts on units and waypoints left out
   (MapLabelRegistry.ContentFilter), zone names stay; its flat weapon and jamming lines left out of this map (MapSourceSet.Filter); the rest of its lines in the game's own night colours. Middle or
   Alt + left drag turns it (the control's Heading) and tilts it (in the control's own position maths, Patches.cs: texts stay upright); Shift + middle drag moves it.
-  Tilt goes from 90 (straight down) through level to -90 (straight up from below); Ctrl + middle (or Ctrl + Alt + left) drag takes the pivot off the sea, -36,000 to 100,000 ft: for the control a shift down the
-  window (Skin.ShiftFor, applied in TiltPatch). Dragging near level moves the pivot up and down instead of over miles of sea (Skin.Drag, DragPatch). What hangs on a unit's symbol,
+  Tilt goes from 90 (straight down) through level to -5 (Skin.Lowest); under the sea the centre dot and its ring are blue (Picture.Under); Ctrl + left (or middle) drag takes the pivot off the sea, -36,000 to 100,000 ft: for the control a shift down the
+  window (Skin.ShiftFor, applied in TiltPatch). Without Ctrl a drag never changes the height (Skin.Drag, DragPatch). What hangs on a unit's symbol,
   waypoint handles and the attack's texts are lifted to their height (Raise).
-- **Windows.cs**: which maps there are. The game's own (while "Sensor View map in the tactical display" is on) and up to four of ours: another `SceneMapViewModel` in `WindowHost.Windows`, which the game's page
+- **Windows.cs**: which maps there are. The game's own (while "Sensor View map in the tactical display" is on) and any number of ours: another `SceneMapViewModel` in `WindowHost.Windows`, which the game's page
   turns into frame, tool bar and menu, as for its second screen. We update, close and dispose of them (MainGameViewModel.OnLateUpdate / OnStart / OnDestroy) and keep one selection for all.
 - **WindowMenu.cs**: the entries in the menu (three lines) of every map window, and the buttons diamond (Sensor View's sign), 3D and follow on its tool bar.
 - **Rows.cs**: all settings, declared once, shown in three places: Sensor View's options menu (Mods, Map), the window menus, the page behind "Settings" in the game's Mods screen (ModSettings.cs).
@@ -19,6 +19,9 @@ A Sensor View addon: the tactical map in Sensor View's look, on its camera views
 - **Marks.cs**: radar warning and jamming as solids (the game's flat signs are hidden), raised ellipses, height lines, courses, the attack, hover brackets, the centre dot.
 - **Patches.cs**: what is hooked into the game's map code; each asks which map it is for. Also: the game's windows share one animation for full screen, only the right one may stretch.
 - **Picker.cs**: what a click means (nearest symbol, label, the next one on a second click).
+- **HighGround.cs**: the terrain warning: hatching over land too high for the selected aircraft, or sea bed too high for the selected submarine; strips worked out on another thread from Land.Source, drawn by SensorViewGround.Over.
+- **Unseen.cs**: Cheat only: attack orders on units your side has not found (a map entry made for the moment, then EngageTask._ignoreIfUndetected and AI.IsProcessed), and orders without regard to sensor range (postfixes on
+  the game's range checks, for ordered pairs of shooter and target only), in flight too (Missile.CheckRadioConnection).
 - **Orders.cs**: waypoints at the height they send the unit to, the course the game has worked out (UserRootNode.SimulatedRoute) with heights, and the attack being aimed (the game's AttackingState, read by reflection; missiles are flown
   by Flight.cs), worked out eight times a second. Drawn by Marks.cs.
 - **Flight.cs**: a missile flown before it is fired: stages from Missile.CreateWaypointConfigs, steering point from Waypoint.UpdateAndGetActiveWaypoint, loft height, thrust,

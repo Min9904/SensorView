@@ -140,7 +140,7 @@ internal sealed class GuidanceRules : SensorViewModule
         if (r.When != null)
         {
             try { if (!Rules.Holds(r.When, w)) return false; }
-            catch { return false; }
+            catch (Exception e) { Plugin.NoteOnce("guidance-when", e); return false; }
         }
         return true;
     }

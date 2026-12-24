@@ -24,8 +24,7 @@ internal static partial class Scene
     /// <summary>Short texts at world points, drawn with the other labels by TextGL.</summary>
     internal static readonly List<(Vector3 pos, string text, Color col)> Notes = new List<(Vector3, string, Color)>();
 
-    private const float KnotsToUnits = 0.0076554087f;       // 1 kt in Unity units per second (the game's own constant)
-    private const float TorpedoEnableRange = 13.779748f;    // 0.5 nm: BearingLaunchPrediction.ShouldEnterTorpedoSearch
+    private const float KnotsToUnits = GameNumbers.KnotsToUnits;
 
     private static AccessTools.FieldRef<RBU, float> _rbuDetonationDepth;
     private static bool _rbuBound;
@@ -118,24 +117,6 @@ internal static partial class Scene
         return Mathf.Sqrt(dx * dx + dz * dz);
     }
 
-    private static Color SeekerColorFor(AmmunitionParameters.GuidanceType g)
-    {
-        switch (g)
-        {
-            case AmmunitionParameters.GuidanceType.ActiveRadarHoming:
-            case AmmunitionParameters.GuidanceType.SemiActiveRadarHoming:
-            case AmmunitionParameters.GuidanceType.AntiRadiationHoming:
-                return RadarColor;
-            case AmmunitionParameters.GuidanceType.ActiveSonarHoming:
-            case AmmunitionParameters.GuidanceType.PassiveSonarHoming:
-            case AmmunitionParameters.GuidanceType.ActivePassiveSonarHoming:
-            case AmmunitionParameters.GuidanceType.WakeHoming:
-                return SonarColor;
-            default:
-                return SeekerColor;
-        }
-    }
-
     // ---- torpedoes ---------------------------------------------------------------------------------------------
 
     private static bool IsSearching(WeaponBase.FlightStage s)
@@ -196,7 +177,7 @@ internal static partial class Scene
     /// <summary>The seeker range the game tests the aim point against (SeekerBase.isInRange overrides).</summary>
     /// <summary>
     /// The game's cap on a wake seeker's reach, read from the game at run time (Constants.MAX_WAKEGOMING_SENSOR_RANGE; a const is
-    /// baked into our dll when compiled, so it is read by name). 6.889874 = the 0.8.7 value, used when the name is gone.
+    /// baked into our dll when compiled, so it is read by name). GameNumbers.WakeReach is used when the name is gone.
     /// </summary>
     internal static readonly float WakeReachMax = ReadWakeReach();
 
@@ -209,7 +190,7 @@ internal static partial class Scene
             if (f != null && (f.IsLiteral ? f.GetRawConstantValue() : f.GetValue(null)) is float v && v > 0f) return v;
         }
         catch (System.Exception e) { Plugin.LogOnce("wake-reach", e); }
-        return 6.889874f;
+        return GameNumbers.WakeReach;
     }
 
     /// <summary>
@@ -410,7 +391,7 @@ internal static partial class Scene
         Vector3 pos = wb.transform.position;
         if (pos.y <= 0.02f) return;
         Vector3 vel = wb.UnityVelocityVector;
-        float g = Mathf.Max(wb._ap._gravity, 0.1f) * 0.0148809375f;
+        float g = Mathf.Max(wb._ap._gravity, 0.1f) * GameNumbers.UnitsPerMetre;
         if (!Ballistics.GetEstimatedBombImpactPoint(pos, vel, g, 0f, out Vector3 impact, out float tti) || tti <= 0f || tti > 300f) return;
         const int steps = 24;
         Vector3 prev = pos;

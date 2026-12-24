@@ -19,7 +19,7 @@ namespace SensorViewMap;
 /// </summary>
 internal sealed class Land
 {
-    private const float Tile = 330.71396f;       // world units of one of the game's terrain tiles: 24 points of the height map
+    private const float Tile = Game.TileUnits;   // one of the game's terrain tiles: 24 points of the height map
     private const float Point = Tile / 24f;
     private const int Most = 4800000;            // points of a picture, at most
     private const float Margin = 1.3f;
@@ -31,12 +31,17 @@ internal sealed class Land
     private Vector3 _newOrigin, _origin;
     private Vector2 _newHalf, _half;             // half of the area there is, along the world's axes
     private float _newTexel, _texel, _retryAt, _askedAt;
-    private (int, float, ContourMode, GroundLook, Cover, int, (string, float, float, float, float)) _newLook, _look;
+    private (int, float, (bool, ContourArea, float), GroundLook, Cover, int, (string, float, float, float, float)) _newLook, _look;
     private bool _built;
 
     /// <summary>What was asked for last lies within the ground there is.</summary>
     internal bool Covers { get; private set; }
     internal string Last = "";                   // for tests
+    /// <summary>The heights the ground there is was painted from (null: none), for what is drawn on it (HighGround). Nobody writes to them any more.</summary>
+    internal SensorViewGround.Source Source { get; private set; }
+    /// <summary>The ground there is, as an area of the world its heights were read in (x, z): they reach further.</summary>
+    internal Rect Area => new Rect(_origin.x - _half.x, _origin.z - _half.y, 2f * _half.x, 2f * _half.y);
+    private SensorViewGround.Source[] _read;     // (the running work puts its own here)
 
     /// <summary>Asks for the ground round a place: reach = half of what the map shows along the world's axes, texel = world units a pixel of the map takes. Cheap when nothing changed.</summary>
     internal void Want(GeoPosition centre, Vector2 reach, float texel, bool wide = false)
@@ -51,6 +56,7 @@ internal sealed class Land
                 Ground.Show(done.Result);
                 _anchor = _newAnchor; _origin = _newOrigin; _half = _newHalf; _texel = _newTexel; _look = _newLook;
                 _built = true;
+                Source = _read[0];
             }
             else { Mod.LogOnce("land", done.Exception); _retryAt = Time.unscaledTime + 5f; }
         }
@@ -60,7 +66,7 @@ internal sealed class Land
         SensorViewGround.Look user = SensorViewGround.CurrentLook();
         Cover cover = Rows.Ground.Value == GroundLook.Game ? Cover.Now() : null;
         int detail = cover == null || wide ? 1 : Mathf.Clamp(Mathf.RoundToInt(Rows.Detail.Value), 1, 8);
-        var look = (user.Stamp, Rows.Land.Value, Rows.Contours.Value, Rows.Ground.Value, cover, detail, Rows.Ground.Value == GroundLook.Topographic ? TopoFile.Now() : default);
+        var look = (user.Stamp, Rows.Land.Value, (Rows.ShowContours.Value, Rows.Area.Value, Rows.Spacing.Value), Rows.Ground.Value, cover, detail, Rows.Ground.Value == GroundLook.Topographic ? TopoFile.Now() : default);
         bool sharper = texel < _texel * 0.72f;
         if (_built && look == _look && Covers && !sharper) return;
         // (while the wheel still turns, or a slider moves: not every step of it)
@@ -77,7 +83,7 @@ internal sealed class Land
         _newAnchor = centre;
         _newOrigin = at;
         _newLook = look;
-        SensorViewGround.Look how = user.For(Rows.Land.Value / 100f, Rows.Contours.Value != ContourMode.Off, Rows.Contours.Value == ContourMode.LandAndSea);
+        SensorViewGround.Look how = user.For(Rows.Land.Value / 100f, Rows.ShowContours.Value, Rows.ShowContours.Value && Rows.Area.Value == ContourArea.LandAndSea).ContoursEvery(Rows.Spacing.Value * 0.3048f);
         float level = Rows.Land.Value / 100f;
         var (topo, relief, strength, every, safety) = look.Item7;
         if (topo != null) how = how.Topographic(topo, relief, strength, every, safety, level < 0.55f ? Mathf.Lerp(0.5f, 1f, (level - 0.2f) / 0.35f) : Mathf.Lerp(1f, 1.35f, (level - 0.55f) / 0.45f));
@@ -85,6 +91,7 @@ internal sealed class Land
         from.WantCover = cover != null;
         float bright = Rows.Land.Value / 100f;
         var corner = new Vector2(at.x - half.x, at.z - half.y);
+        var read0 = _read = new SensorViewGround.Source[1];
         _work = System.Threading.Tasks.Task.Factory.StartNew(() =>
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -97,6 +104,7 @@ internal sealed class Land
                 source.Finer = finer;
                 source.Colours = cover.Paint(source, from.Bare, from.Town, bright, from.Left, from.Bottom);
             }
+            read0[0] = source;
             long read = clock.ElapsedMilliseconds;
             SensorViewGround.Built b = SensorViewGround.Paint(how, source, corner, half * 2f, w, h, wide ? 256 : 320);
             Last = $"{half.x * 2f / Game.UnitsPerNm:0.0} x {half.y * 2f / Game.UnitsPerNm:0.0} nm, {w} x {h} texels of {t * Game.MetresPerUnit:0} m, heights {read} ms ({source.Width} x {source.Height}, colours {source.Finer} x finer, off the height map {from.Outside}), painted {clock.ElapsedMilliseconds - read} ms";
@@ -119,6 +127,7 @@ internal sealed class Land
         _built = Covers = false;
         _work = null;   // (one that still runs ends on its own, nobody takes it)
         _retryAt = 0f;
+        Source = null;
         Ground.Clear();
     }
 

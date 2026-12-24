@@ -228,7 +228,7 @@ internal static class Ends
         if (!(w is Missile m) || _linkLoss == null) return null;
         string key;
         try { key = _linkLoss(m); }
-        catch { return null; }
+        catch (Exception e) { Plugin.NoteOnce("link-loss", e); return null; }
         switch (key)
         {
             case null: case "": return null;

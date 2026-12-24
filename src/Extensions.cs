@@ -206,7 +206,7 @@ public sealed class SensorViewCanvas
     public Vector3 PositionAt(int i) => Contacts[i].Pos;
 
     /// <summary>Own side, or Show all units on: its inside state may be shown.</summary>
-    public bool InsiderAt(int i) => Contacts[i].Own || Plugin.AllUnits;
+    public bool InsiderAt(int i) => Contacts[i].Own || ViewRules.Systems;
 
     /// <summary>A destroyed unit the view still shows.</summary>
     public bool DeadAt(int i) => Contacts[i].Dead;
@@ -260,9 +260,10 @@ internal static class Extensions
         internal bool WantsFrame, WantsLabel, WantsDraw, WantsScreen, WantsEvents;
         internal bool WantsLighting, WantsIlluminator, WantsTracking, WantsGuidance, WantsSymbol, WantsDatalink, WantsFilter;   // API 4 (Truth)
         internal bool WantsColour, WantsNotch, WantsLook, WantsCause, WantsChaff;                                  // API 8 (Truth)
+        internal bool WantsDecoy, WantsLaser, WantsSpent, WantsLaunch;                                             // API 14 (Truth)
         internal bool WantsSection;        // API 5 (cross-sections)
         internal bool Core;                // one of Sensor View's own features built as a module: runs without the "Mod extensions" switch
-        internal bool Answers => WantsLighting || WantsIlluminator || WantsTracking || WantsGuidance || WantsDatalink || WantsColour || WantsNotch || WantsLook || WantsCause || WantsChaff;
+        internal bool Answers => WantsLighting || WantsIlluminator || WantsTracking || WantsGuidance || WantsDatalink || WantsColour || WantsNotch || WantsLook || WantsCause || WantsChaff || WantsDecoy || WantsLaser || WantsSpent || WantsLaunch;
         internal int[] Replaces;           // features it claims (Features indexes), null = none
         internal long Ticks;               // time spent in its calls this frame
         internal double AvgMs, WorstMs;    // smoothed per-frame time, worst frame since the last Perf line
@@ -317,7 +318,7 @@ internal static class Extensions
 
     internal static readonly List<(string module, string name, string text)> Offers = new List<(string, string, string)>();
 
-    /// <summary>API 7: colour palettes offered by modules (shown with Load in the General tab's Colour presets).</summary>
+    /// <summary>API 7: colour palettes offered by modules (shown with Load in the menu's Colour presets).</summary>
     internal static readonly List<(string module, string name, IDictionary<string, string> colours)> ColourOffers =
         new List<(string, string, IDictionary<string, string>)>();
 
@@ -368,6 +369,10 @@ internal static class Extensions
                 entry.WantsLook = Overrides(t, nameof(SensorViewModule.SeekerLook), typeof(WeaponBase), typeof(Vector3).MakeByRefType(), typeof(float).MakeByRefType());
                 entry.WantsCause = Overrides(t, nameof(SensorViewModule.LossCause), typeof(WeaponBase));
                 entry.WantsChaff = Overrides(t, nameof(SensorViewModule.ChaffState), typeof(WeaponBase), typeof(float), typeof(float).MakeByRefType(), typeof(float).MakeByRefType());
+                entry.WantsDecoy = Overrides(t, nameof(SensorViewModule.FlyingDecoy), typeof(WeaponBase));
+                entry.WantsLaser = Overrides(t, nameof(SensorViewModule.LaserRounds), typeof(AmmunitionParameters));
+                entry.WantsSpent = Overrides(t, nameof(SensorViewModule.SpentCarrier), typeof(WeaponBase));
+                entry.WantsLaunch = Overrides(t, nameof(SensorViewModule.LaunchControl), typeof(AmmunitionParameters));
                 entry.WantsSection = Overrides(t, nameof(SensorViewModule.CrossSection), typeof(SensorViewShape));
                 m.Id = id;
                 string[] rep = m.Replaces;
@@ -487,7 +492,7 @@ internal static class Extensions
         if (!Active) return;
         _canvas.Camera = cam;
         _canvas.Contacts = contacts;
-        if (Plugin.Strict)
+        if (ViewRules.NamesOnly)
         {
             // strict fair: modules draw nothing for a label-only contact (Contact.LabelOnly)
             _drawable.Clear();
@@ -569,7 +574,7 @@ internal static class Extensions
         {
             if (ReferenceEquals(c.Obj, null) || !_shownNow.Add(c.Obj)) continue;
             _lastPos[c.Obj] = c.Pos;
-            if (!fresh && !_shown.Contains(c.Obj)) Fire(SensorViewEventKind.ContactAppeared, c.Obj, c.Pos, null, null, c.Own || Plugin.AllUnits);
+            if (!fresh && !_shown.Contains(c.Obj)) Fire(SensorViewEventKind.ContactAppeared, c.Obj, c.Pos, null, null, c.Own || ViewRules.Systems);
         }
         _gone.Clear();
         foreach (ObjectBase o in _shown)
@@ -672,49 +677,6 @@ internal static class Extensions
 
 internal static partial class Scene
 {
-    private static readonly List<Contact> _noContacts = new List<Contact>();
-    private static readonly SensorViewCanvas _previewCanvas = new SensorViewCanvas();
-
-    /// <summary>A module's "?" preview (ModulePreviews): a sea grid sizeNm across around the origin, the module's own drawing on it.</summary>
-    private static void ModuleScene(PreviewSetup p, Material mat)
-    {
-        ModulePreviews.P mp = ModulePreviews.Get(p.Topic);
-        if (mp == null) return;
-        p.StripShown = false;
-        p.ShownK = 1f;
-        float half = mp.SizeNm * 0.5f * Runner.UnitsPerNm;
-        float camDist = half * 1.5f / Mathf.Tan(20f * Mathf.Deg2Rad) * 0.85f * Mathf.Max(0.05f, p.Distance);
-        PreviewCamera(p, Vector3.zero, camDist, 1f, mat);
-        Camera keepCam = _extCam;
-        _extCam = null;   // (no dashed lines: they are laid out on a real camera's screen)
-        GL.Begin(GL.LINES);
-        try
-        {
-            float step = half / 5f;
-            for (int i = -5; i <= 5; i++)
-            {
-                Line(new Vector3(i * step, 0f, -half), new Vector3(i * step, 0f, half), Style.Grid, 0.55f, 0.55f);
-                Line(new Vector3(-half, 0f, i * step), new Vector3(half, 0f, i * step), Style.Grid, 0.55f, 0.55f);
-            }
-            _previewCanvas.Camera = null;
-            _previewCanvas.Contacts = _noContacts;
-            Extensions.Entry e = null;
-            foreach (Extensions.Entry x in Extensions.All) if (x.Id == mp.Id) e = x;
-            if (e != null && e.Runs)
-            {
-                try { mp.Draw(_previewCanvas); }
-                catch (System.Exception ex) { Extensions.FailEntry(e, ex); }
-            }
-        }
-        finally
-        {
-            GL.End();
-            _extCam = keepCam;
-        }
-        FlushTriangles();
-        Notes.Clear();   // (the canvas's notes belong to the view)
-    }
-
     private static Camera _extCam;
     private static float _extWpp;
 
@@ -742,7 +704,7 @@ internal static partial class Scene
 
     internal static float ExtPixel(Vector3 at)
     {
-        if (_extCam == null) return _pvActive ? PvWpp(at) : 0f;
+        if (_extCam == null) return 0f;
         float depth = Vector3.Dot(at - _extCam.transform.position, _extCam.transform.forward);
         return depth <= 0f ? 0f : _extWpp * depth;
     }

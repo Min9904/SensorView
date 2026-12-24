@@ -8,13 +8,13 @@ namespace SensorView;
 
 /// <summary>
 /// Torpedo search patterns, fixed in the world, from the game's own search states:
-///  - snake (PerformSnakeSearch): heading = H + SnakeSearchAngle x sin(2 pi (t - t0) / SnakeSearchTurnCycleTime), H and t0 taken
+///  - snake (Torpedo_States.PerformSnakeSearch): heading = H + SnakeSearchAngle x sin(2 pi (t - t0) / SnakeSearchTurnCycleTime), H and t0 taken
 ///    when the search began, at search speed. The whole track is drawn from where the search began, and the total scan area as
 ///    a band along the base course (the track's swing plus the seeker's reach sideways).
-///  - circle (PerformCircleSearch): turns a full circle at CircleDegreesPerSecond, runs straight on for
+///  - circle (Torpedo_States.PerformCircleSearch): turns a full circle at CircleDegreesPerSecond, runs straight on for
 ///    CircleMoveFwdAfterCircleInSeconds, again, until the fuel is gone. The loops still to come are drawn, and the total scan area
 ///    as a capsule from the first loop to the last (each loop reaches its radius plus the seeker's reach outwards).
-///  - re-attack circle (Reattack, ReattackMode Circle): one circle for ever; the scan area is a ring.
+///  - re-attack circle (Torpedo_States.Reattack, ReattackMode Circle): one circle for ever; the scan area is a ring.
 ///  - ASROC (and other weapons carrying a torpedo): the scan area its torpedo will search, at the splash point.
 /// </summary>
 internal static partial class Scene
@@ -60,7 +60,7 @@ internal static partial class Scene
     /// hung on the torpedo's position every frame, so the whole track shook with every small difference between the game's run and ours).</summary>
     private static readonly Dictionary<Torpedo, (double t0, Vector3 origin, float heading, float end)> _snakes =
         new Dictionary<Torpedo, (double, Vector3, float, float)>();
-    private const float SnakeReanchor = 60f / 67.200066f;   // the torpedo this far off the held track: the track is laid again
+    private const float SnakeReanchor = 60f / GameNumbers.MetresPerUnit;   // the torpedo this far off the held track: the track is laid again
 
     /// <summary>A torpedo in snake search: its whole track from the search start (fixed in the world) and the band it scans.</summary>
     private static void SnakeScan(Torpedo t, Color col, Camera cam, float wppScale)
@@ -301,7 +301,7 @@ internal static partial class Scene
 
     /// <summary>
     /// The circle-search track from now to the end of the run in _scanPath (from the game's loop rules), and the centre of each loop
-    /// (the current one first). headingDeg = the heading the loops are counted from (EstimatedTargetHeading). Used for previews.
+    /// (the current one first). headingDeg = the heading the loops are counted from (EstimatedTargetHeading).
     /// </summary>
     private static List<Vector3> CircleTrack(Vector3 at, float headingDeg, float angle, bool done, float doneFor, float seconds, AmmunitionParameters ap)
     {

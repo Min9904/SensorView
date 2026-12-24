@@ -15,7 +15,7 @@ namespace SensorView;
 internal static partial class Scene
 {
     private static readonly List<Vector3> _asrocPath = new List<Vector3>();
-    private const float KnotsToUnitsPerSecond = 0.0076554087f;
+    private const float KnotsToUnitsPerSecond = GameNumbers.KnotsToUnits;
 
     private static void AsrocDrop(ASROC a, Color col, Camera cam, float wppScale)
     {
@@ -69,7 +69,7 @@ internal static partial class Scene
         for (int i = 0; i < 20000 && pos.y > 0f; i++)
         {
             pos += v * dt;
-            v += 0.145982f * dt * Vector3.down;
+            v += GameNumbers.Gravity * dt * Vector3.down;
             if (speedKnots > endKnots) v *= damp;
             speedKnots = v.magnitude / KnotsToUnitsPerSecond;
             if (Mathf.Abs(endKnots - speedKnots) < 15f) speedKnots = endKnots;
@@ -110,7 +110,7 @@ internal static partial class Scene
         for (int i = 0; i < 20000 && pos.y > 0f; i++)
         {
             pos += v * dt;
-            v += 0.145982f * dt * Vector3.down;
+            v += GameNumbers.Gravity * dt * Vector3.down;
             if (speedKnots > endKnots) v *= damp;
             speedKnots = v.magnitude / KnotsToUnitsPerSecond;
             if (Mathf.Abs(endKnots - speedKnots) < 15f) speedKnots = endKnots;

@@ -11,7 +11,7 @@ namespace SensorView;
 /// </summary>
 internal static partial class Terrain
 {
-    internal const int GameLayer = 10;   // (TerrainChunk's constructor)
+    internal const int GameLayer = GameNumbers.GroundLayer;
 
     internal static bool GameGround => M.TerrainLook.Value == M.TerrainMode.Game && Plugin.ShowTerrain.Value && !Plugin.HybridView.Value && Features.Ours(Feature.Terrain);
 

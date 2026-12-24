@@ -81,9 +81,10 @@ internal static class WindowMenu
         root.Items.Add(Check(a, "Follow the selected unit", "Until the map is dragged away. Sensor View maps only.", () => Skin.Of(a.Map)?.Follow == true, on => { if (Skin.Of(a.Map) is Skin s) s.Follow = on; }));
         var settings = new MenuItem { Header = "Sensor View map settings", StaysOpenOnClick = true };
         root.Items.Add(settings);
+        settings.Items.Add(Check(a, "Follow Sensor View", "All settings here that Sensor View has too take its value. Off: the map's own. Changing one makes it the map's own.", () => Rows.Following, on => { Rows.Following = on; ReadAll(); }));
         foreach (Rows.Section section in Rows.All)
         {
-            if (section.Title == "Map") continue;       // (its two rows are the entries above)
+            if (section.Title == Rows.Top) continue;       // (its two rows are the entries above)
             var head = new MenuItem { Header = section.Title, StaysOpenOnClick = true };
             settings.Items.Add(head);
             foreach (Rows.Row r in section.Rows) head.Items.Add(Entry(a, r));
@@ -91,7 +92,8 @@ internal static class WindowMenu
         settings.Items.Add(new Separator());
         settings.Items.Add(Do("Back to the defaults", "All of the map's settings.", () =>
         {
-            foreach (Rows.Section section in Rows.All) if (section.Title != "Map") foreach (Rows.Row r in section.Rows) r.Set?.Invoke(r.Default);
+            foreach (Rows.Section section in Rows.All) if (section.Title != Rows.Top) foreach (Rows.Row r in section.Rows) r.Set?.Invoke(r.Default);
+            Rows.StandardSources();
             ReadAll();
         }, stays: true));
         settings.Items.Add(Do("Sensor View options ...", "The options menu, where these settings are too (Mods, Map).", () => SensorViewApi.OpenMenu("Mods")));
@@ -115,8 +117,8 @@ internal static class WindowMenu
     {
         var m = new MenuItem { Header = text, IsCheckable = true, StaysOpenOnClick = true, IsChecked = get() };
         if (!string.IsNullOrEmpty(tip)) m.ToolTip = tip;
-        m.Checked += (s, e) => { if (!_reading) Try(() => set(true)); };
-        m.Unchecked += (s, e) => { if (!_reading) Try(() => set(false)); };
+        m.Checked += (s, e) => { if (!_reading && !get()) Try(() => set(true)); };   // (the interface also raises this while it builds the menu: nothing changed then)
+        m.Unchecked += (s, e) => { if (!_reading && get()) Try(() => set(false)); };
         a.Read.Add(() => m.IsChecked = get());
         return m;
     }

@@ -36,6 +36,14 @@ internal static class Mod
     // what a new map window begins with (its own file); the choices are in Rows
     internal static ConfigEntry<bool> Follow;
     internal static ConfigEntry<float> Zoom, Tilt, Width, Height, X, Y;
+    // numbers that have no row in the menu (user 2026-12-24: "make all values read from a file rather in code")
+    internal static ConfigEntry<float> TurnPerPixel, TiltPerPixel, PastLevel, PivotHighest, PivotDeepest, ClickPixels, ModelPixels, WarningSpacing, WarningWidth, WarningOpacity;
+    internal static ConfigEntry<string> WarningColour;
+
+    private static readonly List<ConfigEntry<float>> _values = new List<ConfigEntry<float>>();
+
+    /// <summary>[Values] of the map's settings file back to the standards.</summary>
+    internal static void ResetValues() { foreach (ConfigEntry<float> e in _values) e.Value = (float)e.DefaultValue; WarningColour.Value = (string)WarningColour.DefaultValue; }
 
     internal static void Init()
     {
@@ -49,6 +57,23 @@ internal static class Mod
         X = Cfg.Bind("Window", "X", 120f, "");
         Y = Cfg.Bind("Window", "Y", 90f, "");
         OverlayKey = Cfg.Bind("Game map", "Key", new KeyboardShortcut(KeyCode.None), "Swaps the game's own map for the Sensor View map and back.");
+        ConfigEntry<float> Value(string key, float standard, float min, float max, string help)
+        {
+            ConfigEntry<float> e = Cfg.Bind("Values", key, standard, new ConfigDescription(help, new AcceptableValueRange<float>(min, max)));
+            _values.Add(e);
+            return e;
+        }
+        TurnPerPixel = Value("TurnDegreesPerPixel", 0.5f, 0.01f, 5f, "Middle drag: how far the map turns for each pixel, at a mouse speed of 100 % (options menu).");
+        TiltPerPixel = Value("TiltDegreesPerPixel", 0.35f, 0.01f, 5f, "Middle drag: how far it tilts for each pixel.");
+        PastLevel = Value("TiltPastLevel", 5f, 0f, 90f, "How many degrees past level the map can be tilted, to look up from under the sea.");
+        PivotHighest = Value("PivotHighestFeet", 100000f, 0f, 300000f, "How high the centre dot can be taken (Ctrl + middle drag).");
+        PivotDeepest = Value("PivotDeepestFeet", 36000f, 0f, 36000f, "How far under the sea it can be taken.");
+        ClickPixels = Value("ClickWithinPixels", 16f, 2f, 100f, "How near to a symbol a click still counts for it.");
+        ModelPixels = Value("ModelFromPixels", 12f, 1f, 200f, "A model shorter than this on the map is its symbol.");
+        WarningSpacing = Value("TerrainWarningSpacingPixels", 9f, 2f, 60f, "Terrain warning: how far its lines are apart at least (up to 1.4 times that, by zoom).");
+        WarningWidth = Value("TerrainWarningLinePixels", 1.6f, 0.5f, 10f, "Terrain warning: how thick a line is.");
+        WarningOpacity = Value("TerrainWarningOpacity", 0.8f, 0.05f, 1f, "Terrain warning: how strongly the lines cover the ground.");
+        WarningColour = Cfg.Bind("Values", "TerrainWarningColour", "#FF4030", "Terrain warning: the lines' colour (#RRGGBB).");
         SensorViewApi.RegisterModule("addon.map", new MapModule());
         if (Rows.EveryFrames == null) { Log.LogError("Sensor View did not take the map's settings: no map."); return; }
         ModSettings.SettingsPage.Heading("Keys");
@@ -57,28 +82,31 @@ internal static class Mod
         ModSettings.SettingsPage.Create("Sensor View - Map", LogOnce);
         var harmony = new Harmony("local.sensorview.map");
         foreach (Type t in new[] { typeof(ToolbarPatch), typeof(MapDrawPatch), typeof(UnitIconPatch), typeof(TiltPatch), typeof(TiltViewportPatch), typeof(TiltAnglePatch), typeof(ZoomPatch), typeof(DragPatch),
-            typeof(MapsUpdatePatch), typeof(MapsStartPatch), typeof(MapsEndPatch), typeof(MaximizePatch), typeof(RestorePatch) })
+            typeof(MapsUpdatePatch), typeof(MapsStartPatch), typeof(MapsEndPatch), typeof(MaximizePatch), typeof(RestorePatch),
+            typeof(UnseenOrderPatch), typeof(UnseenCrewPatch), typeof(FarSeenPatch), typeof(FarRangePatch), typeof(FarFcrPatch), typeof(FarIlluminatorPatch), typeof(FarSearchPatch), typeof(FarHorizonPatch), typeof(FarLinkPatch) })
         {
-            try { harmony.CreateClassProcessor(t).Patch(); }
-            catch (Exception e) { Log.LogError($"{t.Name}: {e.Message}"); }
+            try { Parts.Fits(t); harmony.CreateClassProcessor(t).Patch(); }
+            catch (Exception e)
+            {
+                SensorViewApi.LogError(Log, t.Name, e);
+                if (t == typeof(TiltPatch) || t == typeof(TiltViewportPatch) || t == typeof(TiltAnglePatch)) Skin.CanTilt = false;
+                Parts.Report("The game's map code has changed: " + t.Name, e.GetBaseException().Message);
+            }
         }
+        Parts.Check();
         Host.Create();
         Log.LogInfo("Ready.");
     }
 
-    private static readonly HashSet<string> _told = new HashSet<string>();
-
-    internal static void LogOnce(string key, Exception e)
-    {
-        if (_told.Add(key)) Log.LogError($"{key}: {e}");
-    }
+    /// <summary>In full once for each kind of error, then counted (Sensor View's ErrorLog).</summary>
+    internal static void LogOnce(string key, Exception e) => SensorViewApi.LogError(Log, key, e);
 }
 
 /// <summary>The map as Sensor View's options menu shows it (Mods tab): its name and its rows.</summary>
 internal sealed class MapModule : SensorViewModule
 {
-    public override int MinApi => 13;
-    public override string Name => "Map";
+    public override int MinApi => 16;
+    public override string Name => "Sensor View Map";
     public override string Description => "A tactical map in Sensor View's look that can be turned and tilted: in windows of its own (Ctrl + ]) and in place of the game's (the diamond on the tactical display's tool bar). These settings are also in the menu of every map window.";
     public override void Settings(SensorViewSettings s) => Rows.Declare(s);
 }
@@ -99,6 +127,7 @@ internal sealed class Host : MonoBehaviour
         {
             if (Pressed(Mod.Key.Value)) Windows.Toggle();
             if (Pressed(Mod.OverlayKey.Value)) Rows.Replace.Value = !Rows.Replace.Value;
+            if (Game.Loading) Unseen.Forget();
             Windows.Update();
             WindowMenu.Tend();
             TestCommands.Poll();

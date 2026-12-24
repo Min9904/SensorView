@@ -200,6 +200,36 @@ internal static class Truth
         return default;
     }
 
+    // ---- API 14: decoys that fly, lasers, empty carriers, steered launches ----
+
+    private static readonly Dictionary<WeaponBase, bool> _flying = new Dictionary<WeaponBase, bool>();
+    private static readonly Dictionary<string, bool> _laser = new Dictionary<string, bool>();
+    private static int _flyingFrame = -1, _laserModules = -1;
+
+    /// <summary>A decoy that flies by itself, whatever the game's object is (SensorViewModule.FlyingDecoy).</summary>
+    internal static bool FlyingDecoy(WeaponBase w)
+    {
+        if (w == null || !Asking(e => e.WantsDecoy)) return false;
+        if (_flyingFrame != Time.frameCount) { _flyingFrame = Time.frameCount; _flying.Clear(); }
+        if (!_flying.TryGetValue(w, out bool v)) _flying[w] = v = Ask(e => e.WantsDecoy, m => m.FlyingDecoy(w), x => x.HasValue) == true;
+        return v;
+    }
+
+    /// <summary>Rounds that are a laser's (SensorViewModule.LaserRounds), asked once for each kind of ammunition.</summary>
+    internal static bool LaserRounds(AmmunitionParameters ap)
+    {
+        if (ap?._ammunitionFileName == null || !Asking(e => e.WantsLaser)) return false;
+        int modules = 0;
+        foreach (Extensions.Entry e in Extensions.All) if (e.WantsLaser && e.Runs) modules++;
+        if (modules != _laserModules) { _laserModules = modules; _laser.Clear(); }   // (one was switched on or off)
+        if (!_laser.TryGetValue(ap._ammunitionFileName, out bool v)) _laser[ap._ammunitionFileName] = v = Ask(e => e.WantsLaser, m => m.LaserRounds(ap), x => x.HasValue) == true;
+        return v;
+    }
+
+    internal static bool SpentCarrier(WeaponBase w) => w != null && Asking(e => e.WantsSpent) && Ask(e => e.WantsSpent, m => m.SpentCarrier(w), x => x.HasValue) == true;
+
+    internal static SensorViewLaunch LaunchControl(AmmunitionParameters ap) => ap != null && Asking(e => e.WantsLaunch) ? Ask(e => e.WantsLaunch, m => m.LaunchControl(ap), x => x != null) : null;
+
     /// <summary>The colour of a guidance state line, from the module that knows it; default (the label's colour) otherwise.</summary>
     internal static Color GuidanceColour(WeaponBase w, string state)
     {
@@ -223,7 +253,7 @@ internal static class Truth
             bool? a = Ask(e => e.WantsNotch, m => { bool? r = m.Notching(w, out ObjectBase x); t = x; return r; }, x => x.HasValue);
             c = (a == true && t != null, a == true ? t : null);
             _notch[w] = c;
-            if (c.on && (Plugin.Visibility.Value == Plugin.VisibilityMode.Everything || w._taskforce == Globals._playerTaskforce))
+            if (c.on && (ViewRules.Systems || w._taskforce == Globals._playerTaskforce))
             {
                 if (_notchedUnits.Count > 200) _notchedUnits.Clear();
                 _notchedUnits[c.target] = Time.unscaledTime;

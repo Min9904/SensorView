@@ -169,7 +169,7 @@ internal static class Cats
     {
         Kind k = KindOf(carrier);
         try { return new Cat(k, RoleOf(w, k)); }
-        catch { return new Cat(k, Role.Ssm); }
+        catch (Exception e) { Plugin.NoteOnce("carried-role", e); return new Cat(k, Role.Ssm); }
     }
 
     /// <summary>A mounted system (CIWS, gun) of this unit, in the given role.</summary>

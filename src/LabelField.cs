@@ -44,7 +44,11 @@ internal sealed class LabelField
         internal int Seen;
     }
 
-    private const float Gap = 4f, Cell = 64f, Together = 60f, StillTogether = 80f, CountWidth = 24f, GrowAfter = 0.6f;
+    private const float Cell = 64f, StillTogether = 80f / 60f;
+    internal static float Gap = 4f, GrowAfter = 0.6f;       // (Values)
+    /// <summary>So many pixels apart like ones count as together (a third more once they are); the size of the text, 1 = the standard. Set before Solve.</summary>
+    internal float Together = 60f, Scale = 1f;
+    private float CountWidth => 24f * Scale;
     private const int Sides = 1;           // always at the right, level with the symbol (user 2026-12-23, again after above / below it was tried too: "the label isn't at the right")
 
     private readonly Dictionary<object, Spot> _spots = new Dictionary<object, Spot>();
@@ -159,7 +163,7 @@ internal sealed class LabelField
                     {
                         int b = left[k];
                         float near = Mathf.Max(Together, Mathf.Max(wants[a].Link, wants[b].Link));
-                        if (with != null && with.Equals(Head(wants[b].Key))) near *= StillTogether / Together;
+                        if (with != null && with.Equals(Head(wants[b].Key))) near *= StillTogether;
                         if ((wants[a].At - wants[b].At).sqrMagnitude > near * near) continue;
                         _chain.Add(b);
                         left.RemoveAt(k);
@@ -223,10 +227,10 @@ internal sealed class LabelField
 
     // ---- boxes ----
 
-    private static Rect Box(in Want w, int side, Vector2 size)
+    private Rect Box(in Want w, int side, Vector2 size)
     {
         float r = w.Beside + Gap;
-        const float line = 7f;             // (half a row: a label beside its symbol has its first row level with it)
+        float line = 7f * Scale;           // (half a row: a label beside its symbol has its first row level with it)
         switch (side)
         {
             case 0: return new Rect(w.At.x + r, w.At.y - line, size.x, size.y);

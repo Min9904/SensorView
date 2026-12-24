@@ -59,10 +59,11 @@ internal static class TestCommands
                     case "wheel": r = It.TestWheel(F(1), F(2), (int)F(3)); break;
                     case "compare": r = It?.Compare() ?? "none"; break;
                     case "attack": r = Attack(w.Length > 1 ? l.Substring(7) : ""); break;
+                    case "gamecode": r = GameCode.Tell(); break;
                     case "keep": r = Flown.Keep(It.Pic); break;
                     case "flown": r = Flown.Tell(); break;
                     case "everyshot": Flown.Everyone = w[1] == "on"; break;
-                    case "aim": r = Orders.Tell(It.Pic); break;
+                    case "aim": { r = Orders.Tell(It.Pic); r = $"{Orders.TimeOne(It.Pic):0.0} ms a time, " + r; break; }
                     case "course":
                         r = "";
                         foreach (Orders.Point p in Orders.Course(Game.Selected)) r += $" [{p.At.y / Orders.Foot:0} ft '{p.Text?.Replace("\n", " / ")}']";
@@ -98,6 +99,7 @@ internal static class TestCommands
                     case "land": r = It.Pic.LandNote + "; " + Land.Check(It.Pic.Centre, F(1) * Game.UnitsPerNm); break;
                     case "speed": SeaPower.GameTime.TimeCompression = F(1); break;
                     case "lose": { var h = (SeapowerUI.WindowHost)SeapowerUI.MainGameView.Instance.FindName("WindowHost"); var shown = Skin.Find<Noesis.ItemsControl>(SeapowerUI.MainGameView.Instance.OverlayCanvasNew); Skin.Find<SeapowerUI.Window>((Noesis.DependencyObject)shown.ItemContainerGenerator.ContainerFromIndex(h.Windows.Count - 1)).X = 9000f; break; }
+                    case "unseen": r = Unseen.Tell(); break;
                     case "windows": r = Windows.Tell(); break;
                     case "status": SeaPower.Globals._mainGameViewModel.ShowUnitStatus((SeapowerUI.ViewModels.UnitStatusTab)Enum.Parse(typeof(SeapowerUI.ViewModels.UnitStatusTab), w[1])); r = "asked"; break;
                     case "state": r = $"windows {Windows.Any} frame {Time.smoothDeltaTime * 1000f:0.0} ms, state {Game.State?.GetType().Name}, selected {Game.Selected?.DisplayNameShort}"; break;
@@ -271,8 +273,30 @@ internal static class Flown
             var sw = System.Diagnostics.Stopwatch.StartNew();
             bool there = Flight.Fly(way, s.From, s.Ap, s.Did[s.Did.Count - 1], s.Seen, s.Target, s.AtAir, s.Aims, s.Loft);
             float ms = (float)sw.Elapsed.TotalMilliseconds;
+            if (!s.From.Air && SensorView.SensorViewApi.LaunchOf(s.Ap) != null)
+            {
+                // the first 600 m flown, against both
+                var bare = new System.Collections.Generic.List<Vector3> { s.From.At };
+                Flight.Plain = true;
+                try { Flight.Fly(bare, s.From, s.Ap, s.Did[s.Did.Count - 1], s.Seen, s.Target, s.AtAir, s.Aims, s.Loft); } finally { Flight.Plain = false; }
+                float a1 = 0f, a2 = 0f; int n = 0;
+                foreach (Vector3 d in s.Did) { if ((d - s.From.At).magnitude * Game.MetresPerUnit > 600f) break; n++; a1 = Mathf.Max(a1, Off(way, d)); a2 = Mathf.Max(a2, Off(bare, d)); }
+                Mod.Log.LogInfo($"launch {s.Ap._ammunitionFileName}: in the first 600 m ({n} points) at most {a1 * Game.MetresPerUnit:0} m off, without its launch control {a2 * Game.MetresPerUnit:0} m");
+            }
             Mod.Log.LogInfo($"shot {++_files} {(s.From.Air ? "air" : "surface")}->{(s.AtAir ? "air" : "surface")} {s.Ap.Kinematics} there {there} {ms:0.0} ms: " + Apart(s.Ap._ammunitionFileName, way, s.Did, _files + "." + s.Ap._ammunitionFileName) + $" | real{s.Real} | mine{Flight.Note} from {s.From.Knots:0} kts");
         }
+    }
+
+    private static float Off(System.Collections.Generic.List<Vector3> way, Vector3 d)
+    {
+        float best = float.MaxValue;
+        for (int i = 1; i < way.Count; i++)
+        {
+            Vector3 a = way[i - 1], b = way[i] - a;
+            float t = b.sqrMagnitude > 1e-9f ? Mathf.Clamp01(Vector3.Dot(d - a, b) / b.sqrMagnitude) : 0f;
+            best = Mathf.Min(best, (a + b * t - d).magnitude);
+        }
+        return best;
     }
 
     /// <summary>How far the real way ran from the one shown: across at its worst, in height at its worst, on average.</summary>

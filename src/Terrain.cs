@@ -65,12 +65,12 @@ internal static partial class Terrain
     /// Height tint, metres -> colour: on land green lowlands, olive hills, brown uplands, gray mountains, snow on the peaks;
     /// under the sea teal shallows darkening to deep blue (the deepest fade into the background).
     /// </summary>
-    private static readonly (float m, Color c)[] LandRamp =
+    internal static (float m, Color c)[] LandRamp =
     {
         (0f, new Color(0.30f, 0.45f, 0.26f)), (150f, new Color(0.40f, 0.52f, 0.28f)), (400f, new Color(0.55f, 0.55f, 0.32f)),
         (800f, new Color(0.55f, 0.43f, 0.28f)), (1500f, new Color(0.52f, 0.48f, 0.45f)), (2500f, new Color(0.85f, 0.85f, 0.88f)),
     };
-    private static readonly (float m, Color c)[] SeaRamp =
+    internal static (float m, Color c)[] SeaRamp =
     {
         (0f, new Color(0.22f, 0.45f, 0.48f)), (50f, new Color(0.14f, 0.32f, 0.40f)), (200f, new Color(0.08f, 0.20f, 0.32f)),
         (1000f, new Color(0.04f, 0.10f, 0.20f)), (3000f, new Color(0.02f, 0.05f, 0.09f)),
@@ -424,8 +424,7 @@ internal static partial class Terrain
 
     private static void Build(TerrainChunk chunk, Mesh src, Copy copy) => BuildCore(chunk._meshObject.transform.localToWorldMatrix, src, copy);
 
-    /// <summary>The coloured copy (and contours) of a terrain mesh placed by l2w. Split from Build 2026-11-10 so the menu's "?"
-    /// picture colours a made-up island with this same code.</summary>
+    /// <summary>The coloured copy (and contours) of a terrain mesh placed by l2w.</summary>
     private static void BuildCore(Matrix4x4 l2w, Mesh src, Copy copy)
     {
         if (!src.isReadable) { copy.Mesh = null; return; }

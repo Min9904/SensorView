@@ -8,6 +8,90 @@ The mod has no version number; `_info.ini` only carries the game compatibility t
 
 ---
 
+## 2026-12-24 (fix: the game's own picture got darker)
+
+- **Fixed**: every time Sensor View was switched on and off, the game's normal picture came back darker, and stayed so until the mission was loaded again. The game's soft shadows (ambient occlusion) were applied once more with each switch. Runner.OnPreCull: effects are switched off before their drawing commands are taken.
+- Map, terrain warning: close in, hatching no longer hangs over the sea (it is cut where the painted ground ends).
+
+## 2026-12-24 (map: terrain warning, Cheat orders)
+
+Sensor View Map (to-dos 171, 167). Needs this Sensor View (API 16).
+
+- **Terrain warning** (on): with your own aircraft or helicopter selected, land as high as it flies or higher is hatched red; with a submarine, water shallower than it is deep. Follows height and depth; the ground is not painted again. Colour, thickness, spacing and opacity: `[Values] TerrainWarning...` in local.sensorview.map.cfg.
+- **Attack undetected units** (on, Cheat only): an attack order on the map takes units your side has not found. The target stays unknown to your side.
+- **Ignore sensor range** (off, Cheat only): units fire on your order without a sensor that reaches the target; the weapon's own range still counts. Missiles that need guiding are guided all the way (user: yes); chaff still works on them.
+- API 16: `SensorViewGround.Over`, drawing on a map's ground.
+
+## 2026-12-24 (new settings menu)
+
+The layout the user made in the menu editor, built into the game (user: "okay, implement ingame"). An old settings file is taken over once; a copy stays as `*.before-menu-2026-12-24`.
+
+- **Menu**: tab "World view" in place of Tactical view, choices with long lists as drop-downs, every mod a section that folds, in two columns.
+- **Standard looks**: CPU style "Night edge", Plastic style "Glassy" (see-through from the front surface only, aircraft too; "Aircraft solid" is a switch).
+- **Labels**: Compact is gone (now Full), the classic look is the switch "Classic labels" in Developer cut; new "Overlapping labels" for when Group units is off.
+- **Surface search**: Slice or Full cone. Fan and Sea skimmer are gone.
+- **Ship wakes** on / off: always for own and allied ships, for others while tracked. **Cavitation** and wakes are two switches.
+- **Colours**: shells, CIWS rounds and fires have the game's own; gun aim crosses and dipping sonar have a colour to choose.
+- **Sound**: "Keep the minimum volume when zooming out" in place of Fixed volume.
+- Removed: the velocity line in front of units (the short needle in the symbol stays).
+- **Sensor View Map 0.3** (was "Sensor View - Map"): 25 settings follow Sensor View or go their own way (button "SV" / "Map"), difficulty always follows. The map windows' own menu has "Follow Sensor View".
+- API 15 for add-ons (EXTENSIONS.md). Older add-ons still load.
+
+## 2026-12-24 (Euromod: decoys, laser, Trident, launches)
+
+With the Satellite / Euromod addon 1.1 ticked (user: "fix all, besides spider"). The core only asks, the addon answers (API 14).
+
+- **Flying decoys** (Nulka, 3DDS) are powered decoys: diamond, "POWERED DECOY", trail, and their model from close up. Before they were taken for a chaff cloud and not drawn at all.
+- **Laser guns** (HELIOS) draw an even beam: white core, laser colour, soft rim. Before: gun shells with smoke puffs.
+- **Trident bus**: "Warheads away" once its warheads are out, and no end mark for the empty bus. Each warhead has its own.
+- **Map, planned attack**: the first part of the line follows the missile's own launch control (straight up, tip over, hand-over). In the first 600 m at most 1-20 m off, without it 2-158 m (nine upright launches; ESSM and CAMM were as good or a few metres better without).
+- Map: the turn rates and the ship size of the planned path that the game has only in its own code are read from that code at the start (user: "no hard coding"), no longer copied. If one cannot be read, the old number is used and the log says so. GameCode.cs.
+- Map: the planned path no longer stops after 1,500 steps or 1,800 s; the longest flight time in the missile's own file counts. A Trident's line ended in mid-air 22 nm short of its target, and a Tomahawk's would have ended after about 600 s of flight. Built, not yet seen in the game.
+- Open: a Trident's first 600 m on the planned line are 95-251 m off with the launch control read from the pack (2-32 m without it).
+- New mission: Sensor View Euromod / Euromod in Sensor View (user missions; copy in missions-euromod).
+- Left as it is (user): the SeaSpider anti-torpedo torpedo.
+
+## 2026-12-24 (cleaning up)
+
+- **Developer cut, new**: Extras with "A label for every contact" and "Shock cones", and "Compass letters" under Range rings (user: "anything that can be put in dev cut?"). The first two were settings without a row.
+- General > Keybinds: Next preset.
+- Removed, no longer used (to-do 5): some 15 functions (old label icon, target cone, tracer streak ...), 21 menu texts, the colours LostLink, WakeBubble and Terrain. Test files of the last weeks are out of the installed folder.
+
+## 2026-12-24 (Custom, your own difficulty)
+
+- **A fourth mode, Custom** (user: "make a custom difficulty for player to free pick"): Tactical view > Contacts > Visibility. It begins as Fair; each rule has its row: undetected units and weapons, others' sensors and
+  guidance, true positions, heights and depths (fixed / as measured / true), undetected incoming weapons, weapon details, enemies as names only. [Custom] in the settings file; presets keep them.
+- **Cheat, Fair and Strict are fixed**: no setting changes what they give away any more (to-do 134). Removed: [Visibility] MapContacts, ContactEllipses, PrecisionMarginNm, FreezeAboveNm and their code; with them Strict could
+  be made to show true positions by editing the file. Nothing else changes: the old and the new build ran side by side in one game, 159,000 values in the three modes, no difference.
+- One place decides what may be shown: ViewRules.cs.
+
+## 2026-12-24 (values in a file, nine new settings)
+
+- **The numbers and colours that are a matter of taste are read from a file** (user, to-do 151): `BepInEx/config/local.sensorview.values.cfg`, about 55 values, each with what it does, its default and its range. Read at the
+  start and again two seconds after you save it, also in a mission. Mod and game updates leave it alone; a value you never changed goes along when a later version has another default. An unreadable one is named in the log
+  and its default is used. With the file as it comes nothing looks different. Values.cs. The map's own: `[Values]` in `local.sensorview.map.cfg`.
+- **Presets and Colour presets are at the bottom of the menu, on every tab** (user), in no category: pick with the arrows, Load, Save, Delete. Yours are kept in `BepInEx/config/SensorViewPresets`, which updates leave
+  alone. A preset has every setting of the menu but colours, keys and other mods' settings (so not the map's either). The block under Appearance is gone. MenuPresets.cs.
+- **Reset the values file**: a button in the menu (Mods, Files); Reset everything does it too. The map has its own under Look.
+- **New rows in the menu**: Text size of labels (their symbols grow along, drawn sharp at every size), Aircraft of unknown height at, trails: Shorten from and Stay after the end, wakes: Dot size, gun rounds: Smoke puffs (how long, colour). Map: Text size,
+  Group munitions closer than, Mouse speed for turning and tilting.
+- **Map: as many windows as you like** (user), no longer four at most. Each is one more picture to draw.
+- How long a contact stays exact and how near untracked missiles show can only be lowered in the file: more would show what your side does not know.
+- For modders, API 14: SensorViewCameraView.TextSize, GroupWeaponsWithinPixels.
+
+## 2026-12-24 (made to last through game updates)
+
+- **A game update that renames or removes something costs one detail, not the whole view** (user): the code that gathers the contacts is split into small guarded parts. With six game members taken away as a test, the
+  old build showed nothing at all, this one all units and weapons (chaff, decoys and guidance beams were missing). Without an update nothing changes: both builds ran side by side in one game, 765,000 values compared, no difference.
+- **Map: an error of ours can no longer stop the game's own map screen**; what the map lacks after an update stands in the Problems card.
+- **Patches go in one by one, and only when they fit the game**; before, one that failed kept up to six others out.
+- **More detailed error log** (user): what failed, what the game has instead of a missing part, mission time, followed unit, the versions of game and mod; every different error once in full, then counted.
+- **Air bursts are drawn as large as the game (0.9.3) makes them**: twice the fuse's distance, unless the weapon's file says another. It was half of that.
+- **Removed: Iowa surprise and the Iowa's guns** (user). Sensor View changes nothing in the gameplay any more. Also removed: the old top view window ([TopView], the map addon took its place) and the unused code of the "?" pictures; about 3,100 lines.
+- SATCOM is known by its name, no longer by its number 4, which a later game version may use itself.
+- For modders: API 14, SensorViewApi.LogError and MembersLike. `SensorViewSettings.Preview` does nothing any more.
+- Own tool: tools/update-check.sh tells after a game update what no longer fits, without starting the game.
+
 ## 2026-12-23 (search slice, topographic map)
 
 - **The search area of a missile at ships is a slice** (user, to-do 165): four flat sides running together at the seeker, cut there as its face is, and at the end of its range one curved wall standing on the sea, all in

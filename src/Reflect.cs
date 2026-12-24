@@ -27,7 +27,7 @@ internal static class Reflect
         try { return AccessTools.FieldRefAccess<T, F>(name); }
         catch (Exception e)
         {
-            Plugin.Log.LogWarning($"Field {typeof(T).Name}.{name} not found ({e.Message}) - the feature that reads it is off");
+            Plugin.Log.LogWarning($"Field {typeof(T).Name}.{name} not found ({e.Message}) - the feature that reads it is off. {ErrorLog.Alike(typeof(T), name)}");
             return null;
         }
     }
@@ -36,6 +36,16 @@ internal static class Reflect
 
     private static readonly List<string> _failedPatches = new List<string>();
     private static bool _checked;
+
+    /// <summary>
+    /// Compiles the methods of a patch that Harmony calls now (not its helpers: those may have a guard and a stand-in); throws when one names a member this game no longer has. Without it such a patch goes in, and the error comes inside the game's own method each time it runs
+    /// (a weapon destroyed, the map made): the game's code after it is then skipped (2026-12-24).
+    /// </summary>
+    internal static void Fits(Type patch)
+    {
+        foreach (MethodInfo m in patch.GetMethods(All))
+            if (m.Name is "Prefix" or "Postfix" or "Finalizer" or "Transpiler" or "Prepare" or "TargetMethod" && !m.ContainsGenericParameters) m.MethodHandle.GetFunctionPointer();   // (compiles it; RuntimeHelpers.PrepareMethod does nothing in Unity's Mono, tried in the game)
+    }
 
     /// <summary>A Harmony patch that could not be applied at start-up (Plugin), for the check's block.</summary>
     internal static void PatchFailed(string what) => _failedPatches.Add(what);
@@ -98,6 +108,8 @@ internal static class Reflect
         yield return Game("Fair mode: quiet contacts keep their track level", typeof(Vehicle), "_bestTrack");
         yield return Game("Mouse over the game's windows and menus", typeof(MouseControlState), "_isMouseOverNoesis");
         yield return Game("Mouse over the game's windows and menus", typeof(MouseControlState), "_isMouseOverContextMenu");
+        yield return Game("Clicks on Sensor View's menu kept from the 3D world", typeof(MouseControlState), "_currentState");
+        yield return Game("Bearings and error ellipses turned to the map's north", typeof(Utils), "TrueHeadingToUnityYaw");
         yield return Game("RBU depth charges' burst depth", typeof(RBU), "_detonationDepth");
         yield return Game("Laser designator spot", typeof(SensorSystemLaserDesignator), "TryDesignateTargetWithLaser");
         yield return Game("End markers: why a missile's guidance was lost", typeof(Missile), "_lastConnectionLossReason");
@@ -116,6 +128,8 @@ internal static class Reflect
 
         yield return Game("QA harness: weapon systems by ammunition", typeof(ObjectBase), "_ammunitionToWeaponSystemsDictionary");
         yield return Game("QA harness: camera pitch", typeof(CameraBase), "_pivotPitchAngle");
+        yield return Game("QA harness: camera heading", typeof(CameraBase), "_pivotYawAngle");
+        yield return Game("QA harness: camera distance", typeof(FollowCamera), "_maxDistanceFromPivot");
         yield return Game("QA harness: mission path", typeof(Globals), "currentMissionFilePath");
 
         // Metric Units (speed in m/s): by type name, its assembly name is not ours to know; not installed = not counted
@@ -153,19 +167,29 @@ internal static class Reflect
                 lines.Add($"Game check: {missing.Count} of {total} game / mod parts Sensor View reads by name are missing (renamed by a game or " +
                           $"mod update?){mods}. These features are off:");
                 foreach (var g in missing.GroupBy(x => x.feature))
+                {
                     lines.Add("    " + g.Key + ": " + string.Join(", ", g.Select(x => x.member)));
+                    foreach (var x in g) if (_alike.TryGetValue(x.member, out string like)) lines.Add($"        {x.member}: {like}");
+                }
             }
             if (_failedPatches.Count > 0)
             {
                 lines.Add($"Game check: {_failedPatches.Count} patch(es) failed at start-up (details above in the log):");
                 foreach (string p in _failedPatches) lines.Add("    " + p);
             }
-            Plugin.Log.LogWarning(string.Join(System.Environment.NewLine, lines));
+            Plugin.Log.LogWarning(string.Join(System.Environment.NewLine, lines) + ErrorLog.Versions());
         }
         catch (Exception e) { Plugin.LogOnce("game-check", e); }
     }
 
-    private static (string, string, bool?) Game(string feature, Type t, string member) => (feature, t.Name + "." + member, Has(t, member));
+    private static readonly Dictionary<string, string> _alike = new Dictionary<string, string>();
+
+    private static (string, string, bool?) Game(string feature, Type t, string member)
+    {
+        bool there = Has(t, member);
+        if (!there) _alike[t.Name + "." + member] = ErrorLog.Alike(t, member);
+        return (feature, t.Name + "." + member, there);
+    }
 
     private static (string, string, bool?) Mod(string feature, string assembly, string typeName, string member)
     {

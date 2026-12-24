@@ -74,7 +74,7 @@ internal static class Layers
         get
         {
             SensorViewCameraView view = Views.Now;
-            return view != null ? view.Plain ? _main : view.Layers : DrawingMain ? _main : _any;
+            return view != null ? view.Layers : DrawingMain ? _main : _any;
         }
     }
 

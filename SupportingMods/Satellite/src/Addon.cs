@@ -1,3 +1,4 @@
+using System;
 using AnchorChain;
 using SeaPower;
 using SensorView;
@@ -11,7 +12,7 @@ namespace SensorViewSatellite;
 //   Euromod Type 45's eu_GPS_Receiver sits ~127 nm above the ship): label "satellite link", no beam on the target, and its
 //   radio-command link drawn as a datalink line (DatalinkOnly).
 
-[ACPlugin("local.sensorview.satellite", "Sensor View - Euromod support", "1.0", after: new[] { "local.sensorview" })]
+[ACPlugin("local.sensorview.satellite", "Sensor View - Euromod support", "1.1", after: new[] { "local.sensorview" })]
 public class Entry : IAnchorChainMod
 {
     public void TriggerEntryPoint()
@@ -25,12 +26,12 @@ public sealed class SatelliteGuidance : SensorViewModule
 {
     private const float SatelliteAboveNm = 50f;
 
-    public override int MinApi => 11;
+    public override int MinApi => 14;
     public override string Name => "Euromod support";   // was "Satellite guidance support" (renamed 2026-11-12); ids unchanged
-    public override string Description => "Euromod SATCOM and satellite stand-ins: named, with a symbol of their own (a ground dish), no beam, datalink line.";
+    public override string Description => "SATCOM and satellite links named, with a symbol of their own; flying decoys (Nulka) with symbol, model and trail; laser weapons as a beam; Trident's empty carrier without an end mark; tip-over launches in the map's planned attack.";
 
     private static bool IsSatcom(AmmunitionParameters.MidCourseCorrection mcc) =>
-        mcc != null && (mcc.Index == 4 || mcc.GetType().Name == "SATCOMMCC");
+        mcc != null && mcc.GetType().Name.IndexOf("SATCOM", StringComparison.OrdinalIgnoreCase) >= 0;   // (Euromod's SATCOM.dll. Not by its number 4 any more: the game itself has 0 to 3, its next kind would be 4)
 
     private static bool IsSatellite(SensorSystem s)
     {
@@ -41,6 +42,7 @@ public sealed class SatelliteGuidance : SensorViewModule
     public override string GuidanceState(WeaponBase weapon)
     {
         var mcc = weapon?._ap?._midCourseCorrection;
+        if (SpentCarrier(weapon) == true) return "warheads away";
         if (mcc == null) return null;
         if (IsSatcom(mcc)) return "SATCOM";
         if ((mcc.IsRadioCommand || mcc.IsDatalink) && IsSatellite(weapon._guidingRadarSystem)) return "satellite link";
@@ -53,4 +55,19 @@ public sealed class SatelliteGuidance : SensorViewModule
     public override string GuidanceSymbol(WeaponBase weapon, string state) => state == "SATCOM" || state == "satellite link" ? Dish : null;
 
     public override bool? DatalinkOnly(SensorSystemRadar radar) => IsSatellite(radar) ? true : (bool?)null;
+
+    // ---- the Anchorchain Expansion Pack's parts (2026-12-24, all read by name: one that is missing, off or changed answers nothing) ----
+
+    /// <summary>Nulka, 3DDS (EnhancedDecoyMod): a chaff cloud to the game, moved about by the pack.</summary>
+    public override bool? FlyingDecoy(WeaponBase countermeasure) => countermeasure is ChaffCloud && Pack.FliesByItself(countermeasure) ? true : (bool?)null;
+
+    /// <summary>HELIOS fires rounds at 20,000 m/s. No gun comes near (a railgun: 2,000 to 8,000).</summary>
+    public override bool? LaserRounds(AmmunitionParameters ammunition) =>
+        ammunition._type == Ammunition.Type.Projectile && ammunition._muzzleVelocityInUnity / MetresToUnits >= 15000f ? true : (bool?)null;
+
+    public override bool? SpentCarrier(WeaponBase weapon) => weapon is Missile m && Pack.LetAllGo(m) ? true : (bool?)null;
+
+    public override SensorViewLaunch LaunchControl(AmmunitionParameters ammunition) => Pack.LaunchOf(ammunition);
+
+    private const float MetresToUnits = 1f / 67.200066f;
 }

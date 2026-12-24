@@ -39,7 +39,7 @@ internal static partial class Scene
         return Mathf.Max(o != null ? Models.RadiusOf(o) : 0f, 0.04f);
     }
 
-    private const float ModuleMaxRadius = 6f / 67.200066f;   // a radar module is at most ~12 m across; anything bigger is ship
+    private const float ModuleMaxRadius = 6f / GameNumbers.MetresPerUnit;   // a radar module is at most ~12 m across; anything bigger is ship
 
     /// <summary>
     /// Where an illuminator / radar beam starts and how wide it is there. A radar whose ini names a separate dish object (Radar=, a child
@@ -363,7 +363,7 @@ internal static partial class Scene
             // the numbers, for your own side's radars (once per sensor, so the log can be read instead of looking at pictures)
             if (owner.IsPlayerObject && !pending && _beamLogged.Count < 60 && _beamLogged.Add(s))   // count first: the set no longer grows (bug list 2026-11-12 #22)
             {
-                const float m = 67.200066f;
+                const float m = GameNumbers.MetresPerUnit;
                 Vector3 sp = s.SensorPosition;
                 Vector3 begin = dishT != null ? dishT.TransformPoint(local) : sp;
                 string mode = dishT != null ? (dome ? "DOME (mount's own round model)" : "DISH") : (s._sensorObject == null ? (mountOwnR > 0f ? "mount's own size (no separate dish object)" : "module (no separate dish object)") : (dishR <= 0f ? "module (dish object has no model)" : "module (dish too big or switched off)"));
@@ -426,7 +426,7 @@ internal static partial class Scene
         if (!p.Ok) { _twin[s] = (root, false, default, 0f, ""); return false; }
         Vector3 world = ot.TransformPoint(new Vector3(p.X, p.Y, p.Z));
         float rWorld = p.Radius * ot.lossyScale.x;
-        const float m = 67.200066f;
+        const float m = GameNumbers.MetresPerUnit;
         note = p.Front ? (p.Single ? $"forward dish {p.FaceA * m:0.0} m" : $"front dome {p.FaceA * m:0.0} m") : p.Single ? $"main dish {p.FaceA * m:0.0} m on the mount" : p.Transmit ? $"twin dishes {p.FaceA * m:0.0} m, one plainer: the transmitter" : $"twin dishes {p.FaceA * m:0.0} m: between them";
         _twin[s] = (root, true, root.InverseTransformPoint(world), rWorld / Mathf.Max(root.lossyScale.x, 1e-9f), note);
         string key = (owner._obp?._objectIniName ?? "?") + "|" + s._systemName + "|twin";
@@ -445,7 +445,7 @@ internal static partial class Scene
     private static bool DishShape(Transform dish, ObjectBase owner, out Vector3 centre, out float radius, out string note)
     {
         if (!Plugin.ShapeRules.Value) { centre = default; radius = 0f; note = "shape rules off"; return false; }   // to-do 46
-        const float m = 67.200066f;
+        const float m = GameNumbers.MetresPerUnit;
         centre = default;
         radius = 0f;
         Models.DetailedUnder(dish, owner, _dishFilters);
@@ -627,20 +627,14 @@ internal static partial class Scene
     }
 
     /// <summary>A field-of-view frustum: from the seeker end (radius r0) along axis, opening at the half angle, out to length.</summary>
-    /// <summary>
-    /// ceilingDeg >= 0: cut on top by a ceiling that starts at the seeker and rises ahead (along the axis' level heading) at that angle -
-    /// a surface shot's search basket (Scene.SurfaceFan): with the sea cut below, a thick fan whose height grows with range.
-    /// </summary>
-    /// skimNear > 0 (a sea-skimmer, Scene.SkimNear; user 2026-11-03, screenshot with lines from the missile: "I need it to project
-    /// like this"): instead, what the seeker looks down on, projected from the seeker - under a plane from the seeker to skimTop (world
-    /// units) above the sea at the full length ("as tall as a carrier"), above a plane from the seeker down to the sea at skimNear x
-    /// length, and above the sea; both planes level across the heading; every cut face filled.
-    /// </summary>
-    private static void FovFrustum(Vector3 nose, float r0, Vector3 axis, float halfAngleDeg, float length, Color col, float alpha, Vector3 cutNormal = default,
-                                   float ceilingDeg = -1f, float skimNear = -1f, float skimTop = 0f)
+    private static void FovFrustum(Vector3 nose, float r0, Vector3 axis, float halfAngleDeg, float length, Color col, float alpha, Vector3 cutNormal = default)
     {
         _ofSeeker = true;
-        try { FovShape(nose, r0, axis, halfAngleDeg, length, col, alpha, cutNormal, ceilingDeg, skimNear, skimTop); }
+        try
+        {
+            if (axis.sqrMagnitude < 1e-8f || length < 1e-3f) return;
+            Frustum(nose, r0, nose + axis.normalized * length, r0 + Mathf.Tan(halfAngleDeg * Mathf.Deg2Rad) * length, col, alpha, cutNormal, 1);
+        }
         finally { _ofSeeker = false; }
     }
 
@@ -651,53 +645,6 @@ internal static partial class Scene
         try { Link(from, rFrom, captureFrom, to, rTo, captureTo, col, alpha, cutNormal); }
         finally { _ofSeeker = false; }
     }
-
-    private static void FovShape(Vector3 nose, float r0, Vector3 axis, float halfAngleDeg, float length, Color col, float alpha, Vector3 cutNormal, float ceilingDeg, float skimNear, float skimTop)
-    {
-        if (axis.sqrMagnitude < 1e-8f || length < 1e-3f) return;
-        axis.Normalize();
-        Vector3 level = new Vector3(axis.x, 0f, axis.z);
-        if (skimNear > 0f && nose.y > 1e-4f && level.sqrMagnitude > 1e-6f)
-        {
-            level.Normalize();
-            float along = Vector3.Dot(nose, level);
-            // top: from the seeker to skimTop above the sea at the full length: y <= nose.y - tanT x (distance ahead)
-            float tanT = (nose.y - Mathf.Max(0f, skimTop)) / length;
-            _topN = -level * tanT - Vector3.up;
-            _topD = nose.y + tanT * along;
-            _topCut = true;
-            // bottom: from the seeker down to the sea at skimNear x length: y >= nose.y - tanB x (distance ahead)
-            float tanB = nose.y / Mathf.Max(1e-4f, skimNear * length);
-            _botN = Vector3.up + level * tanB;
-            _botD = -(nose.y + tanB * along);
-            _botCut = true;
-            _forceSea = true;   // the strip lies on the water whatever ClipAtSea says
-            // finally: an exception must not leave the cuts on for later shapes (bug list 2026-11-12 #18)
-            try { Frustum(nose, r0, nose + axis * length, r0 + Mathf.Tan(halfAngleDeg * Mathf.Deg2Rad) * length, col, alpha, cutNormal, 1); }
-            finally { _topCut = _botCut = _forceSea = false; }
-            return;
-        }
-        if (ceilingDeg >= 0f && level.sqrMagnitude > 1e-6f)
-        {
-            // keep y <= nose.y + tan * (distance ahead): f(p) = dot(n, p) + d >= 0
-            level.Normalize();
-            float tan = Mathf.Tan(Mathf.Clamp(ceilingDeg, 0f, 80f) * Mathf.Deg2Rad);
-            _topN = level * tan - Vector3.up;
-            _topD = nose.y - tan * Vector3.Dot(nose, level);
-            _topCut = true;
-        }
-        try { Frustum(nose, r0, nose + axis * length, r0 + Mathf.Tan(halfAngleDeg * Mathf.Deg2Rad) * length, col, alpha, cutNormal, 1); }
-        finally { _topCut = false; }
-    }
-
-    /// <summary>The ceiling of a surface shot's search basket while it is drawn (FovFrustum): keep dot(_topN, p) + _topD >= 0.</summary>
-    private static bool _topCut;
-    private static Vector3 _topN;
-    private static float _topD;
-    // a sea-skimmer's floor (keep dot(_botN, p) + _botD >= 0) and its sea cut whatever ClipAtSea says
-    private static bool _botCut, _forceSea;
-    private static Vector3 _botN;
-    private static float _botD;
 
     /// <summary>Which side of the sea surface (y = 0, the plane the drop lines end on) the shape being drawn keeps: +1 above, -1 below, 0 all.</summary>
     private static int _seaKeep;
@@ -723,52 +670,34 @@ internal static partial class Scene
     private static Color[] _polyC = new Color[8], _polyD = new Color[8];
 
     /// <summary>
-    /// A triangle of the shape being drawn, cut by the sea surface (_seaKeep) and a surface shot's ceiling (_topCut): the polygon that
+    /// A triangle of the shape being drawn, cut by the sea surface (_seaKeep): the polygon that
     /// is left (colours interpolated) as a fan of triangles.
     /// </summary>
     private static void SeaTri(Vector3 a, Color ca, Vector3 b, Color cb, Vector3 c, Color cc)
     {
-        if (_seaKeep == 0 && !_topCut && !_botCut) { Tri(a, ca, b, cb, c, cc); return; }
+        if (_seaKeep == 0) { Tri(a, ca, b, cb, c, cc); return; }
         _polyP[0] = a; _polyP[1] = b; _polyP[2] = c;
         _polyC[0] = ca; _polyC[1] = cb; _polyC[2] = cc;
         int n = 3;
-        _capPlane = 1;
-        if (_seaKeep != 0) n = ClipPoly(n, new Vector3(0f, _seaKeep, 0f), 0f);
-        _capPlane = 2;
-        if (_topCut && n >= 3) n = ClipPoly(n, _topN, _topD);
-        _capPlane = 3;
-        if (_botCut && n >= 3) n = ClipPoly(n, _botN, _botD);
-        _capPlane = 0;
+        n = ClipPoly(n, new Vector3(0f, _seaKeep, 0f), 0f);
         for (int i = 1; i + 1 < n; i++) Tri(_polyP[0], _polyC[0], _polyP[i], _polyC[i], _polyP[i + 1], _polyC[i + 1]);
     }
 
-    // where the shape being drawn crosses the sea (1) and the ceiling (2): the outline of the cut, filled by FinishCuts
-    private static int _capPlane;
-    private static readonly List<(Vector3 p, Color c)> _capSea = new List<(Vector3, Color)>(), _capTop = new List<(Vector3, Color)>(),
-        _capBot = new List<(Vector3, Color)>();
+    // where the shape being drawn crosses the sea: the outline of the cut, filled by FinishCuts
+    private static readonly List<(Vector3 p, Color c)> _capSea = new List<(Vector3, Color)>();
     private static readonly List<(float angle, Vector3 p, Color c)> _capSorted = new List<(float, Vector3, Color)>();
 
     /// <summary>
     /// After a cut shape: fills each cut with a cap (user 2026-11-01: "nothing to fill the gap") - the shapes are convex, so the points
-    /// where their triangles crossed a plane outline a convex polygon on it; sorted round their middle and drawn as a fan. The sea cap
-    /// is cut by the ceiling too.
+    /// where their triangles crossed a plane outline a convex polygon on it; sorted round their middle and drawn as a fan.
     /// </summary>
     private static void FinishCuts()
     {
-        // each cap is cut by the planes applied after its own (sea, then ceiling, then a sea-skimmer's floor): their crossing points
-        // were found on triangles already cut by the earlier planes
-        if (!_noCaps)
-        {
-            if (_capSea.Count >= 3) CapPolygon(_capSea, new Vector3(0f, 1f, 0f), 1);
-            if (_capTop.Count >= 3) CapPolygon(_capTop, _topN, 2);
-            if (_capBot.Count >= 3) CapPolygon(_capBot, _botN, 3);
-        }
+        if (_capSea.Count >= 3) CapPolygon(_capSea, new Vector3(0f, 1f, 0f));
         _capSea.Clear();
-        _capTop.Clear();
-        _capBot.Clear();
     }
 
-    private static void CapPolygon(List<(Vector3 p, Color c)> pts, Vector3 normal, int own)
+    private static void CapPolygon(List<(Vector3 p, Color c)> pts, Vector3 normal)
     {
         Vector3 n = normal.normalized;
         Vector3 e1 = Vector3.Cross(n, Mathf.Abs(n.y) < 0.9f ? Vector3.up : Vector3.right).normalized, e2 = Vector3.Cross(n, e1);
@@ -789,14 +718,7 @@ internal static partial class Scene
             var a = _capSorted[i];
             var b = _capSorted[(i + 1) % _capSorted.Count];
             if ((b.p - a.p).sqrMagnitude < 1e-12f) continue;
-            bool byTop = own < 2 && _topCut, byBot = own < 3 && _botCut;
-            if (!byTop && !byBot) { Tri(mid, midC, a.p, a.c, b.p, b.c); continue; }
-            _polyP[0] = mid; _polyP[1] = a.p; _polyP[2] = b.p;
-            _polyC[0] = midC; _polyC[1] = a.c; _polyC[2] = b.c;
-            int m = 3;
-            if (byTop) m = ClipPoly(m, _topN, _topD);
-            if (byBot && m >= 3) m = ClipPoly(m, _botN, _botD);
-            for (int k = 1; k + 1 < m; k++) Tri(_polyP[0], _polyC[0], _polyP[k], _polyC[k], _polyP[k + 1], _polyC[k + 1]);
+            Tri(mid, midC, a.p, a.c, b.p, b.c);
         }
     }
 
@@ -815,9 +737,7 @@ internal static partial class Scene
                 float t = dp / (dp - dq);
                 _polyQ[m] = Vector3.Lerp(p, q, t);
                 _polyD[m] = Color.Lerp(cp, cq, t);
-                if (_capPlane == 1) _capSea.Add((_polyQ[m], _polyD[m]));
-                else if (_capPlane == 2) _capTop.Add((_polyQ[m], _polyD[m]));
-                else if (_capPlane == 3) _capBot.Add((_polyQ[m], _polyD[m]));
+                _capSea.Add((_polyQ[m], _polyD[m]));
                 m++;
             }
         }
@@ -896,7 +816,7 @@ internal static partial class Scene
         _shellA = a;
         _shellLen = (b - a).magnitude;
         _shellAxis = (b - a) / Mathf.Max(_shellLen, 1e-6f);
-        _shellCam = _camPos;   // (Draw sets it from the camera; the menu's pictures set it themselves)
+        _shellCam = _camPos;   // (Draw sets it from the camera)
         // every shell the same faint alpha: all of them together (front and back wall) give about the beam's own brightness x
         // the strength setting just outside the beam
         try
@@ -914,7 +834,7 @@ internal static partial class Scene
     // Share an existing 3D halo when the two screenspace profiles are close and their glow and cap settings agree.
     private static bool ShareGlow(Vector3 a, float ra, Vector3 b, float rb, Color color, int shells, bool roundCap, int cutEnd)
     {
-        if (!_shareOverlappingGlow || _pvActive || _drawCam == null || _topCut || _botCut || _forceSea || _outline != null) return false;
+        if (!_shareOverlappingGlow || _drawCam == null || _outline != null) return false;
         if (LookSettings.ClipAtSea.Now)
         {
             float pad = 1.6f * Mathf.Max(ra, rb);
@@ -941,11 +861,10 @@ internal static partial class Scene
     private static int _viewPlanesFrame = -1;
     private static Camera _viewPlanesCam;
 
-    /// <summary>The box round a..b, grown by r (a rounded end bulges up to its radius), is outside the main view's camera frustum.
-    /// Never in the menu's pictures.</summary>
+    /// <summary>The box round a..b, grown by r (a rounded end bulges up to its radius), is outside the main view's camera frustum.</summary>
     private static bool OffScreen(Vector3 a, Vector3 b, float r)
     {
-        if (_pvActive || _drawCam == null) return false;
+        if (_drawCam == null) return false;
         if (_viewPlanesFrame != Time.frameCount || _viewPlanesCam != _drawCam)
         {
             GeometryUtility.CalculateFrustumPlanes(_drawCam, _viewPlanes);
@@ -969,7 +888,7 @@ internal static partial class Scene
 
     private static int GlowShellsFor(Vector3 a, float ra, Vector3 b, float rb, float gw)
     {
-        if (_pvActive || _drawCam == null) return Looks.GlowShells;
+        if (_drawCam == null) return Looks.GlowShells;
         Transform ct = _drawCam.transform;
         Vector3 forward = ct.forward, eye = ct.position;
         float da = Vector3.Dot(a - eye, forward), db = Vector3.Dot(b - eye, forward);
@@ -999,7 +918,7 @@ internal static partial class Scene
         if (len < 1e-4f) return;
         Vector3 axis = d / len;
         Vector2[] shape = _outline != null && _outlineFrame == Time.frameCount ? _outline : null;
-        bool soft = !_shell && !Views.Map && !Plugin.HybridView.Value && (_ofSeeker ? M.ConeGlow.Value && Plugin.SoftBeams.Value : LookSettings.SoftBeams.Now) && (_drawCam != null || _pvActive);   // (no glow on a map: user 2026-12-22)
+        bool soft = !_shell && !Views.Map && !Plugin.HybridView.Value && (_ofSeeker ? M.ConeGlow.Value && Plugin.SoftBeams.Value : LookSettings.SoftBeams.Now) && _drawCam != null;   // (no glow on a map: user 2026-12-22)
         if (!_shell)
         {
             float width = soft && LookSettings.BeamGlowStrength.Now > 0f ? Mathf.Max(1f, LookSettings.BeamGlowWidth.Now) : 1f;
@@ -1075,7 +994,7 @@ internal static partial class Scene
                 if (cutEnd == 1) ca = sum / steps; else cb = sum / steps;
             }
         }
-        _seaKeep = _forceSea ? 1 : _wholeShape ? 0 : SeaSide(col);
+        _seaKeep = SeaSide(col);
         for (int i = 1; i <= steps; i++)
         {
             Vector3 pa = _ringA[i - 1], na = _ringA[i], pb = _ringB[i - 1], nb = _ringB[i];
@@ -1142,7 +1061,7 @@ internal static partial class Scene
         return list;
     }
 
-    private const float CavitationRangeUnits = 10f * 1852f / 67.200066f;   // only within 10 nm of the selected / spectated unit
+    internal static float CavitationRangeUnits = 10f * 1852f / GameNumbers.MetresPerUnit;   // only within 10 nm of the selected / spectated unit
 
     /// <summary>
     /// Cavitating ships and submarines (as their label says, so only what your side hears in fair mode), while the unit you have
@@ -1161,6 +1080,7 @@ internal static partial class Scene
         if (!ShipOrSub(spec)) spec = null;
         if (!ShipOrSub(sel)) sel = null;
         if (spec == null && sel == null) return;   // (also with CavitationForAll: it only lifts the 10 nm limit)
+        if (!M.Cavitation.Value) return;
         bool full = Plugin.AllCavitation.Value;   // (was Full mode) every cavitating unit, at any range (fair mode: those your side hears)
         // the game's own particle camera (layer 18, on while the camera is near or under the water) shows it already: not twice
         // (that camera is on just above the water too, but its bubbles have a shader that shows them only from below: user 2026-12-23, "cavitation not rendering above water")
@@ -1254,7 +1174,7 @@ internal static partial class Scene
             Contact c = contacts[i];
             if (!(c.Obj is Aircraft ac) || c.Dead || Runner.HiddenUnit(c.Obj)) continue;
             ParticleSystem root;
-            try { root = ac.Ap?._shockCone; } catch { continue; }
+            try { root = ac.Ap?._shockCone; } catch (System.Exception e) { Plugin.NoteOnce("shock-cone", e); continue; }
             if (root == null) continue;
             // keep it simulating although no camera sees it (the sensor view's camera draws nothing of the scene)
             if (!_coneSystems.TryGetValue(root, out ParticleSystem[] systems))
@@ -1401,19 +1321,7 @@ internal static partial class Scene
         return d.sqrMagnitude <= CavitationRangeUnits * CavitationRangeUnits;
     }
 
-    private static float Hash01(int n)
-    {
-        unchecked
-        {
-            uint x = (uint)n * 2654435761u;
-            x ^= x >> 15;
-            x *= 2246822519u;
-            x ^= x >> 13;
-            return (x & 0xFFFFFF) / 16777216f;
-        }
-    }
-
-    private const float DefaultPropRadius = 2.5f / 67.200066f;   // a 5 m propeller, when the model has none of its own
+    internal static float DefaultPropRadius = 2.5f / GameNumbers.MetresPerUnit;   // a 5 m propeller, when the model has none of its own
     private static readonly Dictionary<Transform, (float radius, int frame)> _propRadius = new Dictionary<Transform, (float, int)>();
 
     /// <summary>Half the size of the propeller model (its blades) under the propulsion mount, re-measured every ten seconds or so.</summary>
@@ -1424,7 +1332,7 @@ internal static partial class Scene
         try { r = RendererRadius(prop, owner); }
         catch (System.Exception e) { Plugin.LogOnce("prop-size", e); }
         // nothing drawn under the mount, or a mount that holds far more than a propeller: a 5 m propeller
-        if (r <= 0f || r > 6f / 67.200066f) r = DefaultPropRadius;
+        if (r <= 0f || r > 6f / GameNumbers.MetresPerUnit) r = DefaultPropRadius;
         if (_propRadius.Count > 500) _propRadius.Clear();
         _propRadius[prop] = (r, Time.frameCount);
         return r;

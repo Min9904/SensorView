@@ -58,8 +58,6 @@ internal static class Tx
 
     internal static bool TitleCase => _titleCode ?? _titleFile ?? true;
 
-    internal static bool HasReplace => _replaceFiles.Count > 0 || _replaceCode.Count > 0;
-
     internal static string Get(string key, string def)
     {
         if (_fromCode.Count > 0 && _fromCode.TryGetValue(key, out string v)) return v;

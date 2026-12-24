@@ -13,8 +13,8 @@ internal sealed class Picture
 
     internal readonly SensorViewCameraView View;
     private readonly Land _land = new Land(), _wide = new Land();   // (the second: rougher ground 800 nm round, for what the fine one has not got yet)
+    private readonly HighGround _warning = new HighGround();
     private const float WideNm = 800f, WideTexels = 1536f;
-    internal const float TurnPerPixel = 0.5f, TiltPerPixel = 0.35f;
     private readonly string _name;
     private RenderTexture _rt;                                 // drawn with 4 samples a pixel; Shown is what the interface shows
 
@@ -98,7 +98,7 @@ internal sealed class Picture
     internal bool Ready => _rt != null && View.Camera != null;
     internal int Width => _rt != null ? _rt.width : 0;
     internal int Height => _rt != null ? _rt.height : 0;
-    internal string LandNote => _land.Last + " | wide: " + _wide.Last;
+    internal string LandNote => _land.Last + " | wide: " + _wide.Last + " | warning: " + _warning.Last;
 
     /// <summary>Makes the textures fit; true when they are new (Shown is another one).</summary>
     internal bool Fit(int w, int h)
@@ -119,7 +119,7 @@ internal sealed class Picture
         if (Shown != null) { Shown.Release(); UnityEngine.Object.Destroy(Shown); Shown = null; }
     }
 
-    internal void Forget() { _land.Forget(); _wide.Forget(); _length.Clear(); }
+    internal void Forget() { _land.Ground.Over = null; _warning.Forget(); _land.Forget(); _wide.Forget(); _length.Clear(); }
 
     internal void Draw()
     {
@@ -145,14 +145,21 @@ internal sealed class Picture
         float size = Rows.SymbolSize.Value / 100f * Scale;
         View.SymbolPixels = 10f * size;                       // (half a symbol of the game's map: its brackets are 22.5 across)
         View.StrokePixels = 1.6f * Mathf.Max(0.8f, size);
-        View.ModelMinPixels = Least * Scale;
+        View.ModelMinPixels = Mod.ModelPixels.Value * Scale;
         View.MiniatureOf = Rows.ModelScale.Value > 1.01f ? _sizeOf : null;
         View.Buoys = Rows.Buoys.Value != BuoyLook.Off;
         View.BuoyLabels = Rows.Buoys.Value == BuoyLook.Labels;
         View.WholeLabels = Rows.WholeLabels.Value;
-        View.LabelStyle = SensorViewLabelStyle.Classic + (int)Rows.LabelStyle.Value;
+        View.LabelStyle = SensorViewLabelStyle.Labels + (int)Rows.LabelStyle.Value;
+        View.LabelRows = 2 + (int)Rows.LabelRows.Value;
+        View.LabelSpeed = (int)Rows.LabelSpeed.Value;
+        View.SeekerCones = (int)Rows.Cones.Value;
+        View.GuidanceLines = (int)Rows.Links.Value;
+        View.WakeDotPixels = Rows.WakeDot.Value;
         View.GroupWeaponLabels = Rows.Munitions.Value;
         View.GroupWeaponsWithinNm = Rows.MunitionsWithin.Value;
+        View.GroupWeaponsWithinPixels = Rows.MunitionsPixels.Value;
+        View.TextSize = Mathf.RoundToInt(Rows.TextSize.Value);
         View.GroupOf = Rows.Merge.Value ? Chart.FormationOf : (Func<ObjectBase, object>)null;
         View.Foot = Rows.ChartText.Value ? _foot ??= o => Chart.Foot(this, o) : null;
         View.Centre = Game.ToWorld(Centre);
@@ -176,6 +183,8 @@ internal sealed class Picture
             float far = WideNm * Game.UnitsPerNm;
             _wide.Want(Centre, new Vector2(far, far), 2f * far / WideTexels, wide: true);
             _land.Ground.Under = _land.Covers ? null : _wide.Ground;
+            try { _warning.Offset = _land.Ground.Offset; _warning.Want(_land, View.Camera, Range / Height); }
+            catch (Exception e) { Mod.LogOnce("terrain-warning", e); }
         }
         RenderTexture was = RenderTexture.active;
         View.Render();
@@ -185,7 +194,6 @@ internal sealed class Picture
 
     // ---- how large each model is ----
 
-    private const float Least = 12f;     // pixels: a shorter model is nothing to see, its symbol stands there
     private static readonly Dictionary<ObjectBase, (float length, float until)> _length = new Dictionary<ObjectBase, (float, float)>();
     private readonly Func<ObjectBase, float> _sizeOf;
     private Func<ObjectBase, string> _foot;
@@ -201,7 +209,7 @@ internal sealed class Picture
             _length[o] = l = (SensorViewCameraView.LengthOf(o), now + 2f);
         }
         float size = l.length * Rows.ModelScale.Value * Height / Range;
-        return size < Least * Scale ? 0f : size;
+        return size < Mod.ModelPixels.Value * Scale ? 0f : size;
     }
 
     /// <summary>The camera, from what it looks at, the turn and the tilt.</summary>

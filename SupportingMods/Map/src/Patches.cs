@@ -18,6 +18,8 @@ internal static class TiltPatch
 {
     private static readonly MethodInfo _toView = AccessTools.PropertySetter(typeof(ViewTransform), "MapToViewMatrix"), _toMap = AccessTools.PropertySetter(typeof(ViewTransform), "ViewToMapMatrix");
 
+    private static void Prepare() { if (_toView == null || _toMap == null) throw new MissingMemberException("ViewTransform", "MapToViewMatrix / ViewToMapMatrix"); }
+
     private static void Postfix(ViewTransform __instance, Point viewCenter)
     {
         Skin skin = Skin.Of(__instance);
@@ -108,23 +110,23 @@ internal static class MapDrawPatch
     }
 }
 
-/// <summary>Our windows' maps live with the game's: brought up to date with them, gone before them.</summary>
+/// <summary>Our windows' maps live with the game's: brought up to date with them, gone before them. Nothing of ours may throw in here: it would end the game's own OnStart / OnLateUpdate / OnDestroy.</summary>
 [HarmonyPatch(typeof(MainGameViewModel), nameof(MainGameViewModel.OnLateUpdate))]
 internal static class MapsUpdatePatch
 {
-    private static void Postfix() => Windows.LateUpdate();
+    private static void Postfix() { try { Windows.LateUpdate(); } catch (Exception e) { Mod.LogOnce("maps-update", e); } }
 }
 
 [HarmonyPatch(typeof(MainGameViewModel), nameof(MainGameViewModel.OnStart))]
 internal static class MapsStartPatch
 {
-    private static void Prefix() => Windows.CloseAll();
+    private static void Prefix() { try { Windows.CloseAll(); } catch (Exception e) { Mod.LogOnce("maps-close", e); } }
 }
 
 [HarmonyPatch(typeof(MainGameViewModel), "OnDestroy")]
 internal static class MapsEndPatch
 {
-    private static void Prefix() => Windows.CloseAll();
+    private static void Prefix() { try { Windows.CloseAll(); } catch (Exception e) { Mod.LogOnce("maps-close", e); } }
 }
 
 /// <summary>

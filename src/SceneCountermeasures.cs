@@ -19,7 +19,7 @@ internal static partial class Scene
     internal enum CmKind { Chaff, PoweredDecoy, Noisemaker, SeaDecoy }
 
     /// <summary>Chaff and flares are left to the game's own effect, with no mark or label of Sensor View's (to-do 123). The old looks
-    /// (cumulus, dipole dots, flare track) stay in the code for the menu's "?" pictures.</summary>
+    /// (cumulus, dipole dots, flare track) stay in the code behind this switch.</summary>
     internal static readonly bool ChaffAsIs = true;
 
     internal static CmKind KindOfCm(ObjectBase o)
@@ -27,7 +27,7 @@ internal static partial class Scene
         if (o._type == ObjectBase.ObjectType.Noisemaker) return CmKind.Noisemaker;
         if (o._type == ObjectBase.ObjectType.Decoy) return CmKind.SeaDecoy;
         // A countermeasure can use a missile payload. Chaff ammunition stays chaff through launch and bloom.
-        return o is WeaponBase w && w._ap?._type == Ammunition.Type.Missile ? CmKind.PoweredDecoy : CmKind.Chaff;
+        return o is WeaponBase w && (w._ap?._type == Ammunition.Type.Missile || Truth.FlyingDecoy(w)) ? CmKind.PoweredDecoy : CmKind.Chaff;
     }
 
     // ---- chaff life (E) ----
@@ -108,11 +108,14 @@ internal static partial class Scene
         {
             case CmKind.PoweredDecoy:
             {
-                // a diamond, and a line the way it flies (no pulse: it is a flying thing, not a cloud)
-                Seg(c.Pos + up * (h * 0.45f), c.Pos + right * (h * 0.45f), col);
-                Seg(c.Pos + right * (h * 0.45f), c.Pos - up * (h * 0.45f), col);
-                Seg(c.Pos - up * (h * 0.45f), c.Pos - right * (h * 0.45f), col);
-                Seg(c.Pos - right * (h * 0.45f), c.Pos + up * (h * 0.45f), col);
+                // a diamond, unless its model is drawn, and a line the way it flies (no pulse: it is a flying thing, not a cloud)
+                if (!Models.Drawn.Contains(c.Obj))
+                {
+                    Seg(c.Pos + up * (h * 0.45f), c.Pos + right * (h * 0.45f), col);
+                    Seg(c.Pos + right * (h * 0.45f), c.Pos - up * (h * 0.45f), col);
+                    Seg(c.Pos - up * (h * 0.45f), c.Pos - right * (h * 0.45f), col);
+                    Seg(c.Pos - right * (h * 0.45f), c.Pos + up * (h * 0.45f), col);
+                }
                 Vector3 v = c.Obj.UnityVelocityVector;
                 if (v.sqrMagnitude > 1e-10f) Line(c.Pos, c.Pos + v.normalized * (h * 1.8f), col, a, 0f);
                 return;
@@ -148,7 +151,7 @@ internal static partial class Scene
         CumulusLook(c.Pos, puffs ? _puffs : null, c.Obj.GetInstanceID(), right, up, camPos, h, a, col, strength, spreadM);
     }
 
-    /// <summary>A ship's chaff cloud (split out 2026-11-10: the menu's "?" picture uses it too).</summary>
+    /// <summary>A ship's chaff cloud (split out 2026-11-10).</summary>
     internal static void CumulusLook(Vector3 pos, List<Vector3> puffs, int seed, Vector3 right, Vector3 up, Vector3 camPos, float h, float a, Color col, float strength, float spreadM)
     {
         float S = Mathf.Max(h * 0.6f, spreadM / (float)Runner.MetersPerUnit);   // 1 sigma, world units
@@ -194,7 +197,7 @@ internal static partial class Scene
         AirBundleLook(c.Pos, c.Obj.UnityVelocityVector, pts, right, up, h, a, col, strength, spreadM, c.Obj.GetInstanceID());
     }
 
-    /// <summary>An aircraft's chaff / flare bundle along its track (split out 2026-11-10 for the "?" picture).</summary>
+    /// <summary>An aircraft's chaff / flare bundle along its track (split out 2026-11-10).</summary>
     internal static void AirBundleLook(Vector3 pos, Vector3 vel, List<Vector3> track, Vector3 right, Vector3 up, float h, float a, Color col, float strength, float spreadM, int seed)
     {
         float L = Mathf.Max(h * 0.8f, spreadM / (float)Runner.MetersPerUnit * 1.5f);
@@ -238,7 +241,7 @@ internal static partial class Scene
             if (!(c.Obj is WeaponBase w) || w == null || c.IsCountermeasure || c.Dead || c.IsBuoy || c.IsMine || c.LabelOnly) continue;
             ObjectBase cm = CapturedBy(w);
             // (strict fair: not your weapon chasing another side's decoy either - the game does not say it was decoyed)
-            if (cm == null || cm.IsDestroyed || !(everything || (c.Own && !Plugin.Strict) || _cmShown.Contains(cm))) continue;
+            if (cm == null || cm.IsDestroyed || !(everything || (c.Own && ViewRules.Details) || _cmShown.Contains(cm))) continue;
             if (!LookSettings.DecoyCaptureLines.Of(Cats.Of(cm))) continue;   // the decoy's countermeasures section
             // another side's weapon in the fair modes: from where it is drawn (its symbol at the map's spot), not its real nose
             Vector3 from = !everything && !c.Own ? c.Pos : Models.NoseOf(w), to = cm.transform.position;

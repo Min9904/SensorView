@@ -30,7 +30,7 @@ internal sealed class LabelFields
 
     internal void Set(string name, string value, Color col = default)
     {
-        if (Plugin.Strict && StrictHidden.Contains(name)) return;
+        if (!ViewRules.Details && StrictHidden.Contains(name)) return;
         if (!string.IsNullOrEmpty(value)) _f[name] = (value, col);
     }
 
@@ -260,7 +260,7 @@ internal static class Layouts
             if (obj is WeaponBase w) own = w._ap?._ammunitionFileName;
             else if (!ReferenceEquals(obj, null) && obj != null) own = obj._obp?._objectIniName;
         }
-        catch { own = null; }
+        catch (Exception e) { Plugin.NoteOnce("layout-for", e); own = null; }
         if (own != null && (_byName.Count > 0 || _wild.Count > 0))
         {
             if (!_forName.TryGetValue(own, out Layout specific))

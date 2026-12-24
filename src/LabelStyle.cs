@@ -15,7 +15,7 @@ namespace SensorView;
 ///  - Status is a stack: what guides it (DL, RC, Wire; IOG only while there is no link), its seeker by kind, TRK once that has found something, then what is
 ///    wrong, in red. Every word has one symbol; what has none stands there as its word.
 ///  - Out of action (failed, wrecked, destroyed): X name, the reason under the name, nothing else. Unguided weapons: the name. A lost track: "name ()".
-/// Classic, the default, is the layouts of Layout.cs; a layout of a mod or of the user's own file goes before any style. The values come from LabelFields, so
+/// Classic (its own switch in Developer cut since 2026-12-24, for the view and the map) is the layouts of Layout.cs; a layout of a mod or of the user's own file goes before any style. The values come from LabelFields, so
 /// what fair and strict fair hide stays hidden.
 /// </summary>
 internal static class LabelStyle
@@ -33,10 +33,13 @@ internal static class LabelStyle
         internal Color Colour;              // the label's own
     }
 
-    internal static Mode Now => Over ?? (M.LabelStyle != null ? M.LabelStyle.Value : Mode.Classic);
+    internal static Mode Now => M.ClassicLabels == null || M.ClassicLabels.Value ? Mode.Classic : Over ?? (Mode)((int)M.LabelStyle.Value + 1);
     /// <summary>While a map's labels are written: its own style (SensorViewCameraView.LabelStyle).</summary>
     internal static Mode? Over;
-    internal static bool Relative => Now != Mode.Classic && M.LabelSpeed.Value != SpeedKind.Speed;
+    // (while a map's labels are written: the rows and speed it has of its own)
+    private static SpeedKind Speeds => Over != null && Views.StyleSpeed >= 0 && Views.StyleSpeed <= 2 ? (SpeedKind)Views.StyleSpeed : M.LabelSpeed.Value;
+    private static RowCount Rows => Over != null && Views.StyleRows >= 2 && Views.StyleRows <= 4 ? (RowCount)(Views.StyleRows - 2) : M.LabelRows.Value;
+    internal static bool Relative => Now != Mode.Classic && Speeds != SpeedKind.Speed;
 
     /// <summary>Rows a pixel further apart than letters need: symbols are taller.</summary>
     internal static readonly Layout Spacing = new Layout { Name = "style", Source = "Sensor View", LineSpacing = 14f };
@@ -87,7 +90,7 @@ internal static class LabelStyle
     private static int Numbers(LabelFields f)
     {
         _numbers.Clear();
-        SpeedKind kind = M.LabelSpeed.Value;
+        SpeedKind kind = Speeds;
         bool speed = f.TryGet("speed", out string v, out Color c), rel = f.TryGet("relspeed", out string r, out Color rc) && kind != SpeedKind.Speed;
         // (the selected unit has no speed relative to itself: its own then)
         bool own = speed && (kind != SpeedKind.Relative || !rel);
@@ -173,7 +176,7 @@ internal static class LabelStyle
         if (ap == null) return;
         bool linked = false;
         // an addon knows better (ExtendedGuidance's states, SATCOM): its own words
-        if (!Plugin.Strict && Truth.GuidanceState(m) is string told)
+        if (ViewRules.Details && Truth.GuidanceState(m) is string told)
         {
             char symbol = Truth.GuidanceSymbol(m, told);
             _status.Add(new Bit { Kind = "guidance", Text = _words || symbol == '\0' ? told : symbol.ToString(), Col = Truth.GuidanceColour(m, told), Guide = symbol != '\0' });
@@ -316,7 +319,7 @@ internal static class LabelStyle
         int cut = Numbers(f);
         (string state, Color stateCol) = State(f, o);
         Status(f, o);
-        switch (M.LabelRows.Value)
+        switch (Rows)
         {
             case RowCount.Two:
                 PutStatus(lines, state, stateCol, "  ");

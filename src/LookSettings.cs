@@ -7,7 +7,7 @@ namespace SensorView;
 /// The look settings that were one value for every weapon in Etc and now have one copy per weapon / countermeasure section (user
 /// 2026-11-24, menu layout editor v4: "SPLIT" rows). Each copy lives in its section's cfg section under the old key
 /// ([Ship.SAM] SeekerConeOpacity ...); layout 6 seeds every copy from the old single value once (Plugin.MigrateMenuLayout4). The old
-/// single entries stay bound and are the fallback for drawings with no section (other mods' extension cones, previews).
+/// single entries stay bound and are the fallback for drawings with no section (other mods' extension cones).
 ///
 /// Reading: <c>LookSettings.ConeOpacity.Of(cat)</c> for a drawing that knows its weapon's section, or <c>.Now</c> inside the shared
 /// cone / beam helpers, which read the section the caller set with <see cref="At"/> (Scene / SceneWeapons set it before each
@@ -38,39 +38,16 @@ internal static class LookSettings
     internal static void Clear() => _has = false;
 
     internal static Look<float> ConeOpacity, MunitionConeWidth, SeekerFramePosition, SeekerFovFill, BeamGlowWidth, BeamGlowStrength,
-        SurfaceSearchFanDeg, SeaSkimmerStartPercent, SeaSkimmerEndHeightM, FastGunRpm, WeaponTrailSeconds, DeathMarkerSeconds,
+        SurfaceSearchFanDeg, FastGunRpm, WeaponTrailSeconds, DeathMarkerSeconds,
         ExplosionSeconds, ExplosionOpacity;
-    internal static Look<bool> SeekerFromShape, ObliqueCones, RoundedConeEnds, SoftBeams, ClipAtSea, SeaSkimmerCut, GameLookJets,
+    internal static Look<bool> SeekerFromShape, ObliqueCones, RoundedConeEnds, SoftBeams, ClipAtSea, GameLookJets,
         MunitionsOpaque, CarriedMunitions, CountermeasureLabels, ChaffPuffs, DecoyCaptureLines, GameLookCountermeasures;
 
     private static readonly List<System.Action> _seed = new List<System.Action>();
     private static readonly Dictionary<ConfigEntryBase, (ConfigEntryBase global, Cat cat)> _copy = new Dictionary<ConfigEntryBase, (ConfigEntryBase, Cat)>();
 
-    /// <summary>No section (like <see cref="Clear"/>); returns the previous one to restore.</summary>
-    internal static (Cat cat, bool has) None() { var prev = (_now, _has); _has = false; return prev; }
-
-    /// <summary>The weapon / countermeasure section a menu row belongs to: its own copy's, else the first copy row in the same
-    /// tab and section (a "?" opened from any row of a weapon section shows that section's values).</summary>
-    internal static bool SectionOf(MenuItem it, out Cat cat)
-    {
-        cat = default;
-        if (it == null) return false;
-        if (it.Entry != null && _copy.TryGetValue(it.Entry, out var own)) { cat = own.cat; return true; }
-        foreach (MenuItem o in SettingsCatalog.All)
-            if (o.Tab == it.Tab && o.Group == it.Group && o.Entry != null && _copy.TryGetValue(o.Entry, out var c)) { cat = c.cat; return true; }
-        return false;
-    }
-
     /// <summary>The old single setting a per-section copy came from (null for any other entry).</summary>
     internal static ConfigEntryBase GlobalOf(ConfigEntryBase e) => e != null && _copy.TryGetValue(e, out var c) ? c.global : null;
-
-    /// <summary>Is this row the old single setting, or its copy in the given section (any section when <paramref name="has"/> is false)?</summary>
-    internal static bool Same(MenuItem it, ConfigEntryBase global, Cat section, bool has)
-    {
-        if (it.Entry == null) return false;
-        if (it.Entry == global) return true;
-        return _copy.TryGetValue(it.Entry, out var c) && c.global == global && (!has || c.cat.Equals(section));
-    }
 
     private static Look<T> Make<T>(ConfigFile cfg, ConfigEntry<T> g, IEnumerable<Cat> slots)
     {
@@ -112,9 +89,6 @@ internal static class LookSettings
         BeamGlowStrength = Make(cfg, Plugin.BeamGlowStrength, beams);
         ClipAtSea = Make(cfg, Plugin.ClipAtSea, beams);
         SurfaceSearchFanDeg = Make(cfg, Plugin.SurfaceSearchFanDeg, ssm);
-        SeaSkimmerCut = Make(cfg, Plugin.SeaSkimmerCut, ssm);
-        SeaSkimmerStartPercent = Make(cfg, Plugin.SeaSkimmerStartPercent, ssm);
-        SeaSkimmerEndHeightM = Make(cfg, Plugin.SeaSkimmerEndHeightM, ssm);
         GameLookJets = Make(cfg, Plugin.GameLookJets, missiles);
         FastGunRpm = Make(cfg, Plugin.FastGunRpm, guns);
         CountermeasureLabels = Make(cfg, Plugin.CountermeasureLabels, cms);

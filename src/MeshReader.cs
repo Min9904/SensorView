@@ -170,7 +170,7 @@ internal static class MeshReader
             }
             return new Data { Verts = verts, Tris = tris.ToArray(), Normals = NormalsOf(p) };
         }
-        catch { return null; }
+        catch (System.Exception e) { Plugin.NoteOnce("mesh-read", e); return null; }
     }
 
     private static Vector3[] NormalsOf(Pending p)

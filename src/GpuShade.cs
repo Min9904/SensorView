@@ -109,7 +109,7 @@ internal static class GpuShade
         Begin(baseCol, opacity, ct.forward, ct.right, ct.up);
     }
 
-    /// <summary>The same on a camera's axes as plain values (the "?" pictures have no Camera). Split out 2026-11-11.</summary>
+    /// <summary>The same on a camera's axes as plain values. Split out 2026-11-11.</summary>
     internal static void Begin(Color baseCol, float opacity, Vector3 camForward, Vector3 camRight, Vector3 camUp)
     {
         float az = Plugin.ShadeLightAngle.Value * Mathf.Deg2Rad, el = Plugin.ShadeLightHeight.Value * Mathf.Deg2Rad;

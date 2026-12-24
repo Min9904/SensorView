@@ -66,7 +66,7 @@ internal static class Models
             _material = MakeMaterial();
             if (_material == null) return;
         }
-        bool everything = Plugin.Visibility.Value == Plugin.VisibilityMode.Everything;
+        bool everything = Plugin.AllUnits;
         Vector3 camPos = cam.transform.position, fwd = cam.transform.forward;
         float wppScale = 2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, cam.pixelHeight);
         if (!_preCull) LitDepth();
@@ -82,15 +82,15 @@ internal static class Models
                 // noisemakers and sea decoys: their own model, yellow, see-through and glowing (to-do 123, user 2026-12-15); chaff has
                 // none (the game's own effect only). Too small on the screen: the canister mark instead (SceneCountermeasures).
                 Scene.CmKind k = Scene.KindOfCm(c.Obj);
-                if (k != Scene.CmKind.Noisemaker && k != Scene.CmKind.SeaDecoy) continue;
+                if (k == Scene.CmKind.Chaff) continue;
                 float nf = (c.Live ? 1f : 0.5f) * (1f - c.Dim);
-                if (DrawOne(c.Obj, c.Pos, Style.Countermeasure, GlowOpacity * nf, camPos, fwd, wppScale, GlowMinPixels, GlowGain(), Cats.Of(c.Obj), nf, seeThrough: true))
+                if (DrawOne(c.Obj, c.Pos, Style.Countermeasure, GlowOpacity * nf, camPos, fwd, wppScale, k == Scene.CmKind.PoweredDecoy ? Mathf.Max(GlowMinPixels, 3f * M.ModelMinPixels.Value) : GlowMinPixels, GlowGain(), Cats.Of(c.Obj), nf, seeThrough: true))   // (a flying one is a thin rod: its symbol until there is something to see)
                     Drawn.Add(c.Obj);
                 continue;
             }
             // fair mode: an identified track has its hull; an unidentified one only while the game's own option "Hide Unidentified
             // In 3D" is off (the game hides those models then too). Drawn where the track is drawn (estimate or held position).
-            bool fairHull = Plugin.ContactEllipses.Value || Plugin.MapContacts.Value ? (c.Identified || !HideUnidentified()) : c.Identified;
+            bool fairHull = c.Identified || !HideUnidentified();
             // an unidentified submarine never gets a hull in fair mode, whatever the Hide unidentified option (user 2026-10-29)
             if (!c.Identified && c.Domain == 2) fairHull = false;
             // a map: its flat original shows an unidentified contact's symbol, its shape would name it
@@ -99,7 +99,7 @@ internal static class Models
             // the type's own model settings (options menu: Ship / Air / Anti-surface / Anti-air / Etc)
             Cat cat = Cats.Of(c.Obj);
             if (!Views.Map && !Plugin.ModelsBy.On(cat)) continue;   // (a camera view has its own Models switch)
-            float fade = (c.Live ? 1f : 0.5f) * (c.Place == 2 ? 0.5f : 1f) * (1f - c.Dim);   // lost track / place / dimmed
+            float fade = (c.Live ? 1f : 0.5f) * (1f - c.Dim);   // lost track / place / dimmed
             float a = Mathf.Clamp01(Plugin.ModelOpacityBy.Get(cat)) * fade;
             // fair modes: an identified track you spectate has its model where it really is - at the map's spot it jumps with every
             // plot update (user 2026-12-17: "looks choppy"); its symbol and label stay at the map's spot. Strict: outsiders have no
@@ -139,7 +139,7 @@ internal static class Models
     /// <summary>One unit's model, drawn at p (its real position, or the spot its track is drawn at); false when too small or no mesh.</summary>
     // ---- glowing see-through models of small gear (to-do 123): noisemakers, towed decoys, towed MAD birds, dipping sonars ----------
 
-    private const float GlowOpacity = 0.45f, GlowMinPixels = 3f;
+    internal static float GlowOpacity = 0.45f, GlowMinPixels = 3f;
 
     /// <summary>The units' model glow (the ship setting), so the gear glows like the rest.</summary>
     private static float GlowGain() => Mathf.Max(0.1f, Plugin.ModelGlowBy.Get(new Cat(Kind.Ship, Role.Unit)) * M.StyleGain);
@@ -154,7 +154,7 @@ internal static class Models
     internal static void QueueBody(GameObject go, Color col, Vector3 at, float least)
     {
         if (go == null || _bodiesNext.Count >= 200) return;
-        // (the top view window draws the scene too: one entry per body)
+        // (an addon's camera view draws the scene too: one entry per body)
         for (int i = 0; i < _bodiesNext.Count; i++)
             if (_bodiesNext[i].go == go) { if (_bodiesNext[i].least <= 0f && !Views.Map) _bodiesNext[i] = (go, col, at, least); return; }
         _bodiesNext.Add((go, col, at, Views.Map ? 0f : least));
@@ -166,7 +166,7 @@ internal static class Models
     {
         _minPart = 0f;
         _bodiesDrawn.Clear();
-        // the queue moves on once a frame, not once a draw: with the top view window both cameras draw the same bodies
+        // the queue moves on once a frame, not once a draw: with an addon's camera view both cameras draw the same bodies
         if (_bodiesFrame != Time.frameCount)
         {
             _bodiesFrame = Time.frameCount;
@@ -274,7 +274,7 @@ internal static class Models
         if (!seeThrough && obj is WeaponBase && LookSettings.MunitionsOpaque.Of(Cats.Of(obj))) a = fade;   // a munition is drawn solid, whatever the model opacity
         if (Views.Map) a = fade;   // (a map piece is solid)
         float shown = a;
-        if (Plugin.AircraftSolid.Value && obj.IsAirUnit && !(obj is WeaponBase)) a = fade;   // aircraft solid, only their glass see-through (user 2026-11-09)
+        if (M.AircraftSolid && obj.IsAirUnit && !(obj is WeaponBase)) a = fade;   // aircraft solid, only their glass see-through (user 2026-11-09)
         // front surface only: lay the model's depth down first, then its colour only where it is the nearest surface - still
         // see-through, but decks and inner parts no longer stack into a bright blob (user 2026-11-02)
         int mode = ShadeMode();
@@ -341,8 +341,7 @@ internal static class Models
         // antennas and other cut-out equipment: only the holes from the texture, the colour is the body's (2026-12-22: radar antennas stood nearly black)
         if (cache.Lattice.Count > 0) SiteList(cache.Lattice, shifted, move, mode == 0 ? color : color * 0.6f, fade, 1f, Vector3.zero, holesOnly: true);
         // edge lines (the outline): with the flat look, or always ([Models] EdgeLines)
-        var em = Plugin.ModelEdges.Value;
-        if (em != Plugin.EdgeMode.Off && (em == Plugin.EdgeMode.Always || ShadeMode() == 0) && pixels >= Plugin.EdgeMinPixels.Value && FrontMaterials())
+        if (M.Edges(ShadeMode() == 0) && pixels >= Plugin.EdgeMinPixels.Value && FrontMaterials())
         {
             bool front = Plugin.FrontOnlyBy.On(cat);
             float ea = Mathf.Clamp01(Plugin.EdgeOpacity.Value) * Mathf.Clamp01(shown / Mathf.Max(0.01f, Plugin.ModelOpacityBy.Get(cat)));
@@ -430,7 +429,7 @@ internal static class Models
     // ---- game lighting ([Models] ShadeGameLighting): the game's Standard shader, lit only by the game's own sun and sky ----
 
     // [0] smooth, [1] with the game's normal map (Standard needs the _NORMALMAP keyword per material, not per property block)
-    private static readonly Material[] _litOpaque = new Material[2], _litFade = new Material[2];
+    private static readonly Material[] _litOpaque = new Material[2], _litFade = new Material[2], _litDepth = new Material[2];
     private static bool _litTried, _preCull;
     private static MaterialPropertyBlock _litProps;
     private static int _litLayer = -2;
@@ -494,6 +493,11 @@ internal static class Models
             f.EnableKeyword("_ALPHAPREMULTIPLY_ON");
             f.renderQueue = 3000;
             if (n == 1) { _litOpaque[n].EnableKeyword("_NORMALMAP"); f.EnableKeyword("_NORMALMAP"); }
+            // front surface only, see-through: the same shader (so the same depth to the last bit) just before it, depth without colour
+            Material z = _litDepth[n] = new Material(_litFade[0]) { hideFlags = HideFlags.HideAndDontSave };
+            z.SetInt("_SrcBlend", (int)BlendMode.Zero);
+            z.SetInt("_DstBlend", (int)BlendMode.One);
+            z.renderQueue = 2999;
         }
         _litProps = new MaterialPropertyBlock();
         return true;
@@ -563,7 +567,7 @@ internal static class Models
     private static void LitDepth()
     {
         if (_litFrame != Time.frameCount || _lit.Count == 0 || ShadeMode() != 3) return;
-        bool wanted = Plugin.ModelEdges.Value == Plugin.EdgeMode.Always && Plugin.EdgeOpacity.Value > 0.005f;
+        bool wanted = M.Edges(false) && Plugin.EdgeOpacity.Value > 0.005f;
         for (int i = 0; i < _lit.Count && !wanted; i++)
         {
             Cache c = _lit[i].cache;
@@ -589,7 +593,13 @@ internal static class Models
             foreach (Material m in new[] { _litOpaque[0], _litOpaque[1], _litFade[0], _litFade[1] }) { m.SetFloat(GlossId, sm); m.SetFloat(MetallicId, me); }
         Material[] mats = a >= 0.99f ? _litOpaque : _litFade;
         var col = new Color(color.r, color.g, color.b, a);
-        bool shadows = Plugin.ShadeGameShadows.Value, detail = Plugin.ShadeGameDetail.Value;
+        // (see-through: without the game's normal maps - with them the bodies came out solid at every opacity, pictures of 2026-12-24)
+        bool shadows = Plugin.ShadeGameShadows.Value, detail = Plugin.ShadeGameDetail.Value && a >= 0.99f;
+        if (a < 0.99f && M.FrontOnly.Value)
+        {
+            SubmitList(cache.Filters, shifted, move, _litDepth, col, false, false);
+            if (cache.Carried.Count > 0) SubmitList(cache.Carried, shifted, move, _litDepth, col, false, false);
+        }
         SubmitList(cache.Filters, shifted, move, mats, col, shadows, detail);
         if (cache.Carried.Count > 0) SubmitList(cache.Carried, shifted, move, mats, col, shadows, detail);
         if (cache.Pilots.Count > 0) SubmitPilots(cache.Pilots, shifted, move, shadows);
@@ -732,30 +742,6 @@ internal static class Models
         draw(parts, at);
     }
 
-    /// <summary>The live flat model passes on a preview model. Immediate GL keeps both passes in the preview's matrices.</summary>
-    internal static void DrawSurfacePreview(List<(Mesh mesh, Matrix4x4 local)> parts, Matrix4x4 at, bool frontOnly,
-                                            Color color, float a, float gain)
-    {
-        if (_material == null) return;
-        DrawFlatSurface(parts, at, DrawSurfaceTriangles, frontOnly && FrontMaterials(), color, a, gain);
-    }
-
-    private static void DrawSurfaceTriangles(List<(Mesh mesh, Matrix4x4 local)> parts, Matrix4x4 at)
-    {
-        GL.Begin(GL.TRIANGLES);
-        try
-        {
-            GL.Color(Color.white);
-            foreach (var (mesh, local) in parts)
-            {
-                if (!MeshReader.Get(mesh, out MeshReader.Data data) || data.Verts == null || data.Tris == null) continue;
-                Matrix4x4 m = at * local;
-                foreach (int i in data.Tris) GL.Vertex(m.MultiplyPoint3x4(data.Verts[i]));
-            }
-        }
-        finally { GL.End(); }
-    }
-
     /// <summary>The model being drawn keeps its course only: no pitch, no bank (a map that must not tell a climb from a dive, Views.Flat).</summary>
     private static bool _level;
 
@@ -787,139 +773,6 @@ internal static class Models
             int subs = mesh.subMeshCount;
             if (subs <= 1) Graphics.DrawMeshNow(mesh, m);
             else for (int s = 0; s < subs; s++) Graphics.DrawMeshNow(mesh, m, s);
-        }
-    }
-
-    // ---- loose meshes: the models of the "?" pictures (ModelPreview.cs), which are not game objects ---------------------------------
-
-    private static int _looseTest;   // 0 not tried, 1 Graphics.DrawMeshNow follows the picture's matrices, 2 it does not
-    private static readonly int CameraPosId = Shader.PropertyToID("_WorldSpaceCameraPos");
-
-    /// <summary>
-    /// Whether Graphics.DrawMeshNow follows matrices loaded with GL.LoadProjectionMatrix / GL.modelview into a render texture, as
-    /// the "?" pictures set them. Tried once and logged: a quad moved right by its model matrix must light the right half of a
-    /// 16 px target and leave the left half dark. False: the pictures send their models triangle by triangle (Scene.DrawParts).
-    /// Changes the render target, viewport and matrices: the caller sets its own again after.
-    /// </summary>
-    internal static bool LooseReady()
-    {
-        if (_looseTest != 0) return _looseTest == 1;
-        _looseTest = 2;
-        if (_material == null && !_materialTried) { _materialTried = true; _material = MakeMaterial(); }
-        if (_material == null) return false;
-        RenderTexture prev = RenderTexture.active;
-        RenderTexture rt = RenderTexture.GetTemporary(16, 16, 0, RenderTextureFormat.ARGB32);
-        var tex = new Texture2D(16, 16, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
-        var quad = new Mesh { hideFlags = HideFlags.HideAndDontSave };
-        quad.SetVertices(new List<Vector3> { new Vector3(-0.5f, -1f, 0f), new Vector3(-0.5f, 1f, 0f), new Vector3(0.5f, 1f, 0f), new Vector3(0.5f, -1f, 0f) });
-        quad.SetTriangles(new[] { 0, 1, 2, 0, 2, 3 }, 0);
-        GL.PushMatrix();
-        try
-        {
-            RenderTexture.active = rt;
-            GL.Viewport(new Rect(0f, 0f, 16f, 16f));
-            GL.Clear(true, true, Color.black);
-            // a camera at z = -5 looking along +z, 2 x 2 units wide (the pictures' own way of building their view matrix)
-            Matrix4x4 view = Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(new Vector3(0f, 0f, -5f), Quaternion.identity, Vector3.one).inverse;
-            GL.LoadProjectionMatrix(GL.GetGPUProjectionMatrix(Matrix4x4.Ortho(-1f, 1f, -1f, 1f, 0.1f, 10f), false));
-            GL.modelview = view;
-            _material.color = Color.white;
-            _material.SetPass(0);
-            Graphics.DrawMeshNow(quad, Matrix4x4.Translate(new Vector3(0.5f, 0f, 0f)));
-            tex.ReadPixels(new Rect(0f, 0f, 16f, 16f), 0, 0);
-            Color left = tex.GetPixel(3, 8), right = tex.GetPixel(12, 8);
-            if (left.r < 0.2f && right.r > 0.5f) _looseTest = 1;
-            // control (2026-11-11: the first run read 0.00 on both sides, so nothing was drawn or the read-back failed): the same
-            // right half through GL, which the pictures' lines use and which is known to work. Control dark too = the test itself
-            // is at fault (read-back / target), not DrawMeshNow.
-            GL.Clear(true, true, Color.black);
-            _material.SetPass(0);
-            GL.Begin(GL.QUADS);
-            GL.Color(Color.white);
-            GL.Vertex3(0f, -1f, 0f); GL.Vertex3(0f, 1f, 0f); GL.Vertex3(1f, 1f, 0f); GL.Vertex3(1f, -1f, 0f);
-            GL.End();
-            tex.ReadPixels(new Rect(0f, 0f, 16f, 16f), 0, 0);
-            Plugin.Log.LogInfo($"\"?\" picture models: control quad through GL reads left {tex.GetPixel(3, 8).r:0.00}, right {tex.GetPixel(12, 8).r:0.00} (expected 0.00 / 1.00; " +
-                               "both 0.00 = the test's read-back is at fault, not DrawMeshNow)");
-            Plugin.Log.LogInfo($"\"?\" picture models: Graphics.DrawMeshNow {(_looseTest == 1 ? "follows" : "does NOT follow")} the picture's matrices " +
-                               $"(left {left.r:0.00}, right {right.r:0.00}) - models drawn {(_looseTest == 1 ? "as meshes on the graphics card" : "triangle by triangle, far level of detail")}");
-        }
-        catch (Exception e) { Plugin.LogOnce("loose-test", e); }
-        finally
-        {
-            GL.PopMatrix();
-            RenderTexture.active = prev;
-            RenderTexture.ReleaseTemporary(rt);
-            UnityEngine.Object.Destroy(tex);
-            UnityEngine.Object.Destroy(quad);
-        }
-        return _looseTest == 1;
-    }
-
-    /// <summary>
-    /// One model that is not a game object (a "?" picture's ship, aircraft or munition), in the live look: its depth first, then its
-    /// colour on the nearest surface only - shaded by the model shader (GpuShade, the [Models] Shade* settings, light on the picture's
-    /// camera axes) when that is loaded, else the flat front-surface colour - then its edge lines unless [Models] EdgeLines is off.
-    /// parts: each mesh with its matrix inside the model; at: the model's place in the picture. Needs LooseReady. The caller clears
-    /// the depth after its last model (as Draw does), so the lines it draws later are not hidden.
-    /// </summary>
-    internal static void DrawLoose(List<(Mesh mesh, Matrix4x4 local)> parts, Matrix4x4 at, Color color, float a, float gain,
-                                   Vector3 camPos, Vector3 camForward, Vector3 camRight, Vector3 camUp)
-    {
-        if (_material == null || parts == null || parts.Count == 0) return;
-        void All()
-        {
-            for (int k = 0; k < parts.Count; k++)
-            {
-                Mesh mesh = parts[k].mesh;
-                if (mesh == null) continue;
-                Matrix4x4 m = at * parts[k].local;
-                int subs = mesh.subMeshCount;
-                if (subs <= 1) Graphics.DrawMeshNow(mesh, m);
-                else for (int s = 0; s < subs; s++) Graphics.DrawMeshNow(mesh, m, s);
-            }
-        }
-        bool front = FrontMaterials();
-        if (front)
-        {
-            _depthMat.SetPass(0);
-            All();
-            if (GpuShade.Ready)
-            {
-                // the shader reads the camera position for its rim, sheen and two-sided normals: the picture's while this model is
-                // drawn, then the game camera's again
-                Vector4 gameCam = Shader.GetGlobalVector(CameraPosId);
-                Shader.SetGlobalVector(CameraPosId, new Vector4(camPos.x, camPos.y, camPos.z, 1f));
-                GpuShade.Begin(color, a, camForward, camRight, camUp);
-                All();
-                Shader.SetGlobalVector(CameraPosId, gameCam);
-            }
-            else
-            {
-                _frontMat.color = new Color(color.r * gain * a, color.g * gain * a, color.b * gain * a, a);   // premultiplied
-                _frontMat.SetPass(0);
-                All();
-            }
-        }
-        else
-        {
-            _material.color = new Color(color.r * gain, color.g * gain, color.b * gain, a);
-            _material.SetPass(0);
-            All();
-        }
-        // edge lines as the live rule: with the flat look, or always ([Models] EdgeLines)
-        var em = Plugin.ModelEdges.Value;
-        if (!front || em == Plugin.EdgeMode.Off || (GpuShade.Ready && em != Plugin.EdgeMode.Always)) return;
-        float ea = Mathf.Clamp01(Plugin.EdgeOpacity.Value);
-        if (ea <= 0.005f) return;
-        _edgeMat.SetInt("_ZTest", (int)CompareFunction.LessEqual);
-        float eg = gain * Plugin.EdgeGlow.Value * ea;
-        _edgeMat.color = new Color(color.r * eg, color.g * eg, color.b * eg, ea);
-        _edgeMat.SetPass(0);
-        for (int k = 0; k < parts.Count; k++)
-        {
-            Mesh e = ModelEdges.Get(parts[k].mesh);
-            if (e != null) Graphics.DrawMeshNow(e, at * parts[k].local);
         }
     }
 
@@ -967,7 +820,7 @@ internal static class Models
     private static bool HideUnidentified()
     {
         try { return Singleton<OptionsManager>.InstanceExists() && Singleton<OptionsManager>.Instance.HideUnidentifiedIn3D; }
-        catch { return true; }
+        catch (Exception e) { Plugin.NoteOnce("hide-unidentified", e); return true; }
     }
 
     /// <summary>The unit's drawn parts right now (Radome reads their shape).</summary>
@@ -1068,14 +921,6 @@ internal static class Models
         return obj.transform.TransformPoint(new Vector3(cache.NoseLocal.x, cache.NoseLocal.y, z));
     }
 
-    /// <summary>The model's largest size (a weapon's length), in world units; twice the bounds radius when no mesh is known.</summary>
-    internal static float LengthOf(ObjectBase obj)
-    {
-        if (obj == null) return 0f;
-        Cache cache = Get(obj);
-        return cache.HasNose && cache.Length > 0f ? cache.Length : cache.Radius * 2f;
-    }
-
     /// <summary>The model's height in the unit's own axes (bottom to top), in world units; the bounds radius when no mesh is known.</summary>
     internal static float HeightOf(ObjectBase obj)
     {
@@ -1134,18 +979,6 @@ internal static class Models
     {
         Cache cache = Get(obj);
         return cache.HasNose ? obj.transform.TransformPoint(cache.CentreLocal) : obj.transform.position;
-    }
-
-    /// <summary>
-    /// How wide a cone ending on this unit should be: a weapon's body radius (its cross-section, not its length), otherwise the
-    /// unit's overall size (a cone on a ship covers the whole ship).
-    /// </summary>
-    internal static float ConeRadiusOf(ObjectBase obj)
-    {
-        if (obj == null) return 0f;
-        Cache cache = Get(obj);
-        if (obj is WeaponBase && cache.HasNose && cache.HalfWidth > 0f) return cache.HalfWidth;
-        return cache.Radius;
     }
 
     private static Cache Get(ObjectBase obj)
@@ -1362,8 +1195,8 @@ internal static class Models
 
     // ---- fixed land sites with the game's own textures ([Models] LandSiteDetail) ----------------------------------------------------
 
-    private const float SiteTexture = 0.6f;      // how much of a building's texture covers its side colour
-    private const float SiteSide = 0.45f;        // how far buildings and fences lean to the side colour (the ground less: roads must stay readable)
+    internal static float SiteTexture = 0.6f;      // how much of a building's texture covers its side colour
+    internal static float SiteSide = 0.45f;        // how far buildings and fences lean to the side colour (the ground less: roads must stay readable)
     private static Material _siteMat;
     private static bool _siteTried;
 
@@ -1601,7 +1434,7 @@ internal static class ForceVisible
     private static void Prefix(ref bool visible)
     {
         if (!visible && Runner.On && !Plugin.HybridView.Value && Plugin.ForceModels.Value && Plugin.ModelsBy.Any
-            && Plugin.Visibility.Value == Plugin.VisibilityMode.Everything)
+            && Plugin.AllUnits)
             visible = true;
     }
 }

@@ -93,6 +93,20 @@ public abstract class SensorViewModule : ISensorViewExtension
     /// such a system is drawn as a datalink line too (e.g. a mod's satellite stand-in).</summary>
     public virtual bool? DatalinkOnly(SensorSystemRadar radar) => null;
 
+    // ---- API 14 (2026-12-24): things other mods add that the game has no kind of its own for ----
+
+    /// <summary>API 14: is this countermeasure (the game's object may be a chaff cloud) a decoy that flies by itself? It then has a symbol, its model and a trail, not only the game's chaff effect.</summary>
+    public virtual bool? FlyingDecoy(WeaponBase countermeasure) => null;
+
+    /// <summary>API 14: are this ammunition's rounds a laser's? Drawn as one beam from the gun to where it aims, not as shells. Asked once for each kind.</summary>
+    public virtual bool? LaserRounds(AmmunitionParameters ammunition) => null;
+
+    /// <summary>API 14: has this missile let go everything it carried (warheads of their own)? What is left of it gets no end mark.</summary>
+    public virtual bool? SpentCarrier(WeaponBase weapon) => null;
+
+    /// <summary>API 14: how this missile leaves a ship or a launcher on land when a mod steers its first seconds; null: as the game does. For flights worked out ahead (the map's planned attack).</summary>
+    public virtual SensorViewLaunch LaunchControl(AmmunitionParameters ammunition) => null;
+
     // ---- API 8 (2026-11-09): what the guidance mods' support moved out of Sensor View needed (to-do: mod-mods) ----
 
     /// <summary>The colour of this weapon's guidance state line (the text GuidanceState gave); null = the label's own colour.</summary>
@@ -261,7 +275,7 @@ public sealed class SensorViewInfo
     public int Count => Runner.Contacts.Count;
     public ObjectBase ObjectAt(int i) => Runner.Contacts[i].Obj;
     public Vector3 PositionAt(int i) => Runner.Contacts[i].Pos;
-    public bool InsiderAt(int i) => Runner.Contacts[i].Own || Plugin.AllUnits;
+    public bool InsiderAt(int i) => Runner.Contacts[i].Own || ViewRules.Systems;
     public bool DeadAt(int i) => Runner.Contacts[i].Dead;
     public bool IsWeaponAt(int i) => Runner.Contacts[i].IsWeapon;
     /// <summary>Domain: 0 surface / ground, 1 air, 2 under water.</summary>
@@ -290,7 +304,7 @@ public sealed class SensorViewInfo
     /// <summary>Own side, or Show all units on: its inside state may be shown.</summary>
     public bool Insider(ObjectBase o)
     {
-        if (Plugin.AllUnits) return true;
+        if (ViewRules.Systems) return true;
         if (ReferenceEquals(o, null) || o == null) return false;
         return o._taskforce == Globals._playerTaskforce;
     }
@@ -458,6 +472,28 @@ public sealed class SensorViewInfo
     }
 }
 
+/// <summary>API 14: a missile's first seconds as a mod steers them (SensorViewModule.LaunchControl): straight along the launch axis, a turn on the spot, then its own flight.</summary>
+public sealed class SensorViewLaunch
+{
+    /// <summary>Thrown out without its motor, which starts after the turn / only for the straight part.</summary>
+    public bool Soft, EjectFirst;
+    /// <summary>With its motor on it keeps its old way while it turns (else it always moves where its nose points).</summary>
+    public bool KeepsMomentum;
+    /// <summary>Metres along the launch axis before it turns; metres a second it is thrown out with.</summary>
+    public float Clearance, EjectionSpeed;
+    /// <summary>Degrees a second; degrees from its new direction at which the turn is over.</summary>
+    public float TurnRate = 180f, Tolerance = 3f;
+    /// <summary>The nose's angle over the horizon to turn to / to add to the launch angle; both null: where its own flight goes.</summary>
+    public float? FixedPitch, RelativePitch;
+    /// <summary>Seconds: blending into its own flight; the longest straight part and turn together.</summary>
+    public float Handoff, MaxSeconds = 3f;
+    /// <summary>It stops climbing after the turn, within so many seconds.</summary>
+    public bool StopsClimb;
+    public float StopSeconds;
+    /// <summary>The game's own straight first part falls away.</summary>
+    public bool ReplacesStraight = true;
+}
+
 public enum SensorViewCorner { TopLeft, TopRight, BottomLeft, BottomRight }
 
 /// <summary>
@@ -567,9 +603,20 @@ public sealed class SensorViewSetting<T>
 
     public T Value
     {
-        get => Entry.Value;
-        set => Entry.Value = value;
+        get
+        {
+            if (Follows != null && Follows.Value) try { return Live(); } catch (Exception e) { Plugin.LogOnce("follow-" + Entry.Definition.Key, e); }
+            return Entry.Value;
+        }
+        set { if (Follows != null) Follows.Value = false; Entry.Value = value; }
     }
+
+    internal ConfigEntry<bool> Follows;
+    internal Func<T> Live;
+    /// <summary>API 15: it takes Sensor View's value now (SensorViewSettings.Follow).</summary>
+    public bool Following { get => Follows != null && Follows.Value; set { if (Follows != null) Follows.Value = value; } }
+    /// <summary>API 15: the value of its own, also while it follows Sensor View's.</summary>
+    public T Own { get => Entry.Value; set => Entry.Value = value; }
 
     public T Default => (T)Entry.DefaultValue;
 }
@@ -598,8 +645,59 @@ public sealed class SensorViewSettings
 
     private string Section => "ext." + Id;
 
-    /// <summary>A heading over the rows declared after it.</summary>
-    public void Heading(string text) => _sub = string.IsNullOrEmpty(text) ? null : text;
+    /// <summary>A heading over the rows declared after it: a card of its own in the module's section, in the emptier of two columns.</summary>
+    public void Heading(string text) { _sub = string.IsNullOrEmpty(text) ? null : text; _side = -1; }
+
+    /// <summary>API 15: the same with its place: 0 left column, 1 right, 2 the full width.</summary>
+    public void Card(string text, int side) { Heading(text); _side = side; }
+    private int _side = -1;
+
+    /// <summary>API 15: the row declared last goes behind the gear of the row of that setting.</summary>
+    public void Behind<T>(SensorViewSetting<T> of)
+    {
+        MenuItem row = Rows.Count > 0 ? Rows[Rows.Count - 1] : null, parent = of == null ? null : Rows.Find(r => r.Entry == of.Entry);
+        if (row != null && parent != null && parent != row && parent.Parent == null) row.Under(parent);
+    }
+
+    /// <summary>
+    /// API 15: the setting declared last can take Sensor View's value instead of its own: two buttons before its control. live: Sensor View's value now, converted to this setting's (read
+    /// each time, never written); text: how it is shown (null: as it is). follows: where it stands until the user picks. Its Value is then Sensor View's; giving it a value makes it its own again.
+    /// </summary>
+    public void Follow<T>(SensorViewSetting<T> setting, Func<T> live, Func<T, string> text = null, bool follows = true)
+    {
+        MenuItem row = setting == null ? null : Rows.Find(r => r.Entry == setting.Entry);
+        if (row == null || live == null) return;
+        setting.Follows = ExtConfig.File.Bind(Section, setting.Entry.Definition.Key + "FollowsSensorView", follows, "true: Sensor View's value; false: the one above.");
+        setting.Live = live;
+        row.Follows = setting.Follows;
+        row.FollowedText = () => { T v = setting.Value; return text != null ? text(v) : v is bool b ? b ? "on" : "off" : OptionsMenu.TextOf(v); };
+    }
+
+    /// <summary>API 15: a row of buttons that is no setting of its own: which one is lit (-1: none), and what a click on one does.</summary>
+    public void Buttons(string key, string label, string[] texts, Func<int> lit, Action<int> click, string help = null) =>
+        Rows.Add(new MenuItem { Tab = _tab, Group = _tab == SettingsCatalog.Mods ? Id : _group, Sub = _sub, Side = _side, Label = label, Help = help, Picks = texts, Picked = lit, Pick = click, PressKey = "menu.row.ext." + Id + "." + key });
+
+    /// <summary>API 15: a line of text that can change: "label: text".</summary>
+    public void Text(string key, string label, Func<string> text) =>
+        Rows.Add(new MenuItem { Kind = MenuItem.Shape.Info, Tab = _tab, Group = _tab == SettingsCatalog.Mods ? Id : _group, Sub = _sub, Side = _side, Label = label, LiveText = text, PressKey = "menu.row.ext." + Id + "." + key });
+
+    /// <summary>API 15: the texts of a choice's buttons, by value, where they are not simply the names.</summary>
+    public void Texts<TEnum>(string[] texts) where TEnum : struct, Enum
+    {
+        Array all = Enum.GetValues(typeof(TEnum));
+        for (int i = 0; i < all.Length && i < texts.Length; i++) M.Names[all.GetValue(i)] = texts[i];
+    }
+
+    /// <summary>API 15: what the file still holds under a key this module no longer declares, once (it is taken out of the file then); null: nothing.</summary>
+    public string Old(string key)
+    {
+        string v = Plugin.Orphan(ExtConfig.File, Section, key);
+        if (v != null) Plugin.DropOrphan(ExtConfig.File, Section, key);
+        return v;
+    }
+
+    /// <summary>API 15: the unit written after the number of the row declared last ("%", " nm").</summary>
+    public void Unit(string suffix) { if (Rows.Count > 0) Rows[Rows.Count - 1].Suffix = suffix; }
 
     public SensorViewSetting<bool> Switch(string key, string label, bool defaultValue, string help = null) =>
         Add(key, label, defaultValue, help, null);
@@ -616,7 +714,7 @@ public sealed class SensorViewSettings
     public void Button(string key, string label, string text, Action press, string help = null) =>
         Rows.Add(new MenuItem
         {
-            Tab = _tab, Group = _tab == SettingsCatalog.Mods ? Id : _group, Sub = _sub, Label = label, Help = help, Press = press, PressText = text, PressKey = "menu.row.ext." + Id + "." + key,
+            Tab = _tab, Group = _tab == SettingsCatalog.Mods ? Id : _group, Sub = _sub, Side = _side, Label = label, Help = help, Press = press, PressText = text, PressKey = "menu.row.ext." + Id + "." + key,
         });
 
     /// <summary>API 10: the row declared last shows only while this is true.</summary>
@@ -655,19 +753,8 @@ public sealed class SensorViewSettings
         _sub = null;
     }
 
-    /// <summary>
-    /// API 5: a "?" on the row declared last: a live 3D picture in the options menu, like Sensor View's own previews. draw gets a
-    /// canvas whose world is a sea grid around (0, 0, 0) at sea level, sizeNm across (Count = 0, Camera = null, no dashed lines);
-    /// draw your shapes there with the module's current settings - the picture follows them live. title / text explain the setting.
-    /// The preview also shows all of the module's rows to change.
-    /// </summary>
-    public void Preview(string title, string text, float sizeNm, Action<SensorViewCanvas> draw)
-    {
-        if (Rows.Count == 0 || draw == null) return;
-        string topic = "ext:" + Id + ":" + Rows.Count;
-        Rows[Rows.Count - 1].HelpTopic = topic;
-        ModulePreviews.Add(topic, Id, title, text, sizeNm, draw);
-    }
+    /// <summary>API 5, does nothing since 2026-12-24: it described a "?" picture for the row declared last, and the menu has none any more. Kept so older addons load.</summary>
+    public void Preview(string title, string text, float sizeNm, Action<SensorViewCanvas> draw) { }
 
     private SensorViewSetting<T> Add<T>(string key, string label, T def, string help, Action<MenuItem> more)
     {
@@ -676,32 +763,12 @@ public sealed class SensorViewSettings
         ConfigEntry<T> e = cfg.Bind(Section, key, def, new ConfigDescription(help ?? label ?? key));
         var row = new MenuItem
         {
-            Tab = _tab, Group = _tab == SettingsCatalog.Mods ? Id : _group, Sub = _sub, Label = string.IsNullOrEmpty(label) ? key : label, Entry = e, Help = help,
+            Tab = _tab, Group = _tab == SettingsCatalog.Mods ? Id : _group, Sub = _sub, Side = _side, Label = string.IsNullOrEmpty(label) ? key : label, Entry = e, Help = help,
         };
         more?.Invoke(row);
         Rows.Add(row);
         return new SensorViewSetting<T> { Entry = e };
     }
-}
-
-/// <summary>Modules' "?" previews (SensorViewSettings.Preview), by topic "ext:&lt;id&gt;:&lt;n&gt;".</summary>
-internal static class ModulePreviews
-{
-    internal sealed class P
-    {
-        internal string Id, Title, Text;
-        internal float SizeNm;
-        internal Action<SensorViewCanvas> Draw;
-    }
-
-    private static readonly Dictionary<string, P> _all = new Dictionary<string, P>();
-
-    internal static void Add(string topic, string id, string title, string text, float sizeNm, Action<SensorViewCanvas> draw) =>
-        _all[topic] = new P { Id = id, Title = title ?? id, Text = text ?? "", SizeNm = Mathf.Max(0.05f, sizeNm), Draw = draw };
-
-    internal static P Get(string topic) => topic != null && _all.TryGetValue(topic, out P p) ? p : null;
-
-    internal static bool Is(string topic) => topic != null && topic.StartsWith("ext:", StringComparison.Ordinal);
 }
 
 /// <summary>SensorViewExtensions.cfg: every module's settings, apart from Sensor View's own so the two never clash.</summary>

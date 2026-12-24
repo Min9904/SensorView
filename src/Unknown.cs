@@ -49,14 +49,14 @@ internal static class Unknown
     {
         if (mcc == null || !_midCourse.Add(mcc.GetType())) return;
         string name;
-        try { name = mcc.ToString(); } catch { name = null; }
+        try { name = mcc.ToString(); } catch (System.Exception e) { Plugin.NoteOnce("guidance-name", e); name = null; }
         if (string.IsNullOrEmpty(name) || name == mcc.GetType().FullName) name = mcc.GetType().Name;
         Remember(S.UnknownMidCourse.F(name, mcc.Index, Name(w)));
     }
 
     private static string Name(WeaponBase w)
     {
-        try { return w != null ? w.ClassNameShort : "?"; } catch { return "?"; }
+        try { return w != null ? w.ClassNameShort : "?"; } catch (System.Exception e) { Plugin.NoteOnce("weapon-name", e); return "?"; }
     }
 
     private static void Remember(string what)

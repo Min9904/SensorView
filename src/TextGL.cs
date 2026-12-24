@@ -11,7 +11,15 @@ namespace SensorView;
 /// </summary>
 internal static class TextGL
 {
-    internal const int Size = 13;
+    /// <summary>The size everything was made for; the button and panels always have it.</summary>
+    internal const int Standard = 13;
+    /// <summary>The labels' in the view in the world (options menu, Text size).</summary>
+    internal static int MainSize = Standard;
+    /// <summary>Of what is added or measured from here on: Begin sets the picture's own.</summary>
+    internal static int Size = Standard;
+    /// <summary>Size against the standard, for everything laid out round a text; the height of one row.</summary>
+    internal static float Scale => Size / (float)Standard;
+    internal static float Row => 14f * Scale;
 
     private struct Item
     {
@@ -19,6 +27,7 @@ internal static class TextGL
         internal string Text;
         internal Color Col;
         internal bool Shadow;
+        internal int Size;
     }
 
     private static readonly List<Item> _items = new List<Item>();
@@ -42,6 +51,8 @@ internal static class TextGL
         _lines.Clear();
         Width = Mathf.Max(1, cam.pixelWidth);
         Height = Mathf.Max(1, cam.pixelHeight);
+        SensorViewCameraView view = Views.Now;
+        Size = view == null ? MainSize : view.TextSize > 0 ? Mathf.Clamp(view.TextSize, 8, 32) : Standard;
     }
 
     /// <summary>Text with its top-left corner at (x, yFromTop), with a dark drop shadow.</summary>
@@ -49,7 +60,7 @@ internal static class TextGL
     {
         if (string.IsNullOrEmpty(text) || col.a <= 0.01f) return;
         text = Units.Convert(text);   // nm / ft / kts -> the shown units (to-do 69; unchanged while imperial)
-        _items.Add(new Item { X = Mathf.Round(x), Top = Mathf.Round(Height - yFromTop), Text = text, Col = col, Shadow = shadow });
+        _items.Add(new Item { X = Mathf.Round(x), Top = Mathf.Round(Height - yFromTop), Text = text, Col = col, Shadow = shadow, Size = Size });
     }
 
     /// <summary>A filled box, rect in top-left-origin pixels.</summary>
@@ -80,37 +91,6 @@ internal static class TextGL
         }
     }
 
-    /// <summary>
-    /// A small ring (centre in top-left-origin pixels) with a pointer sticking out of it at angle (radians, screen y up; NaN = none),
-    /// like a magnifier's handle, with a dark shadow.
-    /// </summary>
-    internal static void Pointer(float cx, float cyFromTop, float radius, float angle, Color col)
-    {
-        float cy = Height - cyFromTop;
-        for (int pass = 0; pass < 2; pass++)
-        {
-            Color c = pass == 0 ? new Color(0f, 0f, 0f, col.a * 0.85f) : col;
-            float ox = pass == 0 ? 1f : 0f, oy = pass == 0 ? -1f : 0f;
-            const int steps = 14;
-            Vector2 prev = new Vector2(cx + radius + ox, cy + oy);
-            for (int i = 1; i <= steps; i++)
-            {
-                float t = i * Mathf.PI * 2f / steps;
-                Vector2 next = new Vector2(cx + Mathf.Cos(t) * radius + ox, cy + Mathf.Sin(t) * radius + oy);
-                _lines.Add((prev, next, c));
-                prev = next;
-            }
-            if (!float.IsNaN(angle))
-            {
-                Vector2 d = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-                Vector2 n = new Vector2(-d.y, d.x) * 0.5f;
-                Vector2 a = new Vector2(cx + ox, cy + oy) + d * radius, b = new Vector2(cx + ox, cy + oy) + d * (radius + 4.5f);
-                _lines.Add((a, b, c));
-                _lines.Add((a + n, b + n, c));   // two pixels thick
-            }
-        }
-    }
-
     /// <summary>Width of a text in pixels (0 when no font is available).</summary>
     internal static float Measure(string text)
     {
@@ -120,7 +100,7 @@ internal static class TextGL
         f.RequestCharactersInTexture(text, Size, FontStyle.Normal);
         float w = 0f;
         foreach (char ch in text)
-            if (LabelSymbols.Is(ch)) w += LabelSymbols.Advance;
+            if (LabelSymbols.Is(ch)) w += LabelSymbols.Advance(Size);
             else if (f.GetCharacterInfo(ch, out CharacterInfo ci, Size, FontStyle.Normal)) w += ci.advance;
         return w;
     }
@@ -166,7 +146,7 @@ internal static class TextGL
             if (f != null && _items.Count > 0)
             {
                 // ask for every glyph first: a dynamic font may rebuild its texture while doing so, which moves earlier glyphs
-                foreach (Item it in _items) f.RequestCharactersInTexture(it.Text, Size, FontStyle.Normal);
+                foreach (Item it in _items) f.RequestCharactersInTexture(it.Text, it.Size, FontStyle.Normal);
                 // the font shader takes its depth test from a global that IMGUI sets; force 'always' so text is never hidden by the scene
                 zTest = Shader.GetGlobalInt(GuiZTestMode);
                 Shader.SetGlobalInt(GuiZTestMode, (int)UnityEngine.Rendering.CompareFunction.Always);
@@ -174,8 +154,8 @@ internal static class TextGL
                 GL.Begin(GL.QUADS);
                 foreach (Item it in _items)
                 {
-                    if (it.Shadow) Glyphs(f, it.X + 1f, it.Top - 1f, it.Text, new Color(0f, 0f, 0f, it.Col.a * 0.85f));
-                    Glyphs(f, it.X, it.Top, it.Text, it.Col);
+                    if (it.Shadow) Glyphs(f, it.Size, it.X + 1f, it.Top - 1f, it.Text, new Color(0f, 0f, 0f, it.Col.a * 0.85f));
+                    Glyphs(f, it.Size, it.X, it.Top, it.Text, it.Col);
                 }
                 GL.End();
                 Symbols(f);
@@ -196,16 +176,16 @@ internal static class TextGL
     /// <summary>The label symbols in the texts (LabelSymbols), after the letters: they have a texture of their own.</summary>
     private static void Symbols(Font f)
     {
-        bool any = false;
-        foreach (Item it in _items) if (LabelSymbols.In(it.Text)) { any = true; break; }
-        if (!any) return;
+        int size = 0;
+        foreach (Item it in _items) if (LabelSymbols.In(it.Text)) { size = it.Size; break; }   // (only labels have symbols, and those of one picture are of one size)
+        if (size == 0) return;
         if (_symbolMaterial == null) _symbolMaterial = new Material(f.material) { hideFlags = HideFlags.HideAndDontSave };
-        _symbolMaterial.mainTexture = LabelSymbols.Texture;
+        _symbolMaterial.mainTexture = LabelSymbols.Texture(size);
         _symbolMaterial.SetPass(0);
         GL.Begin(GL.QUADS);
         foreach (Item it in _items)
         {
-            if (!LabelSymbols.In(it.Text)) continue;
+            if (it.Size != size || !LabelSymbols.In(it.Text)) continue;
             if (it.Shadow) SymbolQuads(f, it, 1f, -1f, new Color(0f, 0f, 0f, it.Col.a * 0.85f));
             SymbolQuads(f, it, 0f, 0f, it.Col);
         }
@@ -220,30 +200,30 @@ internal static class TextGL
         {
             if (!LabelSymbols.Is(ch))
             {
-                if (f.GetCharacterInfo(ch, out CharacterInfo ci, Size, FontStyle.Normal)) x += ci.advance;
+                if (f.GetCharacterInfo(ch, out CharacterInfo ci, it.Size, FontStyle.Normal)) x += ci.advance;
                 continue;
             }
             if (ch != LabelSymbols.Blank)
             {
                 Rect uv = LabelSymbols.Cell(ch);
-                float x0 = Mathf.Round(x) + ox, x1 = x0 + LabelSymbols.Width, y1 = it.Top + oy, y0 = y1 - LabelSymbols.Height;
+                float x0 = Mathf.Round(x) + ox, x1 = x0 + LabelSymbols.WidthAt(it.Size), y1 = it.Top + oy, y0 = y1 - it.Size;
                 GL.TexCoord2(uv.xMin, 0f); GL.Vertex3(x0, y0, 0f);
                 GL.TexCoord2(uv.xMin, 1f); GL.Vertex3(x0, y1, 0f);
                 GL.TexCoord2(uv.xMax, 1f); GL.Vertex3(x1, y1, 0f);
                 GL.TexCoord2(uv.xMax, 0f); GL.Vertex3(x1, y0, 0f);
             }
-            x += LabelSymbols.Advance;
+            x += LabelSymbols.Advance(it.Size);
         }
     }
 
-    private static void Glyphs(Font f, float x, float top, string text, Color col)
+    private static void Glyphs(Font f, int size, float x, float top, string text, Color col)
     {
-        float baseline = top - Mathf.Round(Size * 0.82f);
+        float baseline = top - Mathf.Round(size * 0.82f);
         GL.Color(col);
         foreach (char ch in text)
         {
-            if (LabelSymbols.Is(ch)) { x += LabelSymbols.Advance; continue; }
-            if (!f.GetCharacterInfo(ch, out CharacterInfo ci, Size, FontStyle.Normal)) continue;
+            if (LabelSymbols.Is(ch)) { x += LabelSymbols.Advance(size); continue; }
+            if (!f.GetCharacterInfo(ch, out CharacterInfo ci, size, FontStyle.Normal)) continue;
             float x0 = x + ci.minX, x1 = x + ci.maxX, y0 = baseline + ci.minY, y1 = baseline + ci.maxY;
             GL.TexCoord2(ci.uvBottomLeft.x, ci.uvBottomLeft.y);
             GL.Vertex3(x0, y0, 0f);

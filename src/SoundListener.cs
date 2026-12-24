@@ -7,8 +7,8 @@ namespace SensorView;
 /// How loud the unit the camera follows is (to-dos 28 and 160, user 2026-12-23: a minimum volume and a fixed volume). The game's AudioListener (ListenerManager) is a child of the main
 /// camera at its origin, so zooming out makes every sound quieter. The engine, screw and flow sounds of all its ships and aircraft fall off alike: full up to one world unit (67 m), then
 /// 1 / distance (EngineAudioDistance=1,20, logarithmic). So a volume is a distance, and nothing of the game's sounds is changed: the listener moves onto the line from the followed unit to
-/// the camera, where that volume is heard. It stays a child of the camera with the camera's rotation, so sounds still pan as the view turns. [Sound] FixedVolume: always there;
-/// MinimumVolume: only once the camera is further out. Any other camera, a listener the game has moved off the camera (menus), or both at 0: at the camera's origin, as the game has it.
+/// the camera, where that volume is heard. It stays a child of the camera with the camera's rotation, so sounds still pan as the view turns. [Sound] MinimumVolume, only
+/// once the camera is further out. Any other camera, a listener the game has moved off the camera (menus), or KeepMinimumVolume off: at the camera's origin, as the game has it.
 /// </summary>
 internal static class SoundListener
 {
@@ -18,15 +18,14 @@ internal static class SoundListener
     /// <summary>How far from a unit (world units) its sounds have this volume (percent of the loudest).</summary>
     internal static float DistanceFor(float percent) => 100f / Mathf.Clamp(percent, 1f, 100f);
 
-    /// <summary>Where the listener goes for a follow camera at cam round pivot; false: it stays at the camera. Shared with the menu's "?" picture.</summary>
+    /// <summary>Where the listener goes for a follow camera at cam round pivot; false: it stays at the camera.</summary>
     internal static bool ListenerPoint(Vector3 pivot, Vector3 cam, out Vector3 at)
     {
         at = cam;
         Vector3 off = cam - pivot;
-        float set = Plugin.FixedVolume.Value, least = Plugin.MinimumVolume.Value, far = off.magnitude;
+        float least = Plugin.KeepMinimumVolume.Value ? Plugin.MinimumVolume.Value : 0f, far = off.magnitude;
         if (far < 1e-4f) return false;
-        if (set > 0f) at = pivot + off / far * DistanceFor(set);
-        else if (least > 0f && far > DistanceFor(least)) at = pivot + off / far * DistanceFor(least);
+        if (least > 0f && far > DistanceFor(least)) at = pivot + off / far * DistanceFor(least);
         else return false;
         return true;
     }
@@ -44,7 +43,7 @@ internal static class SoundListener
         bool onCamera = main != null && t.parent == main.transform;
         bool away = false;
         Vector3 at = default;
-        if (onCamera && (Plugin.MinimumVolume.Value > 0f || Plugin.FixedVolume.Value > 0f) && main.transform.parent != null && Singleton<CameraManager>.InstanceExists()
+        if (onCamera && Plugin.KeepMinimumVolume.Value && main.transform.parent != null && Singleton<CameraManager>.InstanceExists()
             && Singleton<CameraManager>.Instance.getCurrentCamera() is FollowCamera)
         {
             // the follow camera sits at (0, 0, -distance) under its rotator, so the rotator is the pivot (free look turns the camera,

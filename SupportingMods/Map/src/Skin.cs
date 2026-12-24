@@ -418,7 +418,6 @@ internal sealed partial class Skin
 
     // What the map turns about need not lie on the sea (user 2026-12-23: "give me more pivot freedom, going down terrain even"). For the control, which knows only the sea, that is its
     // whole layout moved down the window by the height as it is seen (ShiftFor, from TiltPatch).
-    private const float Highest = 100000f * Orders.Foot, Deepest = -36000f * Orders.Foot;
     private float _pivot, _shift, _unitsPerMetre;
     internal float Pivot => _pivot;
 
@@ -427,7 +426,7 @@ internal sealed partial class Skin
 
     internal void LiftTo(float height)
     {
-        height = Mathf.Clamp(height, Deepest, Highest);
+        height = Mathf.Clamp(height, -Mod.PivotDeepest.Value * Orders.Foot, Mod.PivotHighest.Value * Orders.Foot);
         if (height == _pivot) return;
         _pivot = height;
         if (_map != null) Relay();
@@ -465,10 +464,14 @@ internal sealed partial class Skin
     }
 
     /// <summary>As far as it leans: a little past level, 95 degrees from straight down to either side (user 2026-12-23: "190 degree max, both sides like a book"; before, on to straight up from below).</summary>
-    private const float Lowest = -5f;
+    private static float Lowest => -Mod.PastLevel.Value;
+
+    /// <summary>False when the game's map code no longer takes the tilt (a patch did not fit): straight down only.</summary>
+    internal static bool CanTilt = true;
 
     private void SetTilt(float tilt)
     {
+        if (!CanTilt) tilt = 90f;
         tilt = Mathf.Clamp(tilt, Lowest, 90f);
         if (Mathf.Abs(tilt - _tilt) < 0.01f) { _tilt = tilt; return; }
         _tilt = tilt;
@@ -614,8 +617,8 @@ internal sealed partial class Skin
                 return;
             }
             if (_hold == Hold.Lift) { Drag(dx, dy, true); return; }   // (up is up: the pivot goes with the mouse)
-            _map.Heading = Mathf.Repeat(_map.Heading - dx * Picture.TurnPerPixel, 360f);
-            TiltTo(_tilt + dy * Picture.TiltPerPixel);
+            _map.Heading = Mathf.Repeat(_map.Heading - dx * Mod.TurnPerPixel.Value * Rows.MouseSpeed.Value / 100f, 360f);
+            TiltTo(_tilt + dy * Mod.TiltPerPixel.Value * Rows.MouseSpeed.Value / 100f);
         }
         catch (Exception x) { Mod.LogOnce("map-move", x); }
     }

@@ -134,6 +134,7 @@ internal static partial class OptionsMenu
         _keyCapture = null;
         _edit.Clear();
         ClosePicker();
+        CloseDrop();
         GUIUtility.keyboardControl = 0;
         SetTyping(false);
         Flush(true);
@@ -150,6 +151,7 @@ internal static partial class OptionsMenu
             // every change is saved once it is done, not on each frame of a slider drag
             if (Plugin.Cfg != null) Plugin.Cfg.SaveOnConfigSet = false;
             Style.SetSaveOnSet(false);
+            Values.SetSaveOnSet(false);
             ExtConfig.SetSaveOnSet(false);
             // (not while something in it is dragged or typed in: the Menu size slider moved away under the mouse, 50 % <-> 200 %)
             // (and never wider than the screen: the slider that makes it smaller again would be out of reach)
@@ -228,7 +230,7 @@ internal static partial class OptionsMenu
             // the problems list changes at most once a second; keep one copy per layout pass so Layout and Repaint agree
             if (ev.type == EventType.Layout || _probs == null) _probs = new List<Problems.Item>(Problems.All);
             KeyCapture();
-            pickGuard = PickGuard();
+            pickGuard = PickGuard() | DropGuard();
             bool wasEnabled = GUI.enabled;
             if (pickGuard) GUI.enabled = false;
             try
@@ -244,6 +246,7 @@ internal static partial class OptionsMenu
             finally { GUI.enabled = wasEnabled; }
             HelpBar();
             DrawPicker();
+            DrawDrop();
         }
         catch (ExitGUIException) { throw; }
         catch (Exception e) { Plugin.LogOnce("options-menu-body", e); }
@@ -326,6 +329,7 @@ internal static partial class OptionsMenu
             if (on) y = Nav(Tabs[i], y);
         }
 
+        PresetBoxes(bottom - 46f);
         // the tab's reset, at the bottom
         string tabName = Tabs[tab];
         if (!searching && SettingsCatalog.All.Any(it => it.Tab == tabName))
@@ -348,15 +352,23 @@ internal static partial class OptionsMenu
         y += 2f;
         foreach (MenuItem first in sections)
         {
-            string text = first.GroupText;
-            Rect r = new Rect(0f, y, SideW, 20f);
-            if (GUI.Button(r, GUIContent.none, _navBtn)) { string k = first.GroupKey; Defer(() => JumpTo(k)); }
-            float x = 22f;
-            string shown = ChangedIn(first.GroupKey) > 0 ? text + "  <color=#D5A876>•</color>" : text;
-            GUI.Label(new Rect(x, y, SideW - x - 6f, 20f), shown, first.GroupKey == _currentGroup ? _navOn : _navOff);
-            y += 20f;
+            y = NavRow(first.GroupKey, first.GroupText, y);
+            if (first.GroupKey == AllModsKey && Plugin.ShowExtensions.Value) foreach (var (e, _, _) in _extShown) y = NavRow(ExtKey(e), e.Name, y);
         }
         return y + 6f;
+    }
+
+    private static float NavRow(string key, string text, float y)
+    {
+        {
+            Rect r = new Rect(0f, y, SideW, 20f);
+            if (GUI.Button(r, GUIContent.none, _navBtn)) Defer(() => JumpTo(key));
+            float x = 22f;
+            string shown = ChangedIn(key) > 0 ? text + "  <color=#D5A876>•</color>" : text;
+            GUI.Label(new Rect(x, y, SideW - x - 6f, 20f), shown, key == _currentGroup ? _navOn : _navOff);
+            y += 20f;
+        }
+        return y;
     }
 
     private static void JumpTo(string groupKey)
@@ -368,13 +380,13 @@ internal static partial class OptionsMenu
     // ---- the page -----------------------------------------------------------------------------------------------------------------
 
     /// <summary>Pieces the menu draws itself (MenuItem.Part).</summary>
-    internal enum Part { None, ModeText, Problems, ResetAll, ResetColours, ColourPresets, Exceptions, Files, DebugStatus, WhoDraws, Extensions }
+    internal enum Part { None, ModeText, Problems, ResetAll, ResetColours, Exceptions, Files, DebugStatus, WhoDraws }
 
     private static void Page(int tab)
     {
         Event ev = Event.current;
         Rect view = new Rect(SideW, TitleH, W - SideW, _win.height - TitleH - HelpH);
-        _pageHot = view.Contains(ev.mousePosition) && !PickerHot(ev.mousePosition);
+        _pageHot = view.Contains(ev.mousePosition) && !PickerHot(ev.mousePosition) && !(_drop != null && _dropRect.Contains(ev.mousePosition));
         GUILayout.BeginArea(view);
         _scroll = GUILayout.BeginScrollView(_scroll, false, true, GUIStyle.none, _skin.verticalScrollbar, GUIStyle.none);
         GUILayout.BeginVertical(_page, GUILayout.Width(ContentW + PadL + PadR));
@@ -438,8 +450,9 @@ internal static partial class OptionsMenu
                 if (Shown(it)) cards[cards.Count - 1].Items.Add(it);
             }
             cards.RemoveAll(c => c.Items.Count == 0);
-            if (Band(items[i], first)) Cards(cards);
+            if (Band(key, items[i].GroupText, first)) Cards(cards);
             first = false;
+            if (key == AllModsKey) ExtensionBlocks();
             i = j;
         }
         // (the Mods tab shows each extension's own rows in its card already)
@@ -448,14 +461,12 @@ internal static partial class OptionsMenu
     }
 
     /// <summary>A block's title line: a fold arrow and its name, "n changed", a line. False = folded away.</summary>
-    private static bool Band(MenuItem head, bool first)
+    private static bool Band(string key, string title, bool first)
     {
-        string key = head.GroupKey;
         bool open = IsOpen(key);
         GUILayout.Space(first ? 6f : 16f);
         Rect r = GUILayoutUtility.GetRect(ContentW, 26f, GUILayout.Width(ContentW), GUILayout.Height(26f));
         if (Repaint) _secYNext[key] = r.y;
-        string title = head.GroupText;
         float tw = _bandTitle.CalcSize(new GUIContent(title)).x;
         float titleEnd = Mathf.Min(r.x + 22f + tw + 8f, r.xMax);
         if (GUI.Button(new Rect(r.x, r.y, titleEnd - r.x, r.height), GUIContent.none, _bandBtn)) Defer(() => SetOpen(key, !open));
@@ -501,9 +512,7 @@ internal static partial class OptionsMenu
                 Flush();
                 if (gap) GUILayout.Space(ColGap);
                 gap = true;
-                bool ext = c.Items.RemoveAll(it => it.Part == Part.Extensions) > 0;
                 DrawCard(c, ContentW - 2f * CardPadX);
-                if (ext) ExtensionCards();
             }
             else if (c.Side == 1 || (c.Side < 0 && left.Count > right.Count)) right.Add(c);
             else left.Add(c);
@@ -553,7 +562,7 @@ internal static partial class OptionsMenu
         switch (it.Kind)
         {
             case MenuItem.Shape.Heading: Heading(it.LabelText, inner); return;
-            case MenuItem.Shape.Info: Note(it.LabelText, inner); return;
+            case MenuItem.Shape.Info: Note(it.LiveText != null ? it.LabelText + ": " + it.LiveText() : it.LabelText, inner); return;
             case MenuItem.Shape.Content: Piece(it, inner); return;
         }
         gear = gear && HasDetails(it);
@@ -590,6 +599,7 @@ internal static partial class OptionsMenu
     /// <summary>The row is on something (a switch on, a choice other than Off / Hide): its finer settings mean something.</summary>
     private static bool Active(MenuItem it)
     {
+        if (it.Follows != null && it.Follows.Value) return true;
         if (it.Entry == null) return it.Get == null || it.Get();
         object v = it.Entry.BoxedValue;
         return !(v is bool b && !b) && !(v is Enum && v.ToString() == "Off");
@@ -651,7 +661,7 @@ internal static partial class OptionsMenu
     private static RowLay Lay(MenuItem it, bool colourColumn, float inner, bool gear)
     {
         float cw = ControlW(it);
-        var l = new RowLay { ControlW = cw, LabelX = colourColumn || it.ColourEntry != null ? LeadW : 0f };
+        var l = new RowLay { ControlW = cw, LabelX = (colourColumn || it.ColourEntry != null ? LeadW : 0f) + (it.Indent ? 14f : 0f) };
         float x = inner - cw - (cw > 0f ? 6f : 0f);
         // a row that can have a gear keeps its place free, or the reset arrow would jump under the mouse when the gear goes
         bool place = gear || it.Children.Count > 0;
@@ -663,7 +673,17 @@ internal static partial class OptionsMenu
 
     private static bool IsNumber(MenuItem it) => it.Entry != null && !it.Colour && it.Entry.SettingType == typeof(float);
 
+    /// <summary>Room for the two buttons "own / Sensor View" before a row's control.</summary>
+    private static float FollowW => SmallW(S.MenuOwnValue.T) + SmallW(S.MenuFollow.T) + 1f;
+
     private static float ControlW(MenuItem it)
+    {
+        if (it.Picks != null) return it.Picks.Sum(p => SmallW(p) + 3f) - 3f;
+        if (it.Follows == null) return ValueW(it);
+        return FollowW + 6f + (it.Follows.Value ? _dimMid.CalcSize(new GUIContent(it.FollowedText())).x + 4f : ValueW(it));
+    }
+
+    private static float ValueW(MenuItem it)
     {
         if (it.Cells != null) return it.Cells.Length * CellW;
         if (it.Press != null) return SmallW(PressText(it)) + 8f;
@@ -676,7 +696,7 @@ internal static partial class OptionsMenu
         if (t.IsEnum)
         {
             float w = 0f;
-            if (Many(t)) { foreach (object v in Enum.GetValues(t)) w = Mathf.Max(w, SmallW(EnumText(v))); return w + 2f * (StepW + 3f); }
+            if (Drop(t)) return DropW(t);
             foreach (object v in Enum.GetValues(t)) w += SmallW(EnumText(v)) + 3f;
             return w - 3f;
         }
@@ -762,6 +782,33 @@ internal static partial class OptionsMenu
                 if (now != c.Value) SetValue(c, now);
             }
             return r;
+        }
+        if (it.Picks != null)
+        {
+            int lit = it.Picked();
+            float px = cx;
+            for (int i = 0; i < it.Picks.Length; i++)
+            {
+                float w = SmallW(it.Picks[i]);
+                int n = i;
+                if (GUI.Button(new Rect(px, r.y + (h - 20f) * 0.5f, w, 20f), it.Picks[i], i == lit ? _sbtnOn : _sbtn)) { Defer(() => it.Pick(n)); _dirty = true; }
+                px += w + 3f;
+            }
+            return r;
+        }
+        if (it.Follows != null)
+        {
+            bool sv = it.Follows.Value;
+            float a = SmallW(S.MenuOwnValue.T), b = SmallW(S.MenuFollow.T), fy = r.y + (h - 20f) * 0.5f;
+            if (GUI.Button(new Rect(cx, fy, a, 20f), S.MenuOwnValue.T, sv ? _sbtn : _sbtnOn) && sv) SetValue(it.Follows, false);
+            if (GUI.Button(new Rect(cx + a + 1f, fy, b, 20f), S.MenuFollow.T, sv ? _sbtnOn : _sbtn) && !sv) SetValue(it.Follows, true);
+            cx += a + b + 7f;
+            if (sv)
+            {
+                GUI.Label(new Rect(cx, r.y, r.xMax - cx, h), it.FollowedText(), _dimMid);
+                return r;
+            }
+            check.x = cx;
         }
         if (it.Press != null)
         {
@@ -858,20 +905,41 @@ internal static partial class OptionsMenu
 
     private const float StepW = 22f;
 
-    /// <summary>More choices than fit side by side: one at a time, with a button to either side.</summary>
-    private static bool Many(Type t) => Enum.GetValues(t).Length > 8;
+    /// <summary>
+    /// A choice is a drop-down (user 2026-12-24) when it has more than 8 entries, or more than two whose buttons
+    /// together are wider than DropRoomW (the buttons would not fit beside the label).
+    /// </summary>
+    private static bool Drop(Type t)
+    {
+        Array all = Enum.GetValues(t);
+        if (all.Length > 8) return true;
+        if (all.Length <= 2) return false;
+        float total = 0f;
+        foreach (object v in all) total += SmallW(EnumText(v)) + 3f;
+        return total - 3f > DropRoomW;
+    }
+
+    private const float DropRoomW = 240f, DropArrowW = 26f, DropRowH = 22f, DropMaxH = 260f;
+
+    /// <summary>The width of a drop-down's button: its widest entry (the value shown may be any of them).</summary>
+    private static float DropW(Type t)
+    {
+        float w = 0f;
+        foreach (object v in Enum.GetValues(t)) w = Mathf.Max(w, SmallW(EnumText(v)));
+        return w + DropArrowW;
+    }
 
     private static void EnumButtons(ConfigEntryBase e, float x, float y)
     {
-        if (Many(e.SettingType))
+        if (Drop(e.SettingType))
         {
-            Array all = Enum.GetValues(e.SettingType);
-            int at = Mathf.Max(0, Array.IndexOf(all, e.BoxedValue));
-            float wide = 0f;
-            foreach (object v in all) wide = Mathf.Max(wide, SmallW(EnumText(v)));
-            if (GUI.Button(new Rect(x, y, StepW, 20f), "<", _sbtn)) SetValue(e, all.GetValue((at + all.Length - 1) % all.Length));
-            if (GUI.Button(new Rect(x + StepW + 3f, y, wide, 20f), EnumText(all.GetValue(at)), _sbtnOn)) SetValue(e, all.GetValue((at + 1) % all.Length));
-            if (GUI.Button(new Rect(x + StepW + wide + 6f, y, StepW, 20f), ">", _sbtn)) SetValue(e, all.GetValue((at + 1) % all.Length));
+            Rect b = new Rect(x, y, DropW(e.SettingType), 20f), seen = ToScreen(b);   // (the list is drawn over the page: the window's coordinates)
+            if (GUI.Button(b, EnumText(e.BoxedValue) + " \u25BC", _sbtnOn))
+            {
+                if (_drop == e) Defer(CloseDrop);
+                else Defer(() => OpenDrop(e, seen));
+            }
+            else if (_drop == e && Repaint) _dropAnchor = seen;   // the list follows its button while the row is drawn
             return;
         }
         foreach (object value in Enum.GetValues(e.SettingType))
@@ -882,6 +950,87 @@ internal static partial class OptionsMenu
             if (GUI.Button(new Rect(x, y, w, 20f), text, on ? _sbtnOn : _sbtn) && !on) SetValue(e, value);
             x += w + 3f;
         }
+    }
+
+    // ---- drop-down list of a choice: drawn over the page (window coords), one entry per line, scrolls when long;
+    // closed by a choice, Esc, a click outside, or the page scrolling (the list would be off its button then)
+    private static ConfigEntryBase _drop;
+    private static Rect _dropAnchor, _dropRect;
+    private static Vector2 _dropScroll;
+
+    private static void OpenDrop(ConfigEntryBase e, Rect anchor)
+    {
+        _drop = e;
+        _dropAnchor = anchor;
+        _dropScroll = Vector2.zero;
+    }
+
+    private static void CloseDrop()
+    {
+        _drop = null;
+        _dropScroll = Vector2.zero;
+    }
+
+    /// <summary>Start of each window event: Esc / a click outside / a wheel turn outside closes the list; true = the mouse is on the list (the page under it is off).</summary>
+    private static bool DropGuard()
+    {
+        if (_drop == null) return false;
+        Event ev = Event.current;
+        if (ev.type == EventType.KeyDown && ev.keyCode == KeyCode.Escape)
+        {
+            CloseDrop();
+            ev.Use();
+            return false;
+        }
+        bool inside = _dropRect.Contains(ev.mousePosition);
+        if (ev.type == EventType.ScrollWheel && !inside) CloseDrop();
+        else if (ev.type == EventType.MouseDown && !inside && !_dropAnchor.Contains(ev.mousePosition)) CloseDrop();   // (the button itself toggles it)
+        return _drop != null && inside && (ev.isMouse || ev.type == EventType.ScrollWheel);
+    }
+
+    private static void DrawDrop()
+    {
+        if (_drop == null) return;
+        ConfigEntryBase e = _drop;
+        Type t = e.SettingType;
+        Array all = Enum.GetValues(t);
+        float w = Mathf.Max(_dropAnchor.width, DropW(t));
+        float h = Mathf.Min(DropMaxH, all.Length * DropRowH + 12f);   // (8 round the list + 4 in it: one less and a short list got a scroll bar)
+        float x = Mathf.Clamp(_dropAnchor.xMax - w, 4f, Mathf.Max(4f, _win.width - w - 4f));
+        float y = _dropAnchor.yMax + 2f;
+        if (y + h > _win.height - 4f) y = _dropAnchor.y - h - 2f;
+        y = Mathf.Clamp(y, TitleH, Mathf.Max(TitleH, _win.height - h - 4f));
+        _dropRect = new Rect(x, y, w, h);
+        bool wasEnabled = GUI.enabled;
+        GUI.enabled = true;
+        try
+        {
+            if (Repaint)
+            {
+                GUI.DrawTexture(new Rect(_dropRect.x - 1f, _dropRect.y - 1f, _dropRect.width + 2f, _dropRect.height + 2f), _linesTex);
+                GUI.DrawTexture(_dropRect, _headerTex);
+            }
+            Rect inner = new Rect(0f, 0f, w - 18f, all.Length * DropRowH + 4f);
+            _dropScroll = GUI.BeginScrollView(new Rect(_dropRect.x + 2f, _dropRect.y + 4f, w - 4f, h - 8f), _dropScroll, inner, false, inner.height > h - 8f, GUIStyle.none, inner.height > h - 8f ? _skin.verticalScrollbar : GUIStyle.none);
+            object current = e.BoxedValue;
+            int i = 0;
+            foreach (object v in all)
+            {
+                bool on = Equals(v, current);
+                if (GUI.Button(new Rect(2f, 2f + i * DropRowH, w - (inner.height > h - 8f ? 20f : 8f), DropRowH - 2f), EnumText(v), on ? _sbtnOn : _sbtn) && !on)
+                {
+                    object pick = v;
+                    CloseDrop();
+                    Defer(() => SetValue(e, pick));
+                    GUI.EndScrollView();
+                    return;
+                }
+                i++;
+            }
+            GUI.EndScrollView();
+            if (Event.current.type == EventType.MouseDown && _dropRect.Contains(Event.current.mousePosition)) Event.current.Use();
+        }
+        finally { GUI.enabled = wasEnabled; }
     }
 
     private static void KeyButton(ConfigEntryBase e, Rect r)
@@ -1200,7 +1349,7 @@ internal static partial class OptionsMenu
     {
         var ci = CultureInfo.InvariantCulture.CompareInfo;
         bool In(string s) => s != null && ci.IndexOf(s, q, CompareOptions.IgnoreCase) >= 0;
-        if (it.Kind == MenuItem.Shape.Heading || it.Kind == MenuItem.Shape.Info || it.Part == Part.ModeText || it.Part == Part.Extensions) return false;
+        if (it.Kind == MenuItem.Shape.Heading || it.Kind == MenuItem.Shape.Info || it.Part == Part.ModeText) return false;
         return In(it.Label) || In(it.Help) || In(it.Group) || In(it.Sub) || In(it.Tab) || In(it.LabelText) || In(it.GroupText) || In(it.SubText)
                || In(SettingsCatalog.TabText(it.Tab)) || In(it.Page) || (it.Parent != null && In(it.Parent.LabelText)) || (it.Entry != null && In(it.Entry.Definition.Key));
     }
@@ -1240,18 +1389,17 @@ internal static partial class OptionsMenu
         switch (it.Part)
         {
             case Part.ModeText:
-                Note((Plugin.AllUnits ? S.MenuModeCheat : Plugin.Strict ? S.MenuModeStrict : S.MenuModeFair).T, inner);
+                Note((ViewRules.Custom ? S.MenuModeCustom : Plugin.AllUnits ? S.MenuModeCheat : Plugin.Strict ? S.MenuModeStrict : S.MenuModeFair).T, inner);
                 break;
             case Part.Problems: ProblemsPiece(it, inner); break;
             case Part.ResetAll:
                 Wrap(S.MenuAllDefault.T, inner);
                 GUILayout.Space(4f);
-                ConfirmRow(S.MenuResetAll.T, "all", () => { Reset(SettingsCatalog.All, true); Status(S.MenuAllReset.T); });
+                ConfirmRow(S.MenuResetAll.T, "all", () => { Reset(SettingsCatalog.All, true); Values.Reset(); Status(S.MenuAllReset.T); });
                 break;
             case Part.ResetColours:
                 ConfirmRow(it.Label, "colours", () => Reset(SettingsCatalog.All.Where(x => x.ColourEntry != null).ToList(), true, true));
                 break;
-            case Part.ColourPresets: ColourPresetsContent(inner); break;
             case Part.Exceptions: ExceptionsPiece(inner); break;
             case Part.Files: FilesPiece(inner); break;
             case Part.DebugStatus: DebugContent(inner); break;
@@ -1362,6 +1510,13 @@ internal static partial class OptionsMenu
             foreach (string f in files) Wrap(Shorten(f), inner);
             GUILayout.Space(4f);
         }
+        if (Values.FilePath != null)
+        {
+            Wrap(S.MenuValues.T, inner, _accent);
+            Wrap(Shorten(Values.FilePath), inner);
+            ConfirmRow(S.MenuResetValues.T, "values", () => { Values.Reset(); Status(S.MenuValuesReset.T); });
+            GUILayout.Space(4f);
+        }
         Buttons((S.MenuReadAgain.T, ReadAgain), (S.MenuWriteTemplates.T, () =>
         {
             try { Status(S.MenuTemplatesWritten.F(Shorten(Tx.WriteTemplate()), Shorten(Layouts.WriteTemplate()))); }
@@ -1390,37 +1545,47 @@ internal static partial class OptionsMenu
         }
     }
 
-    /// <summary>One full-width card per extension another mod registered: its switch on top, its own settings under it.</summary>
-    private static void ExtensionCards()
+    private const string AllModsKey = "menu.group.mods.all_mods";
+    private static string ExtKey(Extensions.Entry e) => "menu.group.mods." + SettingsCatalog.Slug(e.Id);
+
+    /// <summary>One foldable section per extension another mod registered: its switch and what it is on top, its rows without a heading there too, those under a heading in cards of two columns.</summary>
+    private static void ExtensionBlocks()
     {
         if (!Plugin.ShowExtensions.Value) return;
         float inner = ContentW - 2f * CardPadX;
         foreach (var (e, rowsOn, line) in _extShown)
         {
-            GUILayout.Space(ColGap);
+            if (!Band(ExtKey(e), e.Name, false)) continue;
+            var cards = new List<Card>();
             GUILayout.BeginVertical(_card, GUILayout.Width(ContentW));
-            CardTitle(e.Name, inner);
             Row(ExtItem(e), false, inner);
             if (!string.IsNullOrEmpty(e.Description)) Note(Tx.Get("menu.ext." + e.Id + ".description", e.Description), inner);
             if (rowsOn)
             {
-                List<MenuItem> rows = e.Settings.Rows.Where(r => r.Tab == SettingsCatalog.Mods && Shown(r)).ToList();
+                List<MenuItem> rows = e.Settings.Rows.Where(r => r.Tab == SettingsCatalog.Mods && r.Parent == null && Shown(r)).ToList();
                 var elsewhere = e.Settings.Rows.Where(r => r.Tab != SettingsCatalog.Mods).Select(r => SettingsCatalog.TabText(r.Tab)).Distinct().ToList();
                 if (elsewhere.Count > 0) Wrap(S.MenuExtensionTabs.F(string.Join(", ", elsewhere)), inner, _dim);
-                bool col = ColourColumn(rows);
+                bool col = ColourColumn(rows.Where(r => r.Sub == null).ToList());
                 string sub = null;
+                int left = 0, right = 0;
                 foreach (MenuItem it in rows)
                 {
                     if (it.Sub != sub)
                     {
                         sub = it.Sub;
-                        if (sub != null) Heading(Tx.Get("menu.ext." + e.Id + ".sub." + SettingsCatalog.Slug(sub), sub), inner);
+                        if (sub != null)
+                        {
+                            int side = it.Side >= 0 ? it.Side : left <= right ? 0 : 1, many = rows.Count(r => r.Sub == sub) + 2;
+                            if (side == 0) left += many; else if (side == 1) right += many; else left = right = 0;
+                            cards.Add(new Card { Title = Tx.Get("menu.ext." + e.Id + ".sub." + SettingsCatalog.Slug(sub), sub), Side = side });
+                        }
                     }
-                    Item(it, col, inner);
+                    if (sub == null) Item(it, col, inner); else cards[cards.Count - 1].Items.Add(it);
                 }
             }
             Wrap(line, inner, _dim);
             GUILayout.EndVertical();
+            if (cards.Count > 0) { GUILayout.Space(ColGap); Cards(cards); }
         }
     }
 
@@ -1674,12 +1839,14 @@ internal static partial class OptionsMenu
             _dirty = false;
             try { Plugin.Cfg?.Save(); } catch (Exception e) { Plugin.LogOnce("menu-save", e); }
             try { Style.Save(); } catch (Exception e) { Plugin.LogOnce("menu-save-colours", e); }
+            try { Values.Save(); } catch (Exception e) { Plugin.LogOnce("menu-save-values", e); }
             try { ExtConfig.Save(); } catch (Exception e) { Plugin.LogOnce("menu-save-extensions", e); }
         }
         if (closing)
         {
             if (Plugin.Cfg != null) Plugin.Cfg.SaveOnConfigSet = true;
             Style.SetSaveOnSet(true);
+            Values.SetSaveOnSet(true);
             ExtConfig.SetSaveOnSet(true);
         }
     }
@@ -1687,10 +1854,10 @@ internal static partial class OptionsMenu
     private static float ConfirmW(string text) => Mathf.Max(SmallW(text), SmallW(S.MenuClickAgain.F(text)));
 
     /// <summary>A button that needs a second click within 3 s (reset tab / all, delete / load preset).</summary>
-    private static bool ConfirmAt(Rect r, string text, string key, GUIStyle style, bool shortWait = false)
+    private static bool ConfirmAt(Rect r, string text, string key, GUIStyle style, bool shortWait = false, bool plain = false)
     {
         bool waiting = _confirm == key && Time.unscaledTime < _confirmUntil;
-        string shown = waiting ? (shortWait ? S.MenuClickAgainShort.T : S.MenuClickAgain.F(text)) : text;
+        string shown = waiting && !plain ? (shortWait ? S.MenuClickAgainShort.T : S.MenuClickAgain.F(text)) : text;
         if (!GUI.Button(r, shown, waiting ? _sbtnOn : style)) return false;
         if (waiting) { _confirm = null; return true; }
         _confirm = key;
@@ -1702,207 +1869,6 @@ internal static partial class OptionsMenu
     {
         _status = s;
         _statusUntil = Time.unscaledTime + 4f;
-    }
-
-    // ---- presets (files of the older menu; only the preset key, off by default, still loads them) ----
-
-    private static string PresetDir => Path.Combine(Plugin.ModDirectory, "presets");
-
-    // ---- colour presets (to-do 79; back in the menu 2026-12-23 under Appearance, user: "it should work again"): presets/colours/*.ini hold only "Colours|section|key = hex" lines ----
-
-    private static string ColourPresetDir => Path.Combine(PresetDir, "colours");
-    private static string[] _colourPresets = new string[0];
-    private static string _colourPresetName = "";
-    private static float _coloursRead = -100f;
-
-    private static string ColourKey(MenuItem it) => "Colours|" + it.Entry.Definition.Section + "|" + it.Entry.Definition.Key;
-
-    private static IEnumerable<MenuItem> ColourItems => SettingsCatalog.All.Where(it => it.Colour && it.Entry != null);
-
-    private static void SaveColourPreset(string name)
-    {
-        try
-        {
-            Directory.CreateDirectory(ColourPresetDir);
-            var lines = new List<string> { "# Sensor View colour preset - every colour of the options menu. Load it under Appearance, Colour presets." };
-            foreach (MenuItem it in ColourItems) lines.Add(ColourKey(it) + " = " + it.Entry.GetSerializedValue());
-            File.WriteAllLines(Path.Combine(ColourPresetDir, name + ".ini"), lines);
-            Status(S.MenuPresetSaved.F(name));
-            _colourPresetName = "";
-            GUIUtility.keyboardControl = 0;
-            _coloursRead = -100f;
-        }
-        catch (Exception e) { Status(S.MenuCouldNot.F(e.Message)); }
-    }
-
-    private static void DeleteColourPreset(string name)
-    {
-        try { File.Delete(Path.Combine(ColourPresetDir, name + ".ini")); Status(S.MenuPresetDeleted.F(name)); }
-        catch (Exception e) { Status(S.MenuCouldNot.F(e.Message)); }
-        _coloursRead = -100f;
-    }
-
-    /// <summary>A saved colour preset: only colour lines are applied (any other line in the file is ignored).</summary>
-    private static void LoadColourPreset(string name)
-    {
-        try
-        {
-            var byKey = new Dictionary<string, ConfigEntryBase>(StringComparer.OrdinalIgnoreCase);
-            foreach (MenuItem it in ColourItems) byKey[ColourKey(it)] = it.Entry;
-            int n = 0;
-            foreach (string line in File.ReadAllLines(Path.Combine(ColourPresetDir, name + ".ini")))
-            {
-                if (line.StartsWith("#")) continue;
-                int eq = line.IndexOf(" = ", StringComparison.Ordinal);
-                if (eq < 0 || !byKey.TryGetValue(line.Substring(0, eq).Trim(), out ConfigEntryBase e)) continue;
-                try { e.SetSerializedValue(line.Substring(eq + 3).Trim()); n++; } catch (Exception ex) { Plugin.LogOnce("colour-preset-value", ex); }
-            }
-            AfterColours(name, n);
-        }
-        catch (Exception e) { Status(S.MenuCouldNot.F(e.Message)); }
-    }
-
-    /// <summary>Every colour back to its default, then the palette's colours (by SensorViewColors.cfg key, "RRGGBB") over it.</summary>
-    private static void LoadPalette(string name, IDictionary<string, string> colours)
-    {
-        var map = colours != null ? new Dictionary<string, string>(colours, StringComparer.OrdinalIgnoreCase) : null;
-        int n = 0;
-        foreach (MenuItem it in ColourItems)
-        {
-            if (!(it.Entry is ConfigEntry<string> e)) continue;
-            string v = map != null && map.TryGetValue(e.Definition.Key, out string c) ? c : (string)e.DefaultValue;
-            if (e.Value != v) { e.Value = v; n++; }
-        }
-        AfterColours(name, n);
-    }
-
-    private static void AfterColours(string name, int n)
-    {
-        _edit.Clear();
-        _dirty = true;
-        Style.Apply();
-        Status(S.MenuColourPresetLoaded.F(name, n));
-    }
-
-    /// <summary>Palettes addons offer (API 7, SensorViewApi.OfferColourPreset), copied at the Layout event with the preset list.</summary>
-    private static readonly List<(string module, string name, IDictionary<string, string> colours)> _colourOffers =
-        new List<(string, string, IDictionary<string, string>)>();
-
-    private static void ColourPresetsContent(float inner)
-    {
-        float w1 = ConfirmW(S.MenuLoad.T), w2 = ConfirmW(S.MenuDelete.T);
-        RefreshColourPresets();
-        Rect d = GUILayoutUtility.GetRect(inner, 24f, GUILayout.Width(inner), GUILayout.Height(24f));
-        GUILayout.Space(2f);
-        GUI.Label(new Rect(d.x, d.y, inner - w1 - w2 - 16f, 24f), S.MenuColoursDefault.T + "  " + S.MenuBuiltIn.T, _rowLabel);
-        if (ConfirmAt(new Rect(d.xMax - w2 - 6f - w1, d.y + 2f, w1, 20f), S.MenuLoad.T, "cload-standard", _sbtn)) Defer(() => LoadPalette(S.MenuColoursDefault.T, null));
-        foreach (var (module, oname, colours) in _colourOffers)
-        {
-            Rect r = GUILayoutUtility.GetRect(inner, 24f, GUILayout.Width(inner), GUILayout.Height(24f));
-            GUILayout.Space(2f);
-            GUI.Label(new Rect(r.x, r.y, inner - w1 - w2 - 16f, 24f), S.MenuOfferedRow.F(oname, module), _rowLabel);
-            string n = oname;
-            var c = colours;
-            if (ConfirmAt(new Rect(r.xMax - w2 - 6f - w1, r.y + 2f, w1, 20f), S.MenuLoad.T, "cload-offer:" + module + "/" + n, _sbtn)) Defer(() => LoadPalette(n, c));
-        }
-        foreach (string name in _colourPresets)
-        {
-            Rect r = GUILayoutUtility.GetRect(inner, 24f, GUILayout.Width(inner), GUILayout.Height(24f));
-            GUILayout.Space(2f);
-            GUI.Label(new Rect(r.x, r.y, inner - w1 - w2 - 16f, 24f), name, _rowLabel);
-            string n = name;
-            if (ConfirmAt(new Rect(r.xMax - w2 - 6f - w1, r.y + 2f, w1, 20f), S.MenuLoad.T, "cload:" + n, _sbtn)) Defer(() => LoadColourPreset(n));
-            if (ConfirmAt(new Rect(r.xMax - w2, r.y + 2f, w2, 20f), S.MenuDelete.T, "cdel:" + n, _sbtn)) Defer(() => DeleteColourPreset(n));
-        }
-        Rect s = GUILayoutUtility.GetRect(inner, 26f, GUILayout.Width(inner), GUILayout.Height(26f));
-        string clean = CleanName(_colourPresetName);
-        string btn = _colourPresets.Contains(clean, StringComparer.OrdinalIgnoreCase) ? S.MenuOverwrite.T : S.MenuSave.T;
-        float bw = Mathf.Max(SmallW(S.MenuOverwrite.T), SmallW(S.MenuSave.T)), fw = 150f;
-        GUI.Label(new Rect(s.x, s.y, inner - bw - fw - 16f, 26f), S.MenuSaveColoursAs.T, _rowLabel);
-        _colourPresetName = GUI.TextField(new Rect(s.xMax - bw - 6f - fw, s.y + 3f, fw, 20f), _colourPresetName ?? "", 40, _field);
-        bool was = GUI.enabled;
-        GUI.enabled = was && clean.Length > 0;
-        if (GUI.Button(new Rect(s.xMax - bw, s.y + 3f, bw, 20f), btn, _sbtn)) Defer(() => SaveColourPreset(clean));
-        GUI.enabled = was;
-    }
-
-    /// <summary>The saved ones and the addons', read again every 2 s - only in a Layout event, so the rows stay the same through the event.</summary>
-    private static void RefreshColourPresets()
-    {
-        if (Event.current.type != EventType.Layout || Time.unscaledTime - _coloursRead <= 2f) return;
-        _coloursRead = Time.unscaledTime;
-        _colourOffers.Clear();
-        _colourOffers.AddRange(Extensions.ColourOffers);
-        try
-        {
-            _colourPresets = Directory.Exists(ColourPresetDir)
-                ? Directory.GetFiles(ColourPresetDir, "*.ini").Select(Path.GetFileNameWithoutExtension).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray() : new string[0];
-        }
-        catch (Exception e) { Plugin.LogOnce("colour-presets-list", e); _colourPresets = new string[0]; }
-    }
-
-    private static string CleanName(string s)
-    {
-        var sb = new StringBuilder();
-        foreach (char ch in (s ?? "").Trim())
-            if (char.IsLetterOrDigit(ch) || ch == ' ' || ch == '-' || ch == '_') sb.Append(ch);
-        return sb.ToString().Trim();
-    }
-
-    private static void LoadPreset(string name)
-    {
-        try
-        {
-            var byKey = new Dictionary<string, ConfigEntryBase>(StringComparer.OrdinalIgnoreCase);
-            foreach (MenuItem it in SettingsCatalog.All) if (it.Entry != null) byKey[(it.Colour ? "Colours|" : "General|") + it.Entry.Definition.Section + "|" + it.Entry.Definition.Key] = it.Entry;
-            byKey["General|Visibility|Mode"] = Plugin.Visibility;
-            int n = 0;
-            foreach (string line in File.ReadAllLines(Path.Combine(PresetDir, name + ".ini")))
-            {
-                if (line.StartsWith("#")) continue;
-                int eq = line.IndexOf(" = ", StringComparison.Ordinal);
-                if (eq < 0 || !byKey.TryGetValue(line.Substring(0, eq).Trim(), out ConfigEntryBase e)) continue;
-                try { e.SetSerializedValue(line.Substring(eq + 3).Trim()); n++; } catch (Exception ex) { Plugin.LogOnce("preset-value", ex); }
-            }
-            _edit.Clear();
-            _dirty = true;
-            Style.Apply();
-            Status(S.MenuPresetLoaded.F(name, n));
-        }
-        catch (Exception e) { Status(S.MenuCouldNot.F(e.Message)); }
-    }
-
-    private static string _lastCycled;
-
-    /// <summary>
-    /// The preset key (to-do 73): loads the preset after the one it loaded last (name order, or PresetCycle's order), and returns the
-    /// note to show. Works with the menu closed: the cfg is written once at the end instead of on every value.
-    /// </summary>
-    internal static string CyclePreset()
-    {
-        try
-        {
-            string[] all = Directory.Exists(PresetDir)
-                ? Directory.GetFiles(PresetDir, "*.ini").Select(Path.GetFileNameWithoutExtension).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray()
-                : new string[0];
-            string[] cycle = all;
-            string wanted = Plugin.PresetCycle.Value ?? "";
-            if (wanted.Trim().Length > 0)
-                cycle = wanted.Split(',').Select(n => n.Trim())
-                    .Select(n => all.FirstOrDefault(a => string.Equals(a, n, StringComparison.OrdinalIgnoreCase)))
-                    .Where(n => n != null).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            if (cycle.Length == 0) return S.PresetNone.T;
-            int at = _lastCycled == null ? -1 : Array.FindIndex(cycle, n => string.Equals(n, _lastCycled, StringComparison.OrdinalIgnoreCase));
-            string next = cycle[(at + 1) % cycle.Length];
-            bool save = Plugin.Cfg != null && Plugin.Cfg.SaveOnConfigSet;
-            if (Plugin.Cfg != null) Plugin.Cfg.SaveOnConfigSet = false;
-            try { LoadPreset(next); }
-            finally { if (Plugin.Cfg != null) Plugin.Cfg.SaveOnConfigSet = save; }
-            if (!Open) Flush(false);   // the menu writes the files itself while open
-            _lastCycled = next;
-            return S.PresetCycled.F(next);
-        }
-        catch (Exception e) { Plugin.LogOnce("preset-cycle", e); return S.MenuCouldNot.F(e.Message); }
     }
 
     // ---- the game's typing flag, styles ---------------------------------------------------------------------------------------------
@@ -1921,6 +1887,9 @@ internal static partial class OptionsMenu
     }
 
     /// <summary>An enum value's button text: the balance modes by their menu names, anything else split into words.</summary>
+    /// <summary>A setting's value as the menu writes it.</summary>
+    internal static string TextOf(object v) => v is Enum ? EnumText(v) : Convert.ToString(v, CultureInfo.InvariantCulture);
+
     private static string EnumText(object v)
     {
         string s = v.ToString();

@@ -2,7 +2,7 @@
 
 **Every change must also go into `CHANGELOG.md` (same session).** State as of 2026-10-22 (rounds up to 40 plus the 2026-10-22 batch). Every feature the mod has, including the ones with no setting. Each line:
 what it does — **setting** (`SensorView.cfg`; `—` = always on) — `code` (`SensorView/src/`).
-Colours: `SensorViewColors.cfg` (re-read at every mission start, Runner.Style). Deep notes with game-code references:
+Colours: `SensorViewColors.cfg` (re-read at every mission start, Runner.Style). Other values of taste (times, sizes, distances): `BepInEx/config/local.sensorview.values.cfg` (read again when saved, Values.cs). Deep notes with game-code references:
 `ANCHORCHAIN_MODDING_NOTES.txt`, section 93, rounds 2–33.
 
 ---
@@ -34,7 +34,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 - Toggle with `]`; Shift + `]` opens / closes the options menu — **[General] ToggleKey** — Runner.Toggle, OptionsMenu.Toggle.
 - Salvo symbols (2026-12-22, to-do 130): nearby missiles of one displayed type, side and course as one symbol with a count, per view
   (main / top view) — **[Display] GroupSalvos, SalvoRadiusPixels** — SalvoGroups.cs.
-- **Layers** of the view in the world (2026-12-23; options menu, Tactical view, first block): terrain, sea grid, 3D models, symbols, labels, trails, beams (with jamming), seeker cones, guidance lines,
+- **Layers** of the view in the world (2026-12-23; options menu, World view, first block): terrain, sea grid, 3D models, symbols, labels, trails, beams (with jamming), seeker cones, guidance lines,
   weapon effects, decoys, underwater gear. Terrain, models and grid alone = a plain 3D map — **[Menu] Symbols, WeaponEffects, UnderwaterGear**, the others by their existing settings — Layers.cs,
   asked in Features.Ours; a camera view has its own list (SensorViewCameraView.Layers).
 - Map: an addon since 2026-12-22 (SupportingMods/Map/README.md), on the camera views of API 9 / 10 — Views.cs. Since 2026-12-23 in as many of the game's own tactical displays as wanted, with its settings
@@ -57,7 +57,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   button (or the arrow) to move it — **[General] ShowButton, ButtonCollapsed, ButtonOffsetX/Y, PanelOpacity** — Runner.BuildControls,
   ButtonGL, GearGL, ArrowGL, UpdateMouse. Clicks on them never reach the 3D world; they ignore clicks on the game's own UI
   (Runner.GameUiUnderMouse).
-- **Options menu since 2026-12-22: the simple menu** (menu editor layout 201): Tactical view, Weapons & gear, Appearance, General, Mods, Developer cut; one row for all types, finer
+- **Options menu since 2026-12-22: the simple menu** (since 2026-12-24 menu editor layout 233): World view, Weapons & gear, Appearance, General, Mods, Developer cut; one row for all types, finer
   settings behind a gear, black tint on what hybrid view rules out — **[Menu]**, **[Seekers]** — OptionsMenu.cs, SettingsCatalog.cs, MenuSettings.cs. Menu places named elsewhere in this
   file (Etc, Ship tab, "?" pictures, syncs, presets) are the older menu's; the settings behind them still exist in the file.
 - Options menu (2026-11-02, TODO 57; plan SensorView/PLAN-options-menu.md; tabs regrouped 2026-11-03): a solid IMGUI window on top
@@ -161,6 +161,9 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
 - Draw order: terrain (depth-tested) → sea grid (depth-tested, so land hides it) → depth cleared → models → lines,
   symbols, labels — — Runner.DrawWorld.
 
+- **Map: terrain warning** (2026-12-24): red hatching over ground too high for your selected aircraft or too shallow for your selected submarine (Mods, Sensor View Map, Terrain and grid).
+- **Map: Cheat orders** (2026-12-24): Attack undetected units (on), Ignore sensor range (off). Never outside Cheat (Custom: only with undetected units shown).
+
 ## 2. What is shown (visibility)
 
 - **Fair mode** (`PlayerTracks`): only own units and what your side's plotting table holds; **Everything**: every object —
@@ -188,17 +191,12 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   water; since 2026-10-26 only with Show all units on (fair mode draws your side's tracks wherever they are) — **[Visibility] HorizonLimit**
   — Plugin.Horizon, Runner.WithinHorizon, HorizonMeters.
 - Options menu drawn in the game's own UI look (2026-11-02: colours, check boxes, sliders, buttons from the game's NoesisGUI theme; 2026-11-03 cards, side list, help line) — OptionsMenu.Styles.
-- "?" on settings that need explaining (2026-11-10; redone 2026-11-11 with the game's own models, assembled as the game builds a unit, in side colours, close camera, cases in turn, no text in the picture): a live 3D picture per setting since 2026-11-11 morning (the scene of the row's group, framed on and drawing only what the clicked row changes - Scene.DemoFocus; beside it only that row, the rows sharing its picture and its master switch; picture at least 340 high on a scrolling page) (ScenePreviewDemos.cs, 19 scenes; Labels and Routes rows keep text help); no "?" where there is no picture. Presets and colour presets: quick pickers in the side list on every tab (full cards on General); self-explanatory rows have none — SettingsCatalog.Obvious, MenuItem.NeedsHelp, OptionsMenu.HelpBoxH.
 - CIWS beams only from a mount whose firing arc holds the target (2026-11-09, Scene.InCiwsArc); ARM cones keep the last emitter
   (Scene.ArmEmitter); CIWS ricochets drawn (Rounds.DrawSystem); unknown guidance on its own label line ({unknownguidance}).
 - Model shading (2026-11-09, to-do 58 option 2): light from the camera's side, soft falloff, surface glow, rim light, contrast /
   saturation, per vertex on the CPU (on worker threads since 2026-11-10, off the game's thread), reshaded only on change — **[Models] Shading + Shade*** (Etc / Model shading) — ModelShade.cs,
   Models.DrawShaded.
-- Iowa surprise (2026-11-09, gameplay, off): 10 % of Iowas (player and enemy side) become the supercharged test Iowa — **[Debug] IowaSurprise** —
-  IowaSurprise.cs (needs the SensorViewTests data folder).
-- Iowa guns (2026-11-13, gameplay, only while Iowa surprise is on; removable block): stock Iowa 5 inch mounts fire 133-round bursts, guns on
-  any Iowa keep their real fire rate at low fps / high time compression, Iowa 5 inch shells are radio-command guided while the mount's
-  radar holds the target — **[Debug] IowaSurprise** — IowaGuns.cs (no data files; off = its patches are not installed).
+- (Removed 2026-12-24) Iowa surprise and Iowa guns: Sensor View changes nothing in the gameplay any more.
 - Soft beams (2026-11-09): radar target / CIWS / command beams and laser beams get a soft 3D glow (3 nested shells fading at
   their outlines) round the normal solid beam — **[Display] BeamGlowWidth / BeamGlowStrength** — **[Display] SoftBeams** (Etc / Cones and beams look) — Scene.Soft, Frustum. Laser designator = tube of **[Weapons]
   LaserRadiusM** 0.5 m real size + **LaserMinWidthPx** 3 (Air / bombs and rockets since 2026-11-24, shown in ft; 0 = thin line); laser seeker receive cone in the laser colour: a tube as wide as the seeker, from the seeker to the lit spot (2026-12-15).
@@ -406,7 +404,7 @@ Metres and Unity units (1 unit = 67.2 m) are internal only and converted for dis
   — Modules.TryPod; Scene.WeaponLinks, TargetBeam.
 - Missile group: dashed links from the group leader to each member — — Scene.SwarmLinks.
 - Seeker frustum from the weapon (half its width at the weapon end) to its target; colour by seeker (radar green, IR / TV / laser
-  amber, sonar blue) — **[Display] MunitionConeEndWidth** — Scene.TargetCone; SceneUnits.MunitionEndRadius.
+  amber, sonar blue) — **[Display] MunitionConeEndWidth** — SceneUnits.MunitionEndRadius.
 - Munition seeker cones start 80 % of the way from the tail to the nose and are cut obliquely: the flat cap at the seeker end is the section by the plane square to the weapon's heading; every cone ends rounded (2026-11-02: the end that is not the seeker's cut end - the target end on radar-bounce / receive cones; wide cones a range-true dome, narrow cones a half-radius nose) — **[Display] RoundedConeEnds** — **[Display] SeekerFramePosition (0.8), ObliqueSeekerCones (true)** — SceneUnits.Frustum, Models.SeekerPointOf.
 - Seeker frustum narrows close in by the seeker's own field of view — **[Display] SeekerFovFill (1; was 0.5 until 2026-10-22)** — SceneUnits.DiveCapture.
 - Anti-radiation seekers: the tracking frustum ends on the emitter they home on (its AimPointPosition, 1.5 x its dish / module), not the whole unit (2026-10-24) — — Scene.WeaponLinks, EmitterRadius.
@@ -583,15 +581,16 @@ shadow zone, sub masts / snorkel, crush and periscope depth, torpedo min / max d
 - (addon ExtendedGuidance) ExtendedGuidance's seeker search sweep (to-do 66): the narrow seeker beam where a searching radar / IR seeker looks now, moving inside its dimmer search cone (EG's raster round the cue; radar width from its profile, AESA widened off-boresight, IR from the seeker FOV) (2026-11-05) — **[Display] ExtendedGuidanceSweep** — EgStatus.SeekerLook, Scene.SweepBeam.
 - (addon Satellite) SATCOM mid-course (Euromod AC Pack, MidCourseCorrection=4) named "SATCOM" in missile labels (2026-11-03) — Runner.IsSatcom, GuidanceText.
 - (addon ExtendedGuidance) Notching: an orange dashed ring round a target in a missile seeker's Doppler notch, "Notching" in its label (2026-11-03) — EgStatus.Notched / NotchingNow, Scene.NotchRing, label field notching.
+- After a game update a missing part costs its detail, not the view; LogOutput.log says what is missing, what the game has instead, what was going on and the versions (2026-12-24) — Runner.Collect* / Add*, ErrorLog.cs,
+  Reflect.Fits. `tools/update-check.sh` tells it all without starting the game.
 - Game check (2026-11-03): at the first mission start, one LogOutput.log line that every game / mod part read by name is there, or a warning block of which features are off and why (also failed patches) — Reflect.CheckOnce.
-- "?" previews in the options menu (2026-11-03: sea-skimmer search cone, surface search fan ceiling): a live 3D picture drawn with the view's own shapes and the live settings, orbit / zoom, the setting's rows and preview-only controls — MenuItem.HelpTopic, OptionsMenu.PreviewPage, Scene.RenderPreview (ScenePreview.cs).
 - World relocation (2026-11-11, to-do 112): when the game moves the world back to the origin, stored trails, end markers and explosions move with it — Relocation.cs.
 - Terrain shadows are soft and read from the blended height grid; stepped bands colour each grid square as one (2026-11-11, to-do 115) — TerrainLook.Shadow, Terrain.BuildCore.
 - (Removed 2026-12-22) Grid on land ([Display] TerrainGrid): contour lines show the land's shape, and it cost 10 ms a frame, 27 with the map open.
 - Map addon, 2026-12-23 evening: lines from weapons to their targets, blue centre dot and ring under the sea, height only with Ctrl + drag, slider for the detail of the game's ground — Marks.Targets / Pivot, Skin.Drag, Cover.Paint.
 - A submarine or torpedo of another side is drawn at the depth sonar worked out once it is held within half a nautical mile (Fair, view and map) — Views.KnownDepth.
 - Ship wakes: **[Menu] Wakes** Off / Hunted (ships a wake-homing torpedo runs at) / Every (recorded from when it is chosen, others' with a fix only) — Runner.CollectRegistryWakes, _wakeLog.
-- Search slice of missiles at ships: **[Menu] SurfaceSearch** Slice (standard) / FullCone / Fan / SeaSkimmer; wall height by **SurfaceSearchFanDeg** — SearchSlice.cs, Scene.Slice, map Marks.Cone.
+- Search slice of missiles at ships: **[Menu] SurfaceSearch** Slice (standard) / FullCone; wall height by **SurfaceSearchFanDeg** — SearchSlice.cs, Scene.Slice, map Marks.Cone.
 - Map terrain colours Topographic: 19 looks of R.A.T.S. 1.6.2 (MIT, credited), our Cold, a look file; relief, strength, contour step, chart safety depth — src/Topo/*.cs, TopoPaint.cs, map TopoFile.cs, Land.cs.
 - View in the world, Terrain on Topographic: the same looks (Topographic look, colour strength, chart safety depth, look as a file) — TopoShade.cs, SensorViewTopo.
 - Map, attack being aimed: the way up to where the seeker comes on, then only the seeker's area.

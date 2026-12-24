@@ -98,7 +98,7 @@ internal static partial class Scene
     // The game's per-frame radar warning on a target (Missile.IsGivingRWRWarning: CurrentTarget == target) blinks off for single
     // frames while a dish lights it, so its beam flashed (user 2026-11-02: "I saw some flashes while illuminating target").
 
-    private const float BeamHoldSeconds = 1.5f;
+    internal static float BeamHoldSeconds = 1.5f;
     private static readonly System.Collections.Generic.Dictionary<(SensorSystem, ObjectBase), float> _beamHeld =
         new System.Collections.Generic.Dictionary<(SensorSystem, ObjectBase), float>();
     private static readonly System.Collections.Generic.List<(SensorSystem, ObjectBase)> _heldScratch =

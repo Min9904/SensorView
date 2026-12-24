@@ -215,53 +215,40 @@ internal static partial class S
 
     // ---- the options menu's own words (tabs, groups and rows have keys menu.tab.* / menu.group.* / menu.row.*) ----
     internal static readonly TextKey MenuTitle = new TextKey("menu.title", "SENSOR VIEW OPTIONS");
-    internal static readonly TextKey MenuBack = new TextKey("menu.back", "Back");
     internal static readonly TextKey MenuResetTab = new TextKey("menu.reset_tab", "Reset {0} tab");
     internal static readonly TextKey MenuTabReset = new TextKey("menu.tab_reset", "{0} reset to default");
-    internal static readonly TextKey MenuReset = new TextKey("menu.reset", "Reset");
-    internal static readonly TextKey MenuAllOn = new TextKey("menu.all_on", "All on", "turns on every switch of a section");
-    internal static readonly TextKey MenuAllOff = new TextKey("menu.all_off", "All off");
     internal static readonly TextKey MenuClickAgain = new TextKey("menu.click_again", "Click again: {0}");
     internal static readonly TextKey MenuSearch = new TextKey("menu.search", "Search all settings");
-    internal static readonly TextKey MenuClear = new TextKey("menu.clear", "Clear");
     internal static readonly TextKey MenuNoMatch = new TextKey("menu.no_match", "Nothing matches.");
     internal static readonly TextKey MenuFound = new TextKey("menu.found", "{0} found:");
-    internal static readonly TextKey MenuEverything = new TextKey("menu.everything", "Everything");
     internal static readonly TextKey MenuAllDefault = new TextKey("menu.all_default", "Every setting and colour on every tab back to its default.");
     internal static readonly TextKey MenuResetAll = new TextKey("menu.reset_all", "Reset everything");
     internal static readonly TextKey MenuAllReset = new TextKey("menu.all_reset", "Everything reset to default");
     internal static readonly TextKey MenuPressKey = new TextKey("menu.press_key", "Press a key (Esc cancel, Backspace none)");
     internal static readonly TextKey MenuNoKey = new TextKey("menu.no_key", "none");
-    internal static readonly TextKey MenuNotColour = new TextKey("menu.not_colour", " not a colour");
     internal static readonly TextKey MenuPresets = new TextKey("menu.presets", "Presets");
     internal static readonly TextKey MenuLoad = new TextKey("menu.load", "Load");
     internal static readonly TextKey MenuDelete = new TextKey("menu.delete", "Delete");
+    internal static readonly TextKey MenuCancel = new TextKey("menu.cancel", "Cancel");
+    internal static readonly TextKey MenuSure = new TextKey("menu.sure", "Sure?", "a small button that wants a second click");
+    internal static readonly TextKey MenuStandard = new TextKey("menu.standard_colours", "Standard");
     internal static readonly TextKey MenuNoPresets = new TextKey("menu.no_presets", "No presets yet.");
-    internal static readonly TextKey MenuSaveAs = new TextKey("menu.save_as", "Save the current settings (not colours) as");
     internal static readonly TextKey MenuSave = new TextKey("menu.save", "Save");
     internal static readonly TextKey MenuOverwrite = new TextKey("menu.overwrite", "Overwrite");
     internal static readonly TextKey MenuPresetSaved = new TextKey("menu.preset_saved", "Preset saved: {0}");
     internal static readonly TextKey MenuPresetLoaded = new TextKey("menu.preset_loaded", "Preset loaded: {0} ({1} settings)");
     internal static readonly TextKey PresetCycled = new TextKey("preset.cycled", "Preset: {0}", "note under the main button after the preset key; {0} = preset name");
-    internal static readonly TextKey PresetNone = new TextKey("preset.none", "No presets to cycle (save one in the options menu, General)", "note under the main button");
+    internal static readonly TextKey PresetNone = new TextKey("preset.none", "No presets to cycle (save one in the options menu)", "note under the main button");
     internal static readonly TextKey MenuPresetDeleted = new TextKey("menu.preset_deleted", "Preset deleted: {0}");
     internal static readonly TextKey MenuColourPresets = new TextKey("menu.colour_presets", "Colour presets");
-    internal static readonly TextKey MenuSaveColoursAs = new TextKey("menu.save_colours_as", "Save the current colours as");
     internal static readonly TextKey MenuColourPresetLoaded = new TextKey("menu.colour_preset_loaded", "Colours loaded: {0} ({1} changed)");
-    internal static readonly TextKey MenuBuiltIn = new TextKey("menu.built_in", "(built in)");
-    internal static readonly TextKey MenuColoursDefault = new TextKey("menu.colours_default", "Sensor View default colours");
     internal static readonly TextKey MenuCouldNot = new TextKey("menu.could_not", "Could not do it: {0}");
-    internal static readonly TextKey MenuFiles = new TextKey("menu.files", "Files");
     internal static readonly TextKey MenuExceptionsIntro = new TextKey("menu.exceptions_intro",
         "Per-radar, per-weapon and per-unit switches, and [Rule:] labels, from {0} files. Edit a file, then read it again here (or start a mission).");
-    internal static readonly TextKey MenuNoFile = new TextKey("menu.no_file", "No file read yet.");
     internal static readonly TextKey MenuReadAgain = new TextKey("menu.read_again", "Read the files again");
     internal static readonly TextKey MenuReadDone = new TextKey("menu.read_done", "Files read again: {0} exceptions, {1} text, {2} layout file(s)");
-    internal static readonly TextKey MenuEntries = new TextKey("menu.entries", "Entries ({0})");
     internal static readonly TextKey MenuNone = new TextKey("menu.none", "None.");
     internal static readonly TextKey MenuSetByCode = new TextKey("menu.set_by_code", "   (set by a code mod)");
-    internal static readonly TextKey MenuExtensions = new TextKey("menu.extensions", "Registered extensions ({0})");
-    internal static readonly TextKey MenuNoExtensions = new TextKey("menu.no_extensions", "No mod has registered an extension (SensorViewApi.RegisterExtension).");
     internal static readonly TextKey MenuExtensionFailed = new TextKey("menu.extension_failed", "{0}  (switched off after an error)");
     internal static readonly TextKey MenuExtensionInfo = new TextKey("menu.extension_info", "{0} - {1} - {2} ms a frame",
         "{0} its id, {1} module / extension, {2} average time");
@@ -272,31 +259,25 @@ internal static partial class S
     internal static readonly TextKey MenuExtensionAnswers = new TextKey("menu.extension_answers", "answers guidance questions (what is lit, guided, tracked)");
     internal static readonly TextKey MenuExtensionFilters = new TextKey("menu.extension_filters", "changes how beams, cones and links look (cosmetic)");
     internal static readonly TextKey MenuHandledBy = new TextKey("menu.handled_by", "handled by {0}", "a setting of a feature a mod draws now; {0} the mod");
-    internal static readonly TextKey MenuFeatures = new TextKey("menu.features", "Features drawn by mods");
-    internal static readonly TextKey MenuFeaturesIntro = new TextKey("menu.features_intro",
-        "These mods draw a Sensor View feature their own way. Pick who draws each one: Sensor View's own, or one of the mods (Sensor View's settings for it are greyed out while a mod draws it).");
     internal static readonly TextKey MenuFeatureOurs = new TextKey("menu.feature_ours", "Sensor View");
-    internal static readonly TextKey MenuLabelOrder = new TextKey("menu.label_order", "Labels are changed in this order, after Sensor View's own layout: {0}", "{0} the extensions");
     internal static readonly TextKey MenuExtensionTabs = new TextKey("menu.extension_tabs", "Its settings are in: {0}", "{0} the tabs");
-    internal static readonly TextKey MenuOffered = new TextKey("menu.offered", "Presets offered by mods");
-    internal static readonly TextKey MenuOfferedRow = new TextKey("menu.offered_row", "{0}  (from {1})", "{0} the preset, {1} the mod");
-    internal static readonly TextKey MenuSaveOffered = new TextKey("menu.save_offered", "Save to my presets");
-    internal static readonly TextKey MenuOfferedSaved = new TextKey("menu.offered_saved", "Saved as preset '{0}' - load it in the General tab", "{0} the preset");
     internal static readonly TextKey MenuExtensionApi = new TextKey("menu.extension_api", "Not loaded: needs Sensor View API {0}, this one has {1}");
-    internal static readonly TextKey MenuModFiles = new TextKey("menu.mod_files", "Mods with their own {0} ({1})");
+    internal static readonly TextKey MenuValues = new TextKey("menu.values_file", "Sizes, times, distances and colours without a row in this menu (read again as soon as you save it)");
+    internal static readonly TextKey MenuResetValues = new TextKey("menu.reset_values", "Reset the values file");
+    internal static readonly TextKey MenuValuesReset = new TextKey("menu.values_reset", "The values file is back to its defaults.");
     internal static readonly TextKey MenuNoModFiles = new TextKey("menu.no_mod_files", "None.");
-    internal static readonly TextKey MenuTextLayout = new TextKey("menu.text_layout", "Text and label layouts");
-    internal static readonly TextKey MenuTextIntro = new TextKey("menu.text_intro",
-        "Every word and every label's layout can be changed by a {0} / {1} file here or in any mod. The templates list them all.");
     internal static readonly TextKey MenuWriteTemplates = new TextKey("menu.write_templates", "Write the templates");
     internal static readonly TextKey MenuTemplatesWritten = new TextKey("menu.templates_written", "Written: {0} and {1}");
     internal static readonly TextKey MenuModeCheat = new TextKey("menu.mode.cheat", "See units and weapons at their true positions, including undetected contacts.");
+    internal static readonly TextKey MenuModeCustom = new TextKey("menu.mode.custom", "Your own difficulty: pick each rule below. It begins as Fair.");
     internal static readonly TextKey MenuModeFair = new TextKey("menu.mode.fair", "Use your side's map tracks. Incoming weapons can appear before your sensors detect them.");
     internal static readonly TextKey MenuModeStrict = new TextKey("menu.mode.strict", "Use the game's map and 3D visibility. Unidentified units stay hidden in 3D.");
     internal static readonly TextKey MenuLayerOff = new TextKey("menu.layer_off", "layer off", "after a setting whose layer (Tactical view, Layers) is off");
     internal static readonly TextKey MenuNotInHybrid = new TextKey("menu.not_in_hybrid", "Not used in Hybrid view. Turn Hybrid view off to change it.");
     internal static readonly TextKey MenuSearchCone = new TextKey("menu.seeker.search", "Search", "column over the seeker types' switches");
     internal static readonly TextKey MenuTrackingCone = new TextKey("menu.seeker.tracking", "Tracking");
+    internal static readonly TextKey MenuOwnValue = new TextKey("menu.own_value", "Map");
+    internal static readonly TextKey MenuFollow = new TextKey("menu.follow", "SV");
     internal static readonly TextKey MenuUse = new TextKey("menu.use", "Use {0}", "an extension's switch; {0} its name");
     internal static readonly TextKey MenuHide = new TextKey("menu.hide", "Hide");
     internal static readonly TextKey MenuShowCount = new TextKey("menu.show_count", "Show {0}", "{0} = how many problems");
@@ -304,63 +285,4 @@ internal static partial class S
     internal static readonly TextKey MenuHelpHint = new TextKey("menu.help_hint", "Point at a setting to see what it does. Shift + {0} opens and closes this menu.", "{0} = the key");
     internal static readonly TextKey MenuPressKeyShort = new TextKey("menu.press_key_short", "Press a key", "on the key button while it waits");
     internal static readonly TextKey MenuClickAgainShort = new TextKey("menu.click_again_short", "Click again to reset");
-    internal static readonly TextKey MenuFromMods = new TextKey("menu.from_mods", "Files from mods");
-    internal static readonly TextKey PreviewBack = new TextKey("preview.back", "Back to the settings");
-    internal static readonly TextKey PreviewHint = new TextKey("preview.hint", "Drag to turn, scroll to zoom. Heights shown x{0}; the faint uncut cone round the strip only (it goes on far higher).", "{0} = the height exaggeration");
-    internal static readonly TextKey PreviewHintTrue = new TextKey("preview.hint_true", "Drag to turn, scroll to zoom. True size (heights are stretched only while the strip is shown).");
-    internal static readonly TextKey PreviewHintPlain = new TextKey("preview.hint_plain", "Drag to turn, scroll to zoom. True size.");
-    internal static readonly TextKey PreviewCeilingMark = new TextKey("preview.ceiling_mark", "ceiling {0} deg: {1} ft above the seeker", "{0} = angle, {1} = height at the seeker range");
-    internal static readonly TextKey FanTitle = new TextKey("preview.fan.title", "Surface search fan ceiling");
-    internal static readonly TextKey FanText = new TextKey("preview.fan.text",
-        "A missile shot at a ship or a land target only searches along the surface, so its search cone is drawn as a fan: cut flat under a " +
-        "ceiling that rises from the seeker at this angle (never more than the cone's own half angle), and at the sea while \"Cut beams " +
-        "and cones at the sea surface\" is on. Orange: the ceiling's start at the seeker and its height at the seeker range. Air shots and " +
-        "anti-air missiles keep the whole cone; sea-skimmers get their strip instead while that setting is on.");
-    internal static readonly TextKey PreviewSetting = new TextKey("preview.setting", "The setting (changes it in the game too)");
-    internal static readonly TextKey PreviewOnly = new TextKey("preview.only", "This preview only");
-    internal static readonly TextKey PreviewAltitude = new TextKey("preview.altitude", "Missile altitude (ft)");
-    internal static readonly TextKey PreviewRange = new TextKey("preview.range", "Seeker range (nm)");
-    internal static readonly TextKey PreviewFov = new TextKey("preview.fov", "Seeker field of view, half (deg)");
-    internal static readonly TextKey PreviewFiredAt = new TextKey("preview.fired_at", "Fired at");
-    internal static readonly TextKey PreviewFiredAtTarget = new TextKey("preview.fired_at.target", "A target ({0} deg)");
-    internal static readonly TextKey PreviewFiredAtPosition = new TextKey("preview.fired_at.position", "A position ({0} deg)");
-    internal static readonly TextKey PreviewHeights = new TextKey("preview.heights", "Heights x");
-    internal static readonly TextKey PreviewGhost = new TextKey("preview.ghost", "Show the uncut cone, faint");
-    internal static readonly TextKey PreviewReset = new TextKey("preview.reset", "Reset the view");
-    internal static readonly TextKey PreviewMissile = new TextKey("preview.missile", "Missile");
-    internal static readonly TextKey PreviewAuto = new TextKey("preview.auto", "Auto", "height factor chosen to fit the strip");
-    internal static readonly TextKey PreviewSeaMark = new TextKey("preview.sea_mark", "lower edge reaches the sea ({0} %)");
-    internal static readonly TextKey PreviewEndMark = new TextKey("preview.end_mark", "end height {0} ft");
-    internal static readonly TextKey PreviewTomahawk = new TextKey("preview.tomahawk", "Tomahawk");
-    internal static readonly TextKey PreviewHarpoon = new TextKey("preview.harpoon", "Harpoon");
-    internal static readonly TextKey PreviewSandbox = new TextKey("preview.sandbox", "SS-N-12 (sandbox)");
-    internal static readonly TextKey PreviewFromGame = new TextKey("preview.from_game", "(starts from the game's own values for this missile - change them freely; the SS-N-12 at its group leader's 2000 ft)");
-    internal static readonly TextKey PreviewTorpedo = new TextKey("preview.torpedo", "Torpedo");
-    internal static readonly TextKey PreviewTorpedoDepth = new TextKey("preview.torpedo.depth", "Torpedo depth (ft)");
-    internal static readonly TextKey PreviewTorpedoRun = new TextKey("preview.torpedo.run", "Run to the enable point (nm)");
-    internal static readonly TextKey PreviewPattern = new TextKey("preview.torpedo.pattern", "Search pattern");
-    internal static readonly TextKey PreviewPatternNone = new TextKey("preview.torpedo.none", "None");
-    internal static readonly TextKey PreviewPatternSnake = new TextKey("preview.torpedo.snake", "Snake");
-    internal static readonly TextKey PreviewPatternCircle = new TextKey("preview.torpedo.circle", "Circle");
-    internal static readonly TextKey PreviewPatternSpiral = new TextKey("preview.torpedo.spiral", "Spiral");
-    internal static readonly TextKey PreviewPatternLadder = new TextKey("preview.torpedo.ladder", "Ladder");
-    internal static readonly TextKey PreviewFromGameTorpedo = new TextKey("preview.from_game_torpedo", "(starts from the game's own values for this torpedo - change them freely)");
-    internal static readonly TextKey PreviewMk48 = new TextKey("preview.mk48", "Mk 48");
-    internal static readonly TextKey PreviewSet65 = new TextKey("preview.set65", "SET-65");
-    internal static readonly TextKey PreviewUset80 = new TextKey("preview.uset80", "USET-80");
-    internal static readonly TextKey TorpedoEnableMark = new TextKey("preview.torpedo.enable_mark", "enable point  {0:F1} nm", "{0} = the run to it");
-    internal static readonly TextKey TorpedoDepthMark = new TextKey("preview.torpedo.depth_mark", "depth {0:F0} ft", "{0} = the torpedo's depth");
-    internal static readonly TextKey TorpedoSearchMark = new TextKey("preview.torpedo.search_mark", "{0}  {1:F0} kts", "{0} = the pattern, {1} = its search speed");
-    internal static readonly TextKey TorpedoTitle = new TextKey("preview.torpedo.title", "Submarine torpedo route");
-    internal static readonly TextKey TorpedoText = new TextKey("preview.torpedo.text",
-        "A submarine torpedo runs out at its depth to the enable point, where its seeker switches on and it starts the search " +
-        "pattern its data gives: a snake lane, a circle search, or none. The preview starts from the chosen torpedo's own depth, " +
-        "range and pattern and lets you change the run, the depth and the pattern. The route, the enable mark and the scan area " +
-        "are drawn as the view draws a live torpedo's plan.");
-    internal static readonly TextKey SkimTitle = new TextKey("preview.skim.title", "Sea-skimmer search cone");
-    internal static readonly TextKey SkimText = new TextKey("preview.skim.text",
-        "A sea-skimmer's radar looks along the sea, so most of its cone is empty sky. With the cut on, the cone is kept only where it can " +
-        "see the water: under a line from the seeker to the end height at its range, above a line from the seeker down to the sea at " +
-        "the sea %, and above the sea; the cut faces are filled. Orange marks: where the lower edge meets the sea, and the end height. " +
-        "Off: the whole cone - cut at the sea surface only while \"Cut beams and cones at the sea surface\" is on (switch both off for the whole cone).");
 }

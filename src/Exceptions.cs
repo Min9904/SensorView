@@ -213,7 +213,8 @@ public static class SensorViewApi
     /// The extension API's version. 1 = ISensorViewExtension, labels, canvas, rules, text, layouts. 2 = SensorViewModule (Frame, DrawScreen,
     /// OnEvent, Settings), SensorViewInfo, SensorViewScreen. Only grows; nothing a version gave is taken away.
     /// </summary>
-    public const int ApiVersion = 13;   // 13 (2026-12-23): camera views' Buoys / BuoyLabels, ground colours finer than its heights. 12: FormationOf, PlannedSeeker
+    public const int ApiVersion = 16;   // 16 (2026-12-24): SensorViewGround.Over. 15 (2026-12-24): settings that can follow Sensor View's, cards, gears, button rows and text lines in the options menu, ValueOf, a camera view's label rows, seeker cones, guidance lines and wake dots; 14 (2026-12-24): LogError, MembersLike, a camera view's TextSize and GroupWeaponsWithinPixels; modules: FlyingDecoy, LaserRounds, SpentCarrier, LaunchControl
+    // 13 (2026-12-23): camera views' Buoys / BuoyLabels, ground colours finer than its heights. 12: FormationOf, PlannedSeeker
     // 11 (2026-12-23): GuidanceSymbol - an addon's own label symbol for a guidance state; SensorViewCameraView.GroupWeaponLabels
     // 10 (2026-12-23): layers of a picture (SensorViewLayers), painted ground, a camera view's own symbol size, label style, names and rows; Button and When for menu rows; OpenMenu
     // 9 (2026-12-22): AddCameraView (Sensor View's picture in an addon's camera), SafeFocus
@@ -271,6 +272,16 @@ public static class SensorViewApi
     public static bool PlannedSeeker(SeaPower.AmmunitionParameters ap, SeaPower.ObjectBase target, out UnityEngine.Color colour, out float opacity, out float ceilingDeg)
         => Seekers.Planned(ap, target, out colour, out opacity, out ceilingDeg);
 
+    /// <summary>API 14: how a mod steers this missile's first seconds after its launch from a ship or from land (SensorViewModule.LaunchControl); null: as the game does.</summary>
+    public static SensorViewLaunch LaunchOf(SeaPower.AmmunitionParameters ap) => Truth.LaunchControl(ap);
+
+    /// <summary>API 15: what one of Sensor View's own settings is now, by "Section|Key" of its file ("values|Section|Key" for the values file): bool, float, string, or a choice as its number.
+    /// null: no such setting. Read it, never keep it.</summary>
+    public static object ValueOf(string setting) => SettingsCatalog.ValueOf(setting);
+
+    /// <summary>API 15: every unit is shown at its true place (Cheat, or Custom with undetected units on).</summary>
+    public static bool ShowsEverything => Plugin.AllUnits;
+
     /// <summary>API 13: the search area of a missile at ships as Sensor View draws it (SearchSlice), as triangles to be drawn as they are, three corners each. wallDeg: PlannedSeeker's ceilingDeg.
     /// False: the user has another shape for them, or there is none for this place - a cone of your own then.</summary>
     public static bool SearchSliceOf(System.Collections.Generic.List<(UnityEngine.Vector3 at, UnityEngine.Color colour)> into, UnityEngine.Vector3 eye, UnityEngine.Vector3 look, float halfDeg, float reach,
@@ -322,13 +333,20 @@ public static class SensorViewApi
 
     public static void ClearProblems(string moduleId) => Problems.Report(moduleId, null, null, false);
 
+    /// <summary>API 14: an addon's error in the log the way Sensor View writes its own: in full once for each kind of error under this key, then counted (100, 1,000 ... times), with what was going
+    /// on, the versions, and for a member the game no longer has what is like it now. log: the addon's own log source. True the first time.</summary>
+    public static bool LogError(BepInEx.Logging.ManualLogSource log, string key, Exception e) => ErrorLog.Tell(log, key, e);
+
+    /// <summary>API 14: "Like it there: ..." - the members of a class whose names are like the one looked for, for a message about a missing one.</summary>
+    public static string MembersLike(Type type, string name) => type == null ? "" : ErrorLog.Alike(type, name);
+
     /// <summary>API 8: this Harmony owner id or assembly name patches ObjectBase.HandleEngageTasks safely - Sensor View's Problems box
     /// will not warn about it (it warns about every other mod patching that method: HarmonyX can break it).</summary>
     public static void TrustEngagePatch(string ownerOrAssembly) => Problems.Trust(ownerOrAssembly);
 
     /// <summary>
     /// API 7: a colour palette the module offers. Keys are SensorViewColors.cfg names ("Own", "Hostile", "Radar" ...), values "RRGGBB"
-    /// (or "RRGGBBAA"). It shows in the General tab's Colour presets with a Load button: every colour back to its default, then these
+    /// (or "RRGGBBAA"). It shows in the menu's Colour presets with a Load button: every colour back to its default, then these
     /// over it. Nothing changes until the user loads it. The same module and name again replaces it; null takes it back.
     /// </summary>
     public static void OfferColourPreset(string moduleId, string name, System.Collections.Generic.IDictionary<string, string> colours) =>

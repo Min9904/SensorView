@@ -41,7 +41,7 @@ internal static class Rounds
     {
         ShellCount = 0;
         if (!Plugin.RoundsBy.Any || !Features.Ours(Feature.Rounds) || !Bind()) return;
-        bool everything = Plugin.Visibility.Value == Plugin.VisibilityMode.Everything;
+        bool everything = Plugin.AllUnits;
         Taskforce us = Globals._playerTaskforce;
         Vector3 camPos = cam.transform.position, fwd = cam.transform.forward, right = cam.transform.right;
         float wppScale = 2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, cam.pixelHeight);
@@ -49,6 +49,7 @@ internal static class Rounds
         if (Singleton<ProjectileManager>.InstanceExists())
         {
             _aimed.Clear();
+            _lasers.Clear();
             List<Projectile> shells = Singleton<ProjectileManager>.Instance._activeProjectiles;
             for (int i = 0; i < shells.Count; i++)
             {
@@ -61,13 +62,14 @@ internal static class Rounds
                 // (fair modes: another side's rounds close to the camera too - the game's 3D view shows them there)
                 if (!insider && !Runner.Visible(p._launchPlatform) && !Runner.NearCamera(cur)) continue;
                 if (Runner.HideOurs && Runner.OursOrAlly(p._launchPlatform)) continue;   // strict, spectating an outsider
+                if (Truth.LaserRounds(p._pp)) { LaserShot(p, camPos, fwd, right, wppScale); continue; }
                 float size = SizeOf(p);
                 Color col = IsGuided(p) ? Style.GuidedShell : Style.Shell;
                 GameShell(p, cur, cur - _lastPos(p), IsGuided(p), camPos, fwd, right, wppScale);
                 // where the gun laid this round (one cross per gun): against the splashes this shows the spread; none for a
                 // fast-firing gun (anti-air autocannons, [Display] FastGunRpm and up): its stream shows where it fires
                 bool fast = p._vwp != null && p._vwp._fireRatePerMinute >= LookSettings.FastGunRpm.Of(pc);
-                if (insider && !fast && M.GunCross.Value && p._ws != null && _aimed.Add(p._ws))
+                if ((p._taskforce == us || ViewRules.Systems) && !fast && M.GunCross.Value && p._ws != null && _aimed.Add(p._ws))
                 {
                     GeoPosition g = p._projectileAimGeoPosition;
                     if (!double.IsNaN(g._latitude) && !(g._latitude == 0.0 && g._longitude == 0.0))
@@ -128,7 +130,6 @@ internal static class Rounds
         _shellLooks.Clear();
         _aimed.Clear();
         _glows.Clear();
-        _previewGlows.Clear();
     }
 
     private static void GameParticles(CIWS ciws, Vector3 camPos, Vector3 fwd, Vector3 right, float wppScale)
@@ -205,11 +206,11 @@ internal static class Rounds
     {
         float depth = Vector3.Dot(head - camPos, fwd);
         if (depth <= 0.001f) return;
-        if (!Scene._pvActive && Runner.OutOfView(head)) return;
+        if (Runner.OutOfView(head)) return;
         float px = wppScale * depth;
         Vector3 side = Vector3.Cross(fwd, dir);
         side = side.sqrMagnitude > 1e-8f ? side.normalized : right;
-        Glows.Add(new Glow { Pos = head, Dir = dir, Side = side, Len = Mathf.Max(len, 4f * px), Half = 0.5f * Mathf.Max(width, 1.5f * k * px), Col = col });
+        _glows.Add(new Glow { Pos = head, Dir = dir, Side = side, Len = Mathf.Max(len, 4f * px), Half = 0.5f * Mathf.Max(width, 1.5f * k * px), Col = col });
     }
 
     // ---- gun shells: the game's own tracer mesh ---------------------------------------------------------------------------------------
@@ -231,6 +232,7 @@ internal static class Rounds
 
     private static readonly Dictionary<GameObject, ShellLook> _shellLooks = new Dictionary<GameObject, ShellLook>();
     private static readonly HashSet<string> _shellLogged = new HashSet<string>();
+    private static readonly Color PlainShell = new Color(1f, 0.85f, 0.3f, 1f);   // a shell whose colour the game does not tell
     private static readonly string[] _colourProps = { "_TintColor", "_EmissionColor", "_EmissiveColor", "_BaseColor", "_Color", "_MainColor" };
 
     private static ShellLook LookOf(Projectile p)
@@ -289,7 +291,33 @@ internal static class Rounds
         if (n.Contains("blue")) return new Color(0.45f, 0.7f, 1f, 1f);
         if (n.Contains("orange")) return new Color(1f, 0.6f, 0.2f, 1f);
         how = null;
-        return Style.Shell;
+        return PlainShell;
+    }
+
+    private static readonly HashSet<object> _lasers = new HashSet<object>();
+    private static readonly List<(Vector3 from, Vector3 to, Vector3 sideFrom, Vector3 sideTo)> _beams = new List<(Vector3, Vector3, Vector3, Vector3)>();
+
+    /// <summary>A laser weapon is a gun with very fast rounds to the game (Euromod's HELIOS): one beam from the gun to where it aims, while any of its rounds is on the way.</summary>
+    private static void LaserShot(Projectile p, Vector3 camPos, Vector3 fwd, Vector3 right, float wppScale)
+    {
+        if (p._ws == null || !_lasers.Add(p._ws)) return;
+        List<GunBarrel> barrels = (p._ws as WeaponSystemGun)?._barrels;
+        GameObject gun = barrels != null && barrels.Count > 0 ? barrels[0]._gunObject : null;
+        Vector3 from = gun != null ? gun.transform.position : p._launchPlatform != null ? p._launchPlatform.transform.position : _currentPos(p);
+        Vector3 to = p._targetObject != null && !p._targetObject.IsDestroyed ? p._targetObject.transform.position : p._projectileAimGeoPosition.ToUnity(), way = to - from;
+        float len = way.magnitude;
+        if (len < 1e-3f || float.IsNaN(len)) return;
+        DebugState.Drawn("laser.weapon");
+        // equally bright from end to end (a tracer's streak fades towards its tail): what is behind the camera is cut off, each end as wide as it has to be there
+        float a = Vector3.Dot(from - camPos, fwd), b = Vector3.Dot(to - camPos, fwd);
+        const float near = 0.02f;
+        if (a < near && b < near) return;
+        if (a < near) { from = Vector3.Lerp(from, to, (near - a) / (b - a)); a = near; }
+        if (b < near) { to = Vector3.Lerp(to, from, (near - b) / (a - b)); b = near; }
+        Vector3 side = Vector3.Cross(way, (from + to) * 0.5f - camPos);
+        side = side.sqrMagnitude > 1e-12f ? side.normalized : right;
+        float radius = Plugin.LaserRadiusM.Value / GameNumbers.MetresPerUnit, least = Mathf.Max(2f, Plugin.LaserMinWidthPx.Value) * wppScale;
+        _beams.Add((from, to, side * Mathf.Max(radius, least * a), side * Mathf.Max(radius, least * b)));
     }
 
     private static void GameShell(Projectile p, Vector3 cur, Vector3 step, bool guided, Vector3 camPos, Vector3 fwd, Vector3 right, float wppScale)
@@ -303,12 +331,11 @@ internal static class Rounds
         {
             // no mesh to read (a shell with no [Models] is a plain sphere): a round glow at the shell
             float px = wppScale * Mathf.Max(0.001f, Vector3.Dot(cur - camPos, fwd));
-            GameParticle(cur, dir, 3f * px * k, 3f * px * k, k, guided ? Style.GuidedShell : Style.Shell, camPos, fwd, right, wppScale);
+            GameParticle(cur, dir, 3f * px * k, 3f * px * k, k, PlainShell, camPos, fwd, right, wppScale);
             return;
         }
-        // the view's own shell colours (user 2026-11-02: "I had no issue with sensor view yellow and red for guided shells"); only the
-        // shape and size come from the game's mesh
-        Color col = guided ? Style.GuidedShell : Style.Shell;
+        // the game's own colour, guided or not (user 2026-12-24: "back to vanilla"; until then Sensor View's yellow and red, which the aim crosses keep)
+        Color col = look.Col;
         float bright = Mathf.Max(0f, Plugin.CiwsTracerBrightness.Value);
         if (bright != 1f)
         {
@@ -331,21 +358,36 @@ internal static class Rounds
     }
 
     private static readonly List<Glow> _glows = new List<Glow>();
-    private static readonly List<Glow> _previewGlows = new List<Glow>();
-    private static List<Glow> Glows => Scene._pvActive ? _previewGlows : _glows;
     private const int GlowSteps = 10;   // segments along a tracer
 
     /// <summary>Fills the tracers queued this frame (call outside GL.Begin with the line material set).</summary>
     internal static void DrawTracers()
     {
-        List<Glow> glows = Glows;
-        if (glows.Count == 0) return;
+        List<Glow> glows = _glows;
+        if (glows.Count == 0 && _beams.Count == 0) return;
         GL.Begin(GL.TRIANGLES);
         try
         {
             foreach (Glow g in glows) Looks.Tracer(GlTriangles, g.Pos, g.Dir, g.Side, g.Len, g.Half, g.Col, GlowSteps);
+            Color hot = Color.Lerp(Style.Laser, Color.white, 0.7f), rim = Style.Laser, none = Style.Laser;
+            rim.a = 0.75f; none.a = 0f;
+            foreach (var (from, to, w0, w1) in _beams)
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    // a bright core, the laser's colour round it, fading outwards
+                    Strip(from, to, default, default, w0 * (0.35f * s), w1 * (0.35f * s), hot, hot);
+                    Strip(from, to, w0 * (0.35f * s), w1 * (0.35f * s), w0 * s, w1 * s, rim, rim);
+                    Strip(from, to, w0 * s, w1 * s, w0 * (3f * s), w1 * (3f * s), new Color(rim.r, rim.g, rim.b, 0.35f), none);
+                }
         }
-        finally { GL.End(); glows.Clear(); }
+        finally { GL.End(); glows.Clear(); _beams.Clear(); }
+    }
+
+    /// <summary>A band along from - to, between two distances from its middle line.</summary>
+    private static void Strip(Vector3 from, Vector3 to, Vector3 in0, Vector3 in1, Vector3 out0, Vector3 out1, Color inner, Color outer)
+    {
+        GlTriangles.TriV(from + in0, inner, from + out0, outer, to + out1, outer);
+        GlTriangles.TriV(from + in0, inner, to + out1, outer, to + in1, inner);
     }
 
     /// <summary>Triangles straight into an open GL.TRIANGLES pass (lines are not drawn there).</summary>
@@ -382,7 +424,6 @@ internal static class Rounds
     private static bool IsGuided(Projectile p)
     {
         if (p._isLaserGuided) return true;
-        if (IowaGuns.Guides(p)) return true;   // IOWA-GUNS (removable, see IowaGuns.cs)
         if (p._pp != null && p._pp._guidanceType != AmmunitionParameters.GuidanceType.None) return true;   // any guided shell type
         if (!Plugin.CompatGuidedShells.Value) return false;
         if (_rcGuided == null && Time.frameCount >= _rcLookupFrame)
@@ -404,43 +445,6 @@ internal static class Rounds
     private static int _rcLookupFrame;
 
     /// <summary>
-    /// A streak ending at head, pointing back along 'back', at least minPixels long and 2 x size pixels thick, with a bright head
-    /// 2 x size pixels across.
-    /// </summary>
-    private static void Streak(Vector3 head, Vector3 back, Color col, Vector3 camPos, Vector3 fwd, Vector3 right, float wppScale, float minPixels,
-        float size = 1f)
-    {
-        float depth = Vector3.Dot(head - camPos, fwd);
-        if (depth <= 0.001f) return;
-        if (Runner.OutOfView(head)) return;
-        float px = wppScale * depth;
-        Vector3 tail;
-        float len = back.magnitude;
-        if (len < 1e-6f) tail = head - right * (minPixels * px * 0.3f);
-        else if (len < minPixels * px) tail = head - back / len * (minPixels * px);
-        else tail = head - back;
-        Color tailCol = col;
-        tailCol.a = 0.05f;
-        Color headCol = col;
-        headCol.a = 1f;
-        Vector3 off = right * px;
-        // 2 x size pixels thick: one line per pixel, the last at the fraction left over
-        float thick = Mathf.Max(1f, 2f * size);
-        for (int k = 0; k < Mathf.CeilToInt(thick); k++)
-        {
-            float a = Mathf.Min(1f, thick - k);
-            Color t = tailCol, h = headCol;
-            t.a *= a;
-            h.a *= a;
-            Seg(tail + off * k, head + off * k, t, h);
-        }
-        Color hot = Color.Lerp(col, Color.white, 0.6f);
-        Vector3 up = Vector3.Cross(fwd, right) * (px * 2f * size);
-        Seg(head - off * (2f * size), head + off * (2f * size), hot, hot);
-        Seg(head - up, head + up, hot, hot);
-    }
-
-    /// <summary>
     /// A CIWS round: a thin tracer line, fading in from its tail, at least 15 px long, with a small hot head; a second line one pixel
     /// to the side at half strength makes it read about 1.5 px thick (1.5x the old 1 px x 10 px dash, 2026-10-26). (Each game "tracer"
     /// is a burst slice, so the head is kept small: a stream of them must read as dashes, not blobs.)
@@ -449,7 +453,7 @@ internal static class Rounds
     {
         float depth = Vector3.Dot(head - camPos, fwd);
         if (depth <= 0.001f) return;
-        if (!Scene._pvActive && Runner.OutOfView(head)) return;
+        if (Runner.OutOfView(head)) return;
         float px = wppScale * depth;
         float len = back.magnitude;
         Vector3 dir = len > 1e-6f ? back / len : -right;

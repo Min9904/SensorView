@@ -37,7 +37,7 @@ internal static class CoreFilters
 /// </summary>
 internal sealed class SonarPingsModule : SensorViewModule
 {
-    private const float SoundUnitsPerSecond = 1500f / 67.200066f;
+    private const float SoundUnitsPerSecond = 1500f / GameNumbers.MetresPerUnit;
     private readonly List<SensorSystemSonar> _pingers = new List<SensorSystemSonar>();
 
     public override string Name => "Sensor View: sonar pings";
@@ -76,7 +76,7 @@ internal sealed class SonarPingsModule : SensorViewModule
 
     private static void Ping(SensorViewCanvas canvas, SensorSystemSonar s, bool echoes, Color col)
     {
-        float range = s._sonar._sp._activeRangeInKm * 1000f * 0.0148809375f;
+        float range = s._sonar._sp._activeRangeInKm * 1000f * GameNumbers.UnitsPerMetre;
         if (range <= 0.05f) return;
         float cycle = 2f * range / SoundUnitsPerSecond + 2f;
         float seed = (s.GetHashCode() & 1023) / 1024f * cycle;
@@ -195,7 +195,7 @@ internal sealed class FiresModule : SensorViewModule
             if (Scene.GameFiresDrawn.Contains(obj)) continue;
             if (obj is LandUnit lu) { LandFires(canvas, lu, right, up); continue; }
             Compartments comp;
-            try { comp = obj.Compartments; } catch { continue; }
+            try { comp = obj.Compartments; } catch (System.Exception e) { Plugin.NoteOnce("heat-compartments", e); continue; }
             Vector3[] spots = obj._obp?._compartmentEffectPositions;
             if (comp?._currentFires == null || spots == null) continue;
             if (obj.transform.position.y < -0.3f) continue;   // the game puts fires out on a boat that has gone under

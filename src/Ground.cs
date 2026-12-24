@@ -41,6 +41,9 @@ public sealed class SensorViewGround
             return l;
         }
 
+        /// <summary>API 15: contour lines this many metres apart (not the topographic looks', which have their own).</summary>
+        public Look ContoursEvery(float metres) { var l = (Look)MemberwiseClone(); if (metres > 0f) l.ContourM = metres; return l; }
+
         /// <summary>
         /// API 13, for Paint: a topographic look (TopoPaint, Topo/Theme.cs) instead of Sensor View's terrain colours. look: its id - "midnight", "army-map", "ecdis-day", "cold" ... - or the text
         /// of a look file (it has line breaks). relief and strength: 1 = as the look has them; contourMetres: 0 = by the zoom; safetyMetres: a chart look's safety depth; bright: 1 = as it is.
@@ -297,8 +300,15 @@ public sealed class SensorViewGround
         bool under = Under != null && Under._mesh != null && Under.DrawIt();
         if (_mesh == null) return under;
         if (under) GL.Clear(true, false, Color.black);   // (rougher heights must not stick out of the finer ones)
-        return DrawIt() || under;
+        bool drawn = DrawIt();
+        if (drawn && Over != null)
+            try { Over(); }
+            catch (System.Exception e) { Plugin.LogOnce("ground-over", e); }
+        return drawn || under;
     }
+
+    /// <summary>API 16: drawn on this ground right after it, while its depth still stands (with depth test: hidden where the ground hides it), under the grid, symbols and models.</summary>
+    public System.Action Over;
 
     private bool DrawIt() => _painted ? _picture != null && Terrain.DrawPainted(_mesh, _picture, Matrix4x4.Translate(Offset)) : Terrain.DrawGround(_mesh, _lines, Matrix4x4.Translate(Offset));
 

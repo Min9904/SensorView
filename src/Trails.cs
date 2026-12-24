@@ -28,8 +28,8 @@ internal static class Trails
 
     // ---- many at once (to-do 148, user 2026-12-23: "maybe it goes out faster the denser there is") ----
 
-    private const float CrowdCell = 56f;     // pixels
-    private const int Crowd = 4;             // so many side by side keep their whole length
+    internal static float CrowdCell = 56f;     // pixels
+    internal static float Crowd = 4f;            // so many side by side keep their whole length
     private static readonly object Main = new object();
     private static readonly Dictionary<object, int> _thinnedAt = new Dictionary<object, int>();
     private static readonly Dictionary<(int, int), int> _cells = new Dictionary<(int, int), int>();
@@ -38,8 +38,8 @@ internal static class Trails
     private static readonly List<(int, int)> _path = new List<(int, int)>();
 
     /// <summary>
-    /// How much room each trail has in this picture. The screen in squares: how many trails cross each, and for a trail the mean over the squares it crosses. Up to four a square: all of
-    /// its length; n: 4 / n of what it has flown. Counted by the whole trail, not the shortened one, or it would swing. A few times a second, eased in between.
+    /// How much room each trail has in this picture. The screen in squares: how many trails cross each, and for a trail the mean over the squares it crosses. Up to Crowd (four) a square: all of
+    /// its length; n: Crowd / n of what it has flown. Counted by the whole trail, not the shortened one, or it would swing. A few times a second, eased in between.
     /// </summary>
     private static void MakeRoom(List<Contact> contacts, Camera cam, object picture)
     {
@@ -80,11 +80,11 @@ internal static class Trails
 
     /// <summary>Real seconds a trail stays (fading out) after its unit or weapon is destroyed or gone (to-do 123, user 2026-12-15:
     /// "trail should exist briefly 5s after main thing was destroyed").</summary>
-    private const float AfterSeconds = 5f;
+    internal static float AfterSeconds = 5f;
 
     /// <summary>Noisemakers and sea decoys get trails too (to-do 123); chaff, buoys, mines and survivors do not.</summary>
     private static bool TrailedCountermeasure(Contact c) =>
-        c.IsCountermeasure && c.Obj != null && Scene.KindOfCm(c.Obj) is Scene.CmKind k && (k == Scene.CmKind.Noisemaker || k == Scene.CmKind.SeaDecoy);
+        c.IsCountermeasure && c.Obj != null && Scene.KindOfCm(c.Obj) is Scene.CmKind k && k != Scene.CmKind.Chaff;
 
     private static readonly Dictionary<ObjectBase, Trail> _trails = new Dictionary<ObjectBase, Trail>();
     private static int _pruneFrame;
@@ -195,7 +195,7 @@ internal static class Trails
             float strength = (c.Live ? 0.5f : 0.3f) * (1f - c.Dim) * Mathf.Lerp(0.6f, 1f, room);
             t.Own = c.Own;
             // (one whose height the game's map prints is drawn up there, and so is the way it came, user 2026-12-23: "why is enemy trail starting from bottom")
-            t.High = !c.Own && !Plugin.Strict && Views.KnownHeight(c.Obj, out _);
+            t.High = !c.Own && (ViewRules.Heights == ViewRules.HeightRule.True || ViewRules.Heights == ViewRules.HeightRule.Measured && Views.KnownHeight(c.Obj, out _));
             // (on a map without heights another side's trail is its way over the sea: it ends under the contact, not up at it)
             Vector3 end = !c.Own && !t.High && Views.Flat ? new Vector3(c.Pos.x, 0f, c.Pos.z) : c.Pos;
             Looks.Trail(Scene.Gl, Points(t, c.Own), t.Time, end, now, keep, col, strength);

@@ -12,14 +12,13 @@ namespace SensorViewMap;
 /// </summary>
 internal static class Picker
 {
-    private const float Radius = 16f;
     private static readonly List<ObjectBase> _here = new List<ObjectBase>();
     private static Vector2 _last;
     private static ObjectBase _lastPick;
 
     private static bool Any(Picture pic, Vector2 px)
     {
-        pic.View.PickAll(px, Radius * Picture.Scale, _here);
+        pic.View.PickAll(px, Mod.ClickPixels.Value * Picture.Scale, _here);
         return _here.Count > 0;
     }
 
@@ -46,16 +45,24 @@ internal static class Picker
         return o;
     }
 
-    /// <summary>For an order: the nearest unit there the game's map knows (it takes no other as a target), by its symbol only - beside a label is open sea.</summary>
+    /// <summary>For an order: the nearest unit there the game's map knows (it takes no other as a target; in Cheat an attack does: Unseen), by its symbol only - beside a label is open sea.</summary>
     internal static MapUnitViewModel Target(Picture pic, Vector2 px, float radius = 13f)
     {
         for (int i = 0; i < pic.View.Count; i++) if ((pic.View.PixelAt(i) - px).sqrMagnitude < radius * radius * Picture.Scale * Picture.Scale) { _near = true; break; }
-        if (!_near) return null;
+        if (!_near) { Unseen.Aim(null); return null; }
         _near = false;
         pic.View.PickAll(px, radius * Picture.Scale, _here);
-        foreach (ObjectBase o in _here) if (Chart.Of(o) is MapUnitViewModel m) return m;
+        foreach (ObjectBase o in _here)
+            if ((Chart.Of(o) ?? Made(o)) is MapUnitViewModel m) { Unseen.Aim(o); return m; }
+        Unseen.Aim(null);
         return null;
     }
 
     private static bool _near;
+
+    private static MapUnitViewModel Made(ObjectBase o)
+    {
+        try { return Unseen.Entry(o); }
+        catch (System.Exception e) { Mod.LogOnce("unseen-entry", e); return null; }
+    }
 }

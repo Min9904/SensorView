@@ -14,7 +14,7 @@ namespace SensorView;
 internal sealed class SymbolStacks
 {
     // the game: signs 22.5 pixels across merge when they touch, and part again a good deal later (its reach is 39.4)
-    private const float Touch = 2.25f, Part = 1.45f;   // half symbols; times that
+    internal static float Touch = 2.25f, Part = 1.45f;   // half symbols; times that
 
     /// <summary>The view in the world's (switch "Group units"); a camera view has its own.</summary>
     internal static readonly SymbolStacks Main = new SymbolStacks();

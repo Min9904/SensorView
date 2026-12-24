@@ -182,7 +182,7 @@ internal static partial class Scene
         bool local = !line.useWorldSpace;
         TowKind kind = KindOf(ts);
         Color col = kind == TowKind.Decoy ? Style.TowedDecoy : kind == TowKind.Mad ? Style.Mad : kind == TowKind.Vds ? Style.Vds
-            : kind == TowKind.Array ? Style.TowedArray : SonarColor;
+            : kind == TowKind.Array ? Style.TowedArray : kind == TowKind.Dipping ? Style.DippingSonar : SonarColor;
         // the cable: its own colour (a MAD bird's keeps MadBird); a ship's Cables switch off leaves only the end mark
         bool cableOn = M.TowCables.Value;
         // point 0 is the towed end (Cable.getFinalPointPosition), the last point the attachment on the unit

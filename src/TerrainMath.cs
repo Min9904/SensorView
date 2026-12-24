@@ -49,8 +49,8 @@ internal static class TerrainMath
     }
 
     /// <summary>Band edges in metres: height bands on land, depth bands under the sea (each band takes the ramp's colour at its middle).</summary>
-    internal static readonly float[] LandBands = { 0f, 50f, 100f, 200f, 300f, 400f, 600f, 800f, 1000f, 1250f, 1500f, 2000f, 2500f, 3500f };
-    internal static readonly float[] SeaBands = { 0f, 10f, 25f, 50f, 100f, 200f, 500f, 1000f, 2000f, 3000f, 4000f, 6000f };
+    internal static float[] LandBands = { 0f, 50f, 100f, 200f, 300f, 400f, 600f, 800f, 1000f, 1250f, 1500f, 2000f, 2500f, 3500f };
+    internal static float[] SeaBands = { 0f, 10f, 25f, 50f, 100f, 200f, 500f, 1000f, 2000f, 3000f, 4000f, 6000f };
 
     internal static float BandMiddle(float[] bands, float m)
     {
@@ -91,7 +91,7 @@ internal static class TerrainMath
 
     // ---- contours (moved from TerrainLook 2026-11-13 so tools/OfflineRender draws the very same lines) ------------------------------
 
-    internal static readonly float[] SeaContoursFt = { 50f, 100f, 200f, 500f, 1000f, 2000f, 5000f, 10000f, 15000f, 20000f };
+    internal static float[] SeaContoursFt = { 50f, 100f, 200f, 500f, 1000f, 2000f, 5000f, 10000f, 15000f, 20000f };
 
     internal static Color LandLine(bool major, bool topographic)
     {

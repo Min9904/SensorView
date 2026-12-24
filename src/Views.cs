@@ -49,6 +49,14 @@ public sealed class SensorViewCameraView
     /// <summary>API 10, with EveryLabel: a label style of its own; whole labels then have everything, whatever the user leaves out in the view in the world. Camera
     /// views with one share it: the first active one's.</summary>
     public SensorViewLabelStyle LabelStyle;
+    /// <summary>API 15, with a LabelStyle of its own: rows of the labels (2, 3 or 4) and the speed in them (0 speed, 1 relative, 2 both); 0 / -1: as the user has them in the view in the world.</summary>
+    public int LabelRows, LabelSpeed = -1;
+    /// <summary>API 15: seeker cones in this picture: 1 search, 2 tracking, 3 both; 0: as in the view in the world.</summary>
+    public int SeekerCones;
+    /// <summary>API 15: guidance lines in this picture: 1 of the selected or followed launcher, 2 every launcher's; 0: as in the view in the world.</summary>
+    public int GuidanceLines;
+    /// <summary>API 15: the size of the dots of ship wakes (pixels); 0: as in the view in the world.</summary>
+    public float WakeDotPixels;
     internal bool OwnStyle => LabelStyle != SensorViewLabelStyle.AsMainView;
 
     /// <summary>API 10: false: no fans for contacts known only by their bearing, no lines from contacts to the sea (a map that already has them, or draws its own).</summary>
@@ -61,9 +69,13 @@ public sealed class SensorViewCameraView
     public Func<ObjectBase, object> GroupOf;
     /// <summary>API 11: with EveryLabel, missiles and torpedoes of one kind close together share a label ("3x"); false: each its own.</summary>
     public bool GroupWeaponLabels = true;
-    /// <summary>API 11: how far apart (nautical miles) two of them may be at most to be counted together; each only has to be so close to the next one, a long line is one group. Never less than 60 pixels,
-    /// never more than 200: zoomed in they part.</summary>
+    /// <summary>API 11: how far apart (nautical miles) two of them may be at most to be counted together; each only has to be so close to the next one, a long line is one group. Never less than
+    /// GroupWeaponsWithinPixels, never more than 200 pixels: zoomed in they part.</summary>
     public float GroupWeaponsWithinNm;
+    /// <summary>API 14: this close together on the screen they are always counted together (pixels).</summary>
+    public float GroupWeaponsWithinPixels = 60f;
+    /// <summary>API 14: the size of the labels' text and symbols (pixels, 8 to 32); 0: 13.</summary>
+    public int TextSize;
     /// <summary>API 13: sonobuoys in this picture, and their labels (the selected one always has its own).</summary>
     public bool Buoys = true, BuoyLabels = true;
     /// <summary>API 10: how many units an object's symbol stands for in this picture: 1 for itself alone, 0 when it lies under another one's.</summary>
@@ -108,9 +120,6 @@ public sealed class SensorViewCameraView
     /// <summary>Before / after Sensor View's drawing, in the camera's world space. GL.Begin / End are yours; a plain vertex-colour material
     /// pass is set. BeforeWorld: Sensor View clears the depth after it.</summary>
     public Action<Camera> BeforeWorld, AfterWorld;
-
-    /// <summary>Sensor View's own old top view (TopView.cs): models, symbols and labels as the main view draws them, not as map pieces.</summary>
-    internal bool Plain;
 
     internal readonly List<(ObjectBase obj, Rect at, bool free)> LabelAt = new List<(ObjectBase, Rect, bool)>();
     internal readonly LabelField Field = new LabelField();
@@ -229,8 +238,8 @@ internal static class Views
         }
     }
 
-    /// <summary>A camera view is being drawn that shows map pieces (every one but the old top view, SensorViewCameraView.Plain).</summary>
-    internal static bool Map => Now != null && !Now.Plain;
+    /// <summary>A camera view is being drawn (they show map pieces).</summary>
+    internal static bool Map => Now != null;
 
     /// <summary>The view being drawn is a map that keeps the fair modes' heights to itself (SensorViewCameraView.FlatContacts).</summary>
     internal static bool Flat => Now != null && Now.FlatContacts && Plugin.Fair;
@@ -305,6 +314,7 @@ internal static class Views
     private static SensorViewLayers _wanted;
     private static bool _every, _ownStyle;
     private static SensorView.LabelStyle.Mode _style;
+    private static int _styleRows, _styleSpeed = -1;
 
     private static void Read()
     {
@@ -316,12 +326,14 @@ internal static class Views
         foreach (SensorViewCameraView v in _all)
         {
             if (!v.Active) continue;
-            _wanted |= v.Plain ? SensorView.Layers.Main : v.Layers;
+            _wanted |= v.Layers;
             if (!v.EveryLabel) continue;
             if (!v.OwnStyle) _every = true;
             else if (!_ownStyle)
             {
                 _ownStyle = true;
+                _styleRows = v.LabelRows;
+                _styleSpeed = v.LabelSpeed;
                 _style = v.LabelStyle == SensorViewLabelStyle.Classic ? SensorView.LabelStyle.Mode.Classic : v.LabelStyle == SensorViewLabelStyle.Labels ? SensorView.LabelStyle.Mode.Labels
                     : v.LabelStyle == SensorViewLabelStyle.Symbols ? SensorView.LabelStyle.Mode.Symbols : SensorView.LabelStyle.Mode.SymbolsOnly;
             }
@@ -337,6 +349,8 @@ internal static class Views
     /// <summary>A view with a label style of its own is up: contacts get a second set of lines, in Style.</summary>
     internal static bool OwnStyle { get { Read(); return _ownStyle; } }
     internal static SensorView.LabelStyle.Mode Style => _style;
+    internal static int StyleRows => _styleRows;
+    internal static int StyleSpeed => _styleSpeed;
 
     /// <summary>How long a model is drawn at least in the view being drawn (pixels); 0 = true size.</summary>
     internal static float Miniature(ObjectBase o) => Now == null ? 0f : Now.MiniatureOf != null ? Now.MiniatureOf(o) : o is WeaponBase ? Now.WeaponMiniaturePixels : Now.MiniaturePixels;

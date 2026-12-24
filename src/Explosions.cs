@@ -90,7 +90,7 @@ internal static class Explosions
     // ignores air / weapon colliders; WeaponSystemCIWS settles the burst statistically and adds to the target's _ciwsHitsTaken;
     // Projectile.ProcessCollision does the same for shells), so a hit is seen as that counter going up, and a CIWS kill
     // (InterceptAirTarget, CiwsKillPatch) as a bigger burst at the target. Drawing only.
-    private const float HitFlash = 2f / 67.200066f, KillBurst = 6f / 67.200066f;
+    internal static float HitFlash = 2f / GameNumbers.MetresPerUnit, KillBurst = 6f / GameNumbers.MetresPerUnit;
     private static readonly Dictionary<ObjectBase, int> _hitsSeen = new Dictionary<ObjectBase, int>();
     private static int _pollFrame = -1;
 
@@ -125,7 +125,7 @@ internal static class Explosions
         }
     }
 
-    private const float PuffRadius = 5f / 67.200066f, RoundSplash = 1.5f / 67.200066f;
+    internal static float PuffRadius = 5f / GameNumbers.MetresPerUnit, RoundSplash = 1.5f / GameNumbers.MetresPerUnit;
 
     /// <summary>Where the game ends a CIWS / gun round with its own effect: a grey puff in the air, a small splash on the sea.</summary>
     internal static void AddRoundEnd(Vector3 pos, bool sea, ObjectBase platform)
@@ -179,7 +179,7 @@ internal static class Explosions
             Vector3 d = u.transform.position - pos;
             d.y = 0f;
             float size = 0.5f;
-            try { if (u.Compartments != null) size = u.Compartments.getBounds().extents.magnitude; } catch { }
+            try { if (u.Compartments != null) size = u.Compartments.getBounds().extents.magnitude; } catch (Exception e) { Plugin.NoteOnce("blast-size", e); }
             float r = reach + size;
             if (d.sqrMagnitude < r * r) return true;
         }
@@ -212,8 +212,8 @@ internal static class Explosions
         return Mathf.Max(b.Radius, Scene.Sz(MinPixels(b), perPixel)) * eased;
     }
 
-    private const float SmokeSeconds = 2.5f;   // real seconds a round's smoke puff lingers
-    private static readonly Color SmokeColor = new Color(0.62f, 0.62f, 0.60f, 1f);
+    internal static float SmokeSeconds = 2.5f, SmokeOpacity = 0.35f;   // real seconds a round's smoke puff lingers
+    internal static Color SmokeColor = new Color(0.62f, 0.62f, 0.60f, 1f);
 
     private const float TinyBlast = 0.004f, ShellBlast = 0.04f;   // world units: a 0.5 m impact (radius), a 5 m one
 
@@ -261,7 +261,7 @@ internal static class Explosions
             float r = DrawRadius(cam, b, b.Smoke ? Mathf.Min(1f, t * 6f) : Eased(t));
             if (r <= 0f) continue;
             Color c = b.Smoke ? SmokeColor : b.Dud ? Style.Dud : Style.Explosion;
-            float alpha = Looks.BlastAlpha(t, b.Smoke ? 0.35f : b.Seconds > 0f ? b.Opacity : Plugin.ExplosionOpacity.Value);
+            float alpha = Looks.BlastAlpha(t, b.Smoke ? SmokeOpacity : b.Seconds > 0f ? b.Opacity : Plugin.ExplosionOpacity.Value);
             _material.color = new Color(c.r, c.g, c.b, alpha);
             _material.SetPass(0);
             Graphics.DrawMeshNow(_sphere, Matrix4x4.TRS(b.Pos, Quaternion.identity, Vector3.one * r));
@@ -298,7 +298,7 @@ internal static class Explosions
 /// A gun shell that ends in the air never makes a Blastzone: a timed or proximity fuse that reaches its time with nothing hit just plays
 /// the burst effect, and a shell that bursts near (or hits) an aircraft or weapon is settled by ProcessCollision, which sets
 /// _createBlastzone = false (the damage is applied there). So any shell that goes ToBeDestroyed without _createBlastzone and without
-/// reaching the sea (_hitShip) is an air burst; it is drawn as a sphere of the fuse's reach (else the impact size) at its end point.
+/// reaching the sea (_hitShip) is an air burst; it is drawn as a sphere of its burst's reach (else the impact size) at its end point.
 /// </summary>
 [HarmonyPatch(typeof(Projectile), nameof(Projectile.MoveProjectile))]
 internal static class AirburstPatch
@@ -316,7 +316,7 @@ internal static class AirburstPatch
             if (____createBlastzone || __instance._hitShip) return;
             AmmunitionParameters pp = __instance._pp;
             if (pp == null) return;
-            float radius = pp._fuzeProximityDistance > 0f ? pp._fuzeProximityDistance : pp._impactSizeUnity;
+            float radius = pp._fuzeProximityDistance > 0f ? BurstRadius(pp) : pp._impactSizeUnity;
             Explosions.Add(____newPos, radius, null, __instance, null, airburst: true);
         }
         catch (Exception e)
@@ -324,6 +324,17 @@ internal static class AirburstPatch
             Plugin.LogOnce("airburst", e);
         }
     }
+
+    /// <summary>How far the burst reaches: game 0.9.3 has its own number for it (AirburstRadiusUnity, twice the fuse distance unless the weapon's file says another); before, it was the fuse distance.</summary>
+    private static float BurstRadius(AmmunitionParameters pp)
+    {
+        try { float r = BurstRadiusNow(pp); if (r > 0f) return r; }
+        catch (Exception e) { Plugin.LogOnce("airburst-radius", e); }
+        return pp._fuzeProximityDistance;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static float BurstRadiusNow(AmmunitionParameters pp) => pp.AirburstRadiusUnity;
 }
 
 /// <summary>

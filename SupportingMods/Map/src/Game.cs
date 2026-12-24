@@ -66,12 +66,16 @@ internal static class Game
 
     // ---- places ----
 
+    // numbers the game has written out in its own code (tools/UpdateCheck looks after a game update whether it still uses them)
     internal const float MetresPerUnit = 67.200066f;
+    internal const float KnotsToUnits = 0.0076554087f;     // world units a second in a knot
+    internal const float Gravity = 0.145982f;
+    internal const float TileUnits = 330.71396f;           // world units of one terrain tile
     internal const float UnitsPerNm = 1852f / MetresPerUnit;
 
     // The game's own two conversions (Utils) round to a float while the place is still counted in tiles from the corner of the world: steps of up to half a metre and more, several pixels
     // on a map zoomed in closely, where the picture then trembled (user 2026-12-23: "smooth out movement when zooming in"). The same sums, rounded last.
-    private const double Tile = 330.71396f;   // (world units; the game's own number)
+    private const double Tile = TileUnits;
 
     internal static GeoPosition ToGeo(Vector3 world)
     {

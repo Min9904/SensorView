@@ -59,7 +59,7 @@ internal static class Features
         Add(Feature.Models, "models", "Unit and weapon models", () => Join(P(Plugin.ModelsBy), P(Plugin.FrontOnlyBy), P(Plugin.ModelOpacityBy),
             P(Plugin.ModelGlowBy), P(Plugin.ModelMinPixelsBy), E(M.Models, M.FrontOnly, M.ModelOpacity, M.ModelGlow, M.ModelMinPixels, M.ModelStyle, Plugin.ForceModels, Plugin.MunitionsOpaque, Plugin.CarriedMunitions, Plugin.GlowBloom)));
         Add(Feature.Symbols, "symbols", "Track symbols", () => Join(P(Plugin.HideSymbolBy), E(M.Symbols, M.HideSymbol, M.SymbolSize, Plugin.IconPixels, Plugin.SymbolLineOpacity)));
-        Add(Feature.Labels, "labels", "Unit and weapon labels", () => Join(P(Plugin.LabelsBy), E(M.UnitLabels, M.WeaponLabels, M.LabelStyle, M.LabelRows, M.LabelSpeed, Plugin.HideOverlappingLabels, Plugin.EveryLabel, Plugin.UnitStats, Plugin.ShowRadial)));
+        Add(Feature.Labels, "labels", "Unit and weapon labels", () => Join(P(Plugin.LabelsBy), E(M.UnitLabels, M.WeaponLabels, M.LabelStyle, M.LabelRows, M.LabelSpeed, M.ClassicLabels, M.OverlappingLabels, Plugin.HideOverlappingLabels, Plugin.EveryLabel, Plugin.UnitStats, Plugin.ShowRadial)));
         Add(Feature.Trails, "trails", "Trails", () => Join(P(Plugin.TrailsBy), E(M.Trails, Plugin.TrailSeconds, Plugin.WeaponTrailSeconds)));
         Add(Feature.Wakes, "wakes", "Wakes", () => E(Plugin.ShowWakeBubbles));
         Add(Feature.Fans, "fans", "Bearing-only fans", () => E(Plugin.ShowBearingFans));
@@ -70,9 +70,8 @@ internal static class Features
         Add(Feature.Beams, "beams", "Radar beams on targets (illuminators, fire control)", () => E(M.Beams, M.RadarOrigin, Plugin.BeamFromDish, Plugin.DishAimTolerance));
         Add(Feature.CiwsBeams, "ciwsbeams", "CIWS radar beams", () => E(Plugin.CiwsRadarBeams));
         Add(Feature.SeekerCones, "seekercones", "Seeker cones", () => Join(P(Plugin.SearchConesBy), P(Plugin.TrackingConesBy),
-            E(M.Cones, M.SeekerStart, M.SurfaceSearch, Plugin.ConeOpacity, Plugin.ReceiveConeOpacity, Plugin.MunitionConeWidth, Plugin.SeekerFramePosition, Plugin.SeekerFromShape,
-              Plugin.ObliqueCones, Plugin.RoundedConeEnds, Plugin.SeekerFovFill, Plugin.SurfaceSearchFanDeg, Plugin.SeaSkimmerCut,
-              Plugin.SeaSkimmerStartPercent, Plugin.SeaSkimmerEndHeightM)));
+            E(M.Cones, M.SurfaceSearch, Plugin.ConeOpacity, Plugin.ReceiveConeOpacity, Plugin.MunitionConeWidth, Plugin.SeekerFramePosition, Plugin.SeekerFromShape,
+              Plugin.ObliqueCones, Plugin.RoundedConeEnds, Plugin.SeekerFovFill, Plugin.SurfaceSearchFanDeg)));
         Add(Feature.Links, "links", "Datalink, command and wire lines", () => Join(P(Plugin.AllLinksBy), E(M.Links)));
         Add(Feature.Routes, "routes", "Weapon routes and search patterns", () => Join(P(Plugin.RoutesBy), P(Plugin.AllRoutesBy), E(M.Routes)));
         Add(Feature.Cables, "cables", "Towed gear and cables", () => E(M.TowCables));

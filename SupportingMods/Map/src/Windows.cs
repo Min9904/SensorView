@@ -18,8 +18,6 @@ namespace SensorViewMap;
 /// </summary>
 internal static class Windows
 {
-    private const int Many = 4;
-
     private sealed class Own
     {
         internal SceneMapViewModel Map;
@@ -206,13 +204,14 @@ internal static class Windows
     /// <summary>One more, over the selected unit.</summary>
     internal static void Open()
     {
-        if (!Game.Ready || _all.Count >= Many) return;
+        if (!Game.Ready) return;
         SceneMapViewModel map = null;
         try
         {
             MainGameViewModel g = Game.Main;
             WindowHost host = Host;
             if (host == null) { Mod.Log.LogWarning("The game's windows are not where they were: no new map."); return; }
+            if (_update == null) { Mod.Log.LogWarning("The game's maps are kept up to date in another way than before: no new map."); return; }
             int number = 1;
             while (_all.Exists(w => w.Number == number)) number++;
             Camera ui = g.UiCamera;
@@ -282,7 +281,18 @@ internal static class Windows
         SameSelection();
     }
 
-    private static readonly Action<SceneMapViewModel> _update = AccessTools.MethodDelegate<Action<SceneMapViewModel>>(AccessTools.Method(typeof(SceneMapViewModel), "Update"));
+    private static readonly Action<SceneMapViewModel> _update = FindUpdate();
+
+    // (null when the game has none any more: no new windows then. It threw here, and with it everything of this class, inside the game's own code)
+    private static Action<SceneMapViewModel> FindUpdate()
+    {
+        try
+        {
+            System.Reflection.MethodInfo m = AccessTools.Method(typeof(SceneMapViewModel), "Update");
+            return m != null ? AccessTools.MethodDelegate<Action<SceneMapViewModel>>(m) : null;
+        }
+        catch (Exception e) { Mod.LogOnce("map-update", e); return null; }
+    }
 
     /// <summary>With the game's own two maps.</summary>
     internal static void LateUpdate()
@@ -333,7 +343,8 @@ internal static class Windows
         frame.Header = w.Number == 1 ? "Sensor View Map" : "Sensor View Map " + w.Number;
         frame.Width = Mathf.Clamp(Mod.Width.Value, frame.MinWidth, 4000f);
         frame.Height = Mathf.Clamp(Mod.Height.Value, frame.MinHeight, 3000f);
-        float step = 32f * (w.Number - 1), wide = Screen.width / Picture.Scale, high = Screen.height / Picture.Scale;
+        float step = 32f * ((w.Number - 1) % 8),   // (a new row of steps after eight, or they would pile up in the corner)
+             wide = Screen.width / Picture.Scale, high = Screen.height / Picture.Scale;
         frame.X = Mathf.Clamp(Mod.X.Value + step, 0f, Mathf.Max(0f, wide - frame.Width));
         frame.Y = Mathf.Clamp(Mod.Y.Value + step, 0f, Mathf.Max(0f, high - frame.Height));
     }
