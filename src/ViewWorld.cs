@@ -64,12 +64,11 @@ internal static class ViewWorld
         if (water >= 0) mask = _flat || Up ? mask & ~(1 << water) : mask | 1 << water;
         mask = _ground ? mask | 1 << GameNumbers.GroundLayer : mask & ~(1 << GameNumbers.GroundLayer);
         if (_ground && !Plugin.AllUnits) HoldOthers();
-        Measure();
+        Light();
         if (!_flat && !Up) Sea(cam);
         if (_ground) SeaFirst(cam);
         cam.cullingMask = mask;
         cam.enabled = !_flat && !Up;   // (the game's sea leaves out cameras that are off; back off right after the picture)
-        _empty = mask == 0;
         _ready = true;
     }
 
@@ -99,7 +98,7 @@ internal static class ViewWorld
     private static readonly Color FlatSea = new Color(0.055f, 0.115f, 0.175f);
     /// <summary>So much lighter is the sea in a picture that leans (as the game's is).</summary>
     private static float Slant(Camera cam) { float from = 1f + Mathf.Clamp(cam.transform.forward.y, -1f, 0f); return 1f + 0.3f * from * from; }
-    private static bool _flat, _empty;
+    private static bool _flat;
 
     /// <summary>The game's ground is in this picture.</summary>
     private static bool _ground;
@@ -138,6 +137,7 @@ internal static class ViewWorld
             v.Camera.cullingMask = 0;
             if (_first != null) v.Camera.RemoveCommandBuffer(CameraEvent.BeforeForwardOpaque, _first);
         }
+        Unlight();
         foreach (var (go, layer) in _moved) if (go != null) go.layer = layer;
         _moved.Clear();
         foreach (Renderer r in _held) if (r != null) r.forceRenderingOff = false;
@@ -262,7 +262,7 @@ internal static class ViewWorld
         if (Ceto.Ocean.Instance == null) return;
         // So that the finished sea has FlatSea's colour, a little lighter toward level (Slant): its own colour is lit by the hour, the mirrored sky is not. The factors are measured in the game
         // (2026-12-24: from above 0.9 of the first and 0.15 of the second are seen, at 8 degrees 0.31 and 0.74)
-        Color c = Unlifted(FlatSea);
+        Color c = FlatSea;
         Shader.SetGlobalColor("Ceto_DefaultSkyColor", new Color(c.r * 1.32f, c.g * 1.32f, c.b * 1.32f, 1f));
         Shader.SetGlobalColor("Ceto_DefaultOceanColor", new Color(c.r * 0.89f / _light.r, c.g * 0.89f / _light.g, c.b * 0.89f / _light.b, 1f));
         // (the foam repeats every 50 yards: only close in, where one does not see it again and again)
@@ -292,37 +292,40 @@ internal static class ViewWorld
         return m;
     }
 
-    /// <summary>The game brightens its picture afterwards (exposure and colours), this camera has none of that: lighter by as much as the light of the hour asks for, so that noon and night
-    /// look alike. In stops (1 = twice as bright).</summary>
-    internal static void Expose()
-    {
-        if (!_empty) Lift(_stops);
-    }
-
-    private const float WantedLight = 1.25f;
-    private static float _stops;
+    private const float WantedLight = 1.2f;
     private static Color _light = Color.white;
     private static Light[] _lights;
+    private static (AmbientMode mode, Color sky, Color side, Color ground) _was;
+    private static bool _lit;
 
-    /// <summary>What lights the world now (the sun and the moon on level ground, and the light from all round), and how much lighter the picture has to be.</summary>
-    private static void Measure()
+    /// <summary>For the length of the picture the light from all round makes up for the hour (and for the game's camera being under water): noon and night look alike. A little stronger from above, so
+    /// that a ship has a shape at night. (Lightening the finished picture instead showed every dark colour's rounding: a teal sea and background with the camera under water, 2026-12-24.)</summary>
+    private static void Light()
     {
-        Color l = RenderSettings.ambientLight;
+        Color all = RenderSettings.ambientLight, direct = Color.black;
         FindSky();
         if (_lights != null)
             foreach (Light s in _lights)
-                if (s != null && s.isActiveAndEnabled && s.type == LightType.Directional) l += s.color * (s.intensity * Mathf.Max(0f, -s.transform.forward.y));
-        _light = new Color(Mathf.Max(0.02f, l.r), Mathf.Max(0.02f, l.g), Mathf.Max(0.02f, l.b));
-        _stops = Mathf.Clamp(Mathf.Log(WantedLight / _light.grayscale, 2f), 0f, 4f);
+                if (s != null && s.isActiveAndEnabled && s.type == LightType.Directional) direct += s.color * (s.intensity * Mathf.Max(0f, -s.transform.forward.y));
+        float more = Mathf.Max(0.25f - all.grayscale, WantedLight - all.grayscale - direct.grayscale);
+        _was = (RenderSettings.ambientMode, RenderSettings.ambientSkyColor, RenderSettings.ambientEquatorColor, RenderSettings.ambientGroundColor);
+        _lit = true;
+        var sky = new Color(Mathf.Max(0.05f, all.r + more), Mathf.Max(0.05f, all.g + more), Mathf.Max(0.05f, all.b + more), 1f);
+        RenderSettings.ambientMode = AmbientMode.Trilight;
+        RenderSettings.ambientSkyColor = sky;
+        RenderSettings.ambientEquatorColor = sky * 0.8f;
+        RenderSettings.ambientGroundColor = sky * 0.6f;
+        _light = new Color(sky.r + direct.r, sky.g + direct.g, sky.b + direct.b, 1f);
     }
 
-    /// <summary>The colour that Lift makes this one of.</summary>
-    private static Color Unlifted(Color c)
+    private static void Unlight()
     {
-        int whole = Mathf.FloorToInt(_stops);
-        float gain = Mathf.Pow(2f, _stops - whole);
-        float Back(float v) { for (int i = 0; i < whole; i++) v = 1f - Mathf.Sqrt(1f - v); return v / gain; }
-        return new Color(Back(c.r), Back(c.g), Back(c.b), 1f);
+        if (!_lit) return;
+        _lit = false;
+        RenderSettings.ambientSkyColor = _was.sky;
+        RenderSettings.ambientEquatorColor = _was.side;
+        RenderSettings.ambientGroundColor = _was.ground;
+        RenderSettings.ambientMode = _was.mode;
     }
 
     /// <summary>The user's step on top, over all of the world in the picture: 0 darker, 1 as it is, 2 to 4 brighter.</summary>

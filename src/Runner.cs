@@ -3630,7 +3630,6 @@ internal sealed class Runner : MonoBehaviour
             if (Views.Flat) contacts = LayFlat();
             contacts = Shown(contacts, view.Hidden);
             TextGL.Begin(cam);
-            if (ViewWorld.On) ViewWorld.Expose();
             if (view.BeforeWorld != null)
             {
                 Hook(view.BeforeWorld, cam);

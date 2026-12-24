@@ -79,7 +79,7 @@ internal static class Rows
 
         Card("Normal world view", 2);   // (a section of its own, user 2026-12-24: it was the third row of the terrain and not found)
         World = Switch("World", "Normal world view", false, "The game's own sea, land and units, without clouds, haze and sky. In Fair the game's models are your own units; contacts keep Sensor View's. Seen from below: units only.");
-        WorldLight = Choice("WorldLevel", "World brightness", WorldLook.Normal, new[] { "Darker", "Normal", "Brighter", "Brightest" }, "Normal goes with the light of the hour by itself: night and noon look alike.", (SensorViewSetting<bool>)null, () => World.Value);
+        WorldLight = Choice("WorldLevel", "World brightness", WorldLook.Normal, new[] { "Darker", "Normal", "Brighter", "Brightest" }, "Night and noon look alike at every step.", (SensorViewSetting<bool>)null, () => World.Value);
 
         Card("Contacts", 0);
         Symbols = Same(Switch("Symbols", "Symbols", true, "Track symbols, height lines, mines and sonobuoys."), "Menu|Symbols");

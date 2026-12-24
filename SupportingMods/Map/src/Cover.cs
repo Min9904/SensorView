@@ -41,8 +41,9 @@ internal sealed class Cover
     // the normal world view: painted land beside the game's own ground, compared in the game (2026-12-24)
     internal static float World = 0.5f, WorldHill = 1f, WorldGray = 1f, WorldSlope = 0.5f, WorldRelief = 0.45f, SnowFrom = 0.76f, SnowTo = 0.85f;
     // (snow: that channel is 0.51 where there never is any and rises with the height: 0.63 at the shore to 0.87 at 1,100 m by Trollfjorden in winter, where the game has snow on the tops only)
-    // (the light there makes textures cooler than they are)
-    private static readonly Color Cool = new Color(1f, 1.07f, 1.17f), Green = new Color(1.1f, 1.25f, 1.5f);
+    // what the game's ground has of its textures' average colours in that view, measured beside each other: sand at Hormuz, growth there (summer) and by Trollfjorden (winter)
+    private static readonly Color Sand = new Color(0.8f, 0.835f, 0.86f), Summer = new Color(1.1f, 1.25f, 1.5f), Winter = new Color(0.62f, 0.62f, 0.62f), Mild = new Color(0.9f, 0.95f, 1f), Rock = new Color(0.75f, 0.75f, 0.75f);
+
 
     private Color Of(string layer)
     {
@@ -61,7 +62,11 @@ internal sealed class Cover
         const float sunlit = 2.3f;               // (measured: the game's grass, fields and towns in the sun against their textures)
         Color grass = Of("Grass"), forest = Of("Forest"), farm = Of("Farmland"), city = Of("City"), soil = Of("Seabed"), hill = Of("Hill") * _mountain * (bright < 0f ? WorldHill : 2f), snow = new Color(0.47f, 0.48f, 0.5f), lake = _lake;
         bool world = bright < 0f;
-        if (world) { snow = new Color(0.6f, 0.65f, 0.76f); soil *= Cool; city *= Cool; hill *= Cool; grass *= Green; forest *= Green; farm *= Green; }
+        if (world)
+        {
+            Color growth = Season == Seasons.Summer ? Summer : Season == Seasons.Winter ? Winter : Mild;
+            snow = new Color(0.59f, 0.595f, 0.625f); soil *= Sand; city *= Sand; hill *= Rock; grass *= growth; forest *= growth; farm *= growth;
+        }
         float slopes_ = world ? WorldSlope : 1f;
         float gray = bright < 0f ? WorldGray : Mathf.Lerp(0.35f, 1f, bright), light = (bright < 0f ? -bright : Mathf.Lerp(0.3f, 1f, bright)) * sunlit, toDegrees = 1f / (2f * s.Step);
         int w = s.Width, h = s.Height, fine = Mathf.Max(1, s.Finer), fw = (w - 1) * fine + 1, fh = (h - 1) * fine + 1;

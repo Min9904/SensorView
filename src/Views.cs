@@ -120,7 +120,7 @@ public sealed class SensorViewCameraView
     public bool World;
     /// <summary>API 17, with World: units as the game draws them (the fair modes: your own); false: Sensor View's models.</summary>
     public bool WorldUnits = true;
-    /// <summary>API 17, with World: 0 darker, 1 standard (it goes with the light of the hour by itself), 2 to 4 brighter.</summary>
+    /// <summary>API 17, with World: 0 darker, 1 standard (the world has a steady light of its own, whatever the hour), 2 to 4 brighter.</summary>
     public int WorldBrightness = 1;
 
     /// <summary>After the contacts are worked out, once a frame: place the camera and call Render.</summary>
